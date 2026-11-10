@@ -227,12 +227,14 @@ m_p = \frac{1}{\Delta_p}\int_{a_p}^{b_p} (G_{\sigma_p} \circledast S)(u' - \zeta
 builds one graded knot vector from wavelength windows with target spacings in
 km/s; neighbouring intervals never differ by more than `max_ratio`.
 [`pixel_response`](../reference/spectral-operator.md#torchsky.spectral_operator.pixel_response)
-turns pixel edges and Gaussian LSF widths into quadrature nodes and weights
-that sum to one per pixel, and
+describes each pixel's edges and Gaussian LSF width (with an optional mask for
+padded pixels), and
 [`native_model`](../reference/spectral-operator.md#torchsky.spectral_operator.native_model)
-evaluates the spline at the nodes shifted by the rapidity \(\zeta\) and
-contracts. Coordinates and rapidities are float64; the spline values keep the
-coefficient dtype.
+integrates the spline shifted by the rapidity \(\zeta\) with Gauss–Legendre
+panels split at the LSF edge transitions and at every shifted knot, so each
+panel holds one cubic piece and knots finer than the pixels do not alias.
+Weights sum to one per pixel. Coordinates and rapidities are float64; the
+spline values keep the coefficient dtype.
 
 <!-- docs: run -->
 ```python
@@ -259,10 +261,12 @@ model = native_model(coefficients, knots, response, zeta_total=1.0e-4)
 torch.testing.assert_close(model, torch.ones(40, dtype=torch.float64))
 ```
 
-The default node spacing resolves the LSF and the pixel, not the spline. When
-the knots are finer than the nodes, pass `max_node_spacing` of about a quarter
-of the smallest knot interval, or high-frequency spline structure aliases into
-the pixels.
+The node count per pixel grows with the number of knots under the LSF support
+(about 200 for 69 km/s BOSS pixels on 20 km/s knots). To multiply other
+observed-frame factors, such as a telluric transmission, at the nodes before
+contracting, use
+[`knot_aligned_response`](../reference/spectral-operator.md#torchsky.spectral_operator.knot_aligned_response)
+with the same rapidity and evaluate the spline at `node_u - zeta`.
 
 ## Pitfalls
 

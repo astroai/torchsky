@@ -14,11 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clamped knot vector from wavelength windows with target spacings in km/s,
   with neighbouring intervals bounded by `max_ratio`. `bspline_basis` and
   `evaluate_spline` give the sparse local basis and its exact derivatives,
-  differentiable in the coefficients and in `u`. `pixel_response` builds
-  quadrature for a Gaussian LSF convolved with the pixel boxcar (`σ = 0` is
-  the exact boxcar), with weights that sum to one per pixel. `native_model`
-  evaluates a rest-frame spline at the rapidity-shifted nodes and contracts.
-  `sigma_u_from_wdisp` converts SDSS `WDISP`. Coordinates must be float64.
+  differentiable in the coefficients and in `u`. `pixel_response` describes a
+  Gaussian LSF convolved with the pixel boxcar, with an optional pixel mask
+  for ragged batches, and Gauss–Legendre panels whose count does not depend
+  on σ (`σ = 0` is the boxcar limit). `native_model` and
+  `knot_aligned_response` also split the panels at every knot shifted by the
+  rapidity, so a spline with knots finer than the pixels is integrated
+  without aliasing (exactly for `σ = 0`); weights sum to one per pixel.
+  `sigma_u_from_wdisp` converts SDSS `WDISP`. Coordinates must be float64, so
+  MPS is not supported.
 
 ## [0.5.0] - 2026-11-03
 

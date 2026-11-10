@@ -7,19 +7,24 @@ Gaussian line-spread function of width ``σ_p`` (in ``u``) records
 ``m_p = (1/Δ_p) ∫_{a_p}^{b_p} (G_{σ_p} ⊛ S)(u' − ζ) du' = ∫ K_p(u) S(u − ζ) du``
 
 with ``K_p(u) = [Φ((b_p − u)/σ_p) − Φ((a_p − u)/σ_p)] / Δ_p``. The integral is
-a fixed quadrature over observed-frame nodes, so the source is evaluated exactly
-at the shifted nodes and nothing is resampled.
+Gauss–Legendre quadrature on panels that split the kernel support at the
+σ-scale edge transitions and at every knot breakpoint shifted by ``ζ``. Each
+panel then holds one cubic piece of ``S``, so the source is evaluated exactly at
+the shifted nodes, nothing is resampled, and knot-scale structure does not
+alias. The node count per pixel grows with the number of knots in the support.
 
 Coordinates (``u``, knots, edges, ``σ_u``, rapidities ``ζ``) are float64: the
 float32 spacing at ``u ≈ 9.7`` is about 286 m/s. Values follow the coefficient
 dtype. Everything is batched torch; there are no Python loops over pixels.
+MPS has no float64, so it is unsupported until coordinates are split into an
+int64 knot index and a float32 fraction.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import numpy as np
@@ -221,8 +226,18 @@ def _validate_knots(knots: Tensor, degree: int) -> Tensor:
     if not bool((knots_t[1:] >= knots_t[:-1]).all()):
         raise ValueError("knots must be non-decreasing")
     n_basis = knots_t.numel() - degree - 1
-    if not bool(knots_t[degree] < knots_t[n_basis]):
-        raise ValueError("knots define an empty spline domain")
+    # Multiplicity <= degree + 1 everywhere, and the first and last spans of
+    # the domain are nonempty, so every u in the domain has a nonempty span.
+    if not bool((knots_t[degree + 1 :] > knots_t[: -degree - 1]).all()):
+        raise ValueError(f"knot multiplicity must not exceed degree + 1 = {degree + 1}")
+    if not (
+        bool(knots_t[degree] < knots_t[degree + 1])
+        and bool(knots_t[n_basis - 1] < knots_t[n_basis])
+    ):
+        raise ValueError(
+            "knots need nonempty first and last spans: "
+            "knots[degree] < knots[degree + 1] and knots[-degree - 2] < knots[-degree - 1]"
+        )
     return knots_t
 
 
@@ -367,21 +382,38 @@ def evaluate_spline(
 
 # ----------------------------------------------------------------- pixel response
 
+# Edge-transition panels of the kernel are at most this many σ wide.
+_KERNEL_PANEL_SIGMA = 1.0
+
 
 @dataclass(frozen=True)
 class PixelResponse:
-    """Quadrature of the LSF ⊗ pixel kernel: ``m_p = Σ_q weight · f(node_u)``.
+    """LSF ⊗ pixel kernel and a quadrature for it: ``m_p = Σ_q weight · f(node_u)``.
 
     Attributes:
         node_u: float64 observed-frame nodes ``[..., P, Q]``.
-        weight: float64 weights ``[..., P, Q]``; each pixel sums to one.
-        valid: bool ``[..., P, Q]``; padding nodes repeat a valid node with
-            zero weight.
+        weight: float64 weights ``[..., P, Q]``; each unmasked pixel sums to
+            one and masked pixels are zero.
+        valid: bool ``[..., P, Q]``; False on nodes of zero-width panels and of
+            masked pixels, which carry zero weight.
+        lower, upper: float64 pixel edges ``[..., P]`` in the observed frame.
+        sigma: float64 Gaussian LSF widths ``[..., P]``.
+        mask: bool ``[..., P]``; True where the pixel is modelled. Masked pixels
+            carry the edges and width of their spectrum's first unmasked pixel,
+            so their nodes stay where unmasked nodes are.
+        n_sigma: half-width of the truncated Gaussian, in σ.
+        nodes_per_panel: Gauss–Legendre order of every panel.
     """
 
     node_u: Tensor
     weight: Tensor
     valid: Tensor
+    lower: Tensor
+    upper: Tensor
+    sigma: Tensor
+    mask: Tensor
+    n_sigma: float
+    nodes_per_panel: int
 
 
 def sigma_u_from_wdisp(wdisp: Tensor | float, *, dloglam: float = 1.0e-4) -> Tensor:
@@ -399,124 +431,185 @@ def sigma_u_from_wdisp(wdisp: Tensor | float, *, dloglam: float = 1.0e-4) -> Ten
     return w * (step * math.log(10.0))
 
 
+def _panel_quadrature(
+    lower: Tensor,
+    upper: Tensor,
+    sigma: Tensor,
+    keep: Tensor,
+    splits: Tensor,
+    n_sigma: float,
+    order: int,
+) -> tuple[Tensor, Tensor, Tensor]:
+    """Gauss–Legendre on the panels between kernel breaks and ``splits``.
+
+    ``lower``, ``upper``, ``sigma``, ``keep`` are ``[..., P]``; ``splits`` is
+    ``[..., P, M]`` inside each support ``[lower − n σ, upper + n σ]``. Kernel
+    breaks are ``e + σ k`` for each edge ``e`` with ``k`` spaced at most
+    ``_KERNEL_PANEL_SIGMA`` over ``[−n, n]``; at ``σ = 0`` they collapse onto
+    the edges, so the boxcar is the continuous limit. Returns
+    ``(node, weight, valid)``, each ``[..., P, Q]``.
+    """
+    gaussian = sigma > 0.0
+    device = lower.device
+    if bool(gaussian.any()):
+        n_panels = math.ceil(2.0 * n_sigma / _KERNEL_PANEL_SIGMA)
+        offsets = torch.linspace(
+            -n_sigma, n_sigma, n_panels + 1, dtype=torch.float64, device=device
+        )
+    else:
+        offsets = torch.zeros(1, dtype=torch.float64, device=device)
+    a_, b_, s_ = lower.unsqueeze(-1), upper.unsqueeze(-1), sigma.unsqueeze(-1)
+    bounds = torch.cat(
+        [
+            (a_ + s_ * offsets).expand(*splits.shape[:-1], -1),
+            (b_ + s_ * offsets).expand(*splits.shape[:-1], -1),
+            splits,
+        ],
+        dim=-1,
+    )
+    bounds = torch.sort(bounds, dim=-1).values
+    left = bounds[..., :-1]
+    width = bounds[..., 1:] - left
+
+    x_gl, w_gl = np.polynomial.legendre.leggauss(order)
+    x_t = torch.as_tensor(x_gl, dtype=torch.float64, device=device)
+    w_t = torch.as_tensor(w_gl, dtype=torch.float64, device=device)
+    node = (left.unsqueeze(-1) + 0.5 * (x_t + 1.0) * width.unsqueeze(-1)).flatten(-2)
+    base = (0.5 * w_t * width.unsqueeze(-1)).flatten(-2)
+
+    safe = torch.where(gaussian, sigma, torch.ones_like(sigma)).unsqueeze(-1)
+    centre = 0.5 * (a_ + b_)
+    # Φ differences are evaluated on the side where both terms are small.
+    smooth = torch.where(
+        node < centre,
+        torch.special.ndtr((node - a_) / safe) - torch.special.ndtr((node - b_) / safe),
+        torch.special.ndtr((b_ - node) / safe) - torch.special.ndtr((a_ - node) / safe),
+    )
+    # σ = 0: every panel lies inside [a, b], where the boxcar is 1.
+    kernel = torch.where(gaussian.unsqueeze(-1), smooth, torch.ones_like(smooth))
+    weight = base * kernel / (b_ - a_)
+    keep_ = keep.unsqueeze(-1)
+    total = torch.where(keep_, weight.sum(dim=-1, keepdim=True), 1.0)
+    weight = torch.where(keep_, weight / total, torch.zeros_like(weight))
+    valid = (width > 0.0).unsqueeze(-1).expand(*width.shape, order).flatten(-2) & keep_
+    return node, weight, valid
+
+
 def pixel_response(
     u_edges: Tensor,
     sigma_u: Tensor | float,
     *,
-    nodes_per_sigma: int = 4,
+    mask: Tensor | None = None,
+    nodes_per_panel: int = 4,
     n_sigma: float = 4.0,
-    max_node_spacing: float | None = None,
+    max_panel_width: float | None = None,
 ) -> PixelResponse:
-    """Quadrature nodes and weights for ``K_p(u) = [Φ((b−u)/σ) − Φ((a−u)/σ)]/Δ``.
+    """LSF ⊗ pixel kernel ``K_p(u) = [Φ((b−u)/σ) − Φ((a−u)/σ)]/Δ`` and its quadrature.
 
     Args:
-        u_edges: strictly increasing float64 pixel edges ``[..., P + 1]`` in ``u``.
+        u_edges: float64 pixel edges ``[..., P + 1]`` in ``u``; pixel ``p``
+            spans ``[u_edges[p], u_edges[p + 1]]``.
         sigma_u: float64 Gaussian LSF widths in ``u``, broadcastable to
-            ``[..., P]``; ``0`` is a pure pixel boxcar.
-        nodes_per_sigma: for ``σ > 0``, node spacing is at most
-            ``min(σ, Δ) / nodes_per_sigma``; for ``σ = 0``, the number of
-            Gauss–Legendre nodes across the pixel.
-        n_sigma: half-width of the truncated Gaussian support in units of σ.
-        max_node_spacing: optional upper bound on the node spacing in ``u``.
-            The rule above resolves the kernel, not the input. For a cubic
-            spline the trapezoid error scales as ``(h / h_knot)**4`` through the
-            third-derivative jumps at the knots, so structure on the knot scale
-            needs ``h ≲ h_knot / 4`` (about 1e-5 relative in the tests).
+            ``[..., P]``; ``0`` is the pure pixel boxcar.
+        mask: optional bool ``[..., P]``, True for modelled pixels. Masked
+            pixels may carry any edges and widths (padding of ragged batches);
+            their weights are zero. Each spectrum needs one unmasked pixel.
+        nodes_per_panel: Gauss–Legendre nodes per panel (exact for polynomials
+            of degree ``2 · nodes_per_panel − 1`` times the kernel).
+        n_sigma: half-width of the truncated Gaussian support in σ.
+        max_panel_width: optional bound on the panel width of ``node_u``, for
+            inputs with structure finer than the kernel panels.
 
-    For ``σ > 0`` the nodes are uniform on ``[a − n_sigma σ, b + n_sigma σ]`` with
-    trapezoid weights ``K_p(u_n) h``. For ``σ = 0`` the kernel is exactly the
-    boxcar: ``ceil(Δ / max_node_spacing)`` equal panels (one without a bound),
-    each with ``nodes_per_sigma`` Gauss–Legendre nodes, exact for polynomials
-    of degree ``2 · nodes_per_sigma − 1`` per panel. Weights are normalised so
-    each pixel sums to one; a constant input is reproduced exactly. ``Q`` is
-    the largest node count of any pixel in the call. Truncating the Gaussian
-    at ``n_sigma = 4`` leaves an error of order ``2 Φ(−4) ≈ 6e−5`` of the
-    input's variation across the support.
+    The support ``[a − n_sigma σ, b + n_sigma σ]`` is split at
+    ``a + σ k`` and ``b + σ k`` for ``k`` spaced at most one over
+    ``[−n_sigma, n_sigma]``, so each edge transition is resolved and ``Q`` is
+    independent of σ. At ``σ = 0`` the splits collapse onto the edges and the
+    rule is Gauss–Legendre on ``[a, b]``. Weights are normalised so each pixel
+    sums to one; a constant input is reproduced exactly. Truncation leaves an
+    error of order ``2 Φ(−n_sigma)`` (6e−5 at 4) of the input's variation.
+
+    ``node_u`` and ``weight`` integrate inputs that are smooth on the panel
+    scale. A spline with knots finer than that aliases; :func:`native_model`
+    and :func:`knot_aligned_response` split the panels at every shifted knot.
     """
     if (
-        isinstance(nodes_per_sigma, bool)
-        or not isinstance(nodes_per_sigma, int)
-        or nodes_per_sigma < 1
+        isinstance(nodes_per_panel, bool)
+        or not isinstance(nodes_per_panel, int)
+        or nodes_per_panel < 1
     ):
-        raise ValueError("nodes_per_sigma must be an integer >= 1")
+        raise ValueError("nodes_per_panel must be an integer >= 1")
     width = float(n_sigma)
     if not (math.isfinite(width) and width > 0.0):
         raise ValueError("n_sigma must be finite and > 0")
-    if max_node_spacing is not None:
-        node_cap = float(max_node_spacing)
-        if not (math.isfinite(node_cap) and node_cap > 0.0):
-            raise ValueError("max_node_spacing must be finite and > 0")
+    if max_panel_width is not None:
+        panel_cap = float(max_panel_width)
+        if not (math.isfinite(panel_cap) and panel_cap > 0.0):
+            raise ValueError("max_panel_width must be finite and > 0")
     edges = torch.as_tensor(u_edges)
     _require_float64("u_edges", edges)
     if edges.ndim < 1 or edges.shape[-1] < 2:
         raise ValueError("u_edges needs at least two edges on its last axis")
-    if not bool(torch.isfinite(edges).all()):
-        raise ValueError("u_edges must be finite")
     a, b = edges[..., :-1], edges[..., 1:]
-    delta = b - a
-    if not bool((delta > 0.0).all()):
-        raise ValueError("u_edges must be strictly increasing")
+    if mask is None:
+        keep = torch.ones(a.shape, dtype=torch.bool, device=edges.device)
+    else:
+        keep_in = torch.as_tensor(mask, device=edges.device)
+        if keep_in.dtype != torch.bool:
+            raise TypeError(f"mask must be bool, got {keep_in.dtype}")
+        try:
+            keep = torch.broadcast_to(keep_in, a.shape)
+        except RuntimeError as exc:
+            raise ValueError(
+                f"mask shape {tuple(keep_in.shape)} does not broadcast to pixels "
+                f"{tuple(a.shape)}"
+            ) from exc
+    if not bool(keep.any(dim=-1).all()):
+        raise ValueError("every spectrum needs at least one unmasked pixel")
+    good_edges = torch.isfinite(a) & torch.isfinite(b) & (b > a)
+    if not bool((good_edges | ~keep).all()):
+        raise ValueError(
+            "unmasked pixels need finite edges with u_edges[p+1] > u_edges[p]"
+        )
     sigma = _as_coordinate("sigma_u", sigma_u).to(edges.device)
     try:
-        sigma = torch.broadcast_to(sigma, delta.shape)
+        sigma = torch.broadcast_to(sigma, a.shape)
     except RuntimeError as exc:
         raise ValueError(
             f"sigma_u shape {tuple(sigma.shape)} does not broadcast to pixels "
-            f"{tuple(delta.shape)}"
+            f"{tuple(a.shape)}"
         ) from exc
-    if not bool((torch.isfinite(sigma) & (sigma >= 0.0)).all()):
-        raise ValueError("sigma_u must be finite and >= 0")
+    if not bool(((torch.isfinite(sigma) & (sigma >= 0.0)) | ~keep).all()):
+        raise ValueError("sigma_u must be finite and >= 0 on unmasked pixels")
 
-    gaussian = sigma > 0.0
-    sigma_safe = torch.where(gaussian, sigma, torch.ones_like(sigma))
-    lo = a - width * sigma_safe
-    hi = b + width * sigma_safe
-    step_target = torch.minimum(sigma_safe, delta) / nodes_per_sigma
-    panels = torch.ones_like(delta, dtype=torch.int64)
-    if max_node_spacing is not None:
-        step_target = step_target.clamp_max(node_cap)
-        panels = torch.ceil(delta / node_cap).to(torch.int64).clamp_min(1)
-    n_intervals = torch.ceil((hi - lo) / step_target).to(torch.int64).clamp_min(1)
-    last = torch.where(gaussian, n_intervals, panels * nodes_per_sigma - 1)
-    n_nodes = int(last.max()) + 1 if last.numel() else 1
+    # Masked pixels borrow the first unmasked pixel of their spectrum.
+    first = keep.to(torch.int32).argmax(dim=-1, keepdim=True)
+    lower = torch.where(keep, a, a.gather(-1, first))
+    upper = torch.where(keep, b, b.gather(-1, first))
+    sigma = torch.where(keep, sigma, sigma.gather(-1, first))
 
-    q = torch.arange(n_nodes, device=edges.device)
-    valid = q <= last.unsqueeze(-1)
-
-    # Gaussian ⊗ boxcar: uniform trapezoid nodes; padding repeats the last node.
-    h = ((hi - lo) / n_intervals).unsqueeze(-1)
-    q_eff = torch.minimum(q, n_intervals.unsqueeze(-1)).to(torch.float64)
-    g_nodes = lo.unsqueeze(-1) + q_eff * h
-    a_, b_, s_ = a.unsqueeze(-1), b.unsqueeze(-1), sigma_safe.unsqueeze(-1)
-    centre = 0.5 * (a_ + b_)
-    # Evaluate Φ differences on the side where both terms are small.
-    kernel = torch.where(
-        g_nodes < centre,
-        torch.special.ndtr((g_nodes - a_) / s_)
-        - torch.special.ndtr((g_nodes - b_) / s_),
-        torch.special.ndtr((b_ - g_nodes) / s_)
-        - torch.special.ndtr((a_ - g_nodes) / s_),
-    ) / delta.unsqueeze(-1)
-    end = (q == 0) | (q == n_intervals.unsqueeze(-1))
-    trapezoid = torch.where(end, 0.5, 1.0).to(torch.float64)
-    g_weight = torch.where(valid, kernel * h * trapezoid, torch.zeros_like(kernel))
-
-    # Pure boxcar: composite Gauss–Legendre on [a, b]; padding repeats the last node.
-    x_gl, w_gl = np.polynomial.legendre.leggauss(nodes_per_sigma)
-    x_t = torch.as_tensor(x_gl, dtype=torch.float64, device=edges.device)
-    w_t = torch.as_tensor(w_gl, dtype=torch.float64, device=edges.device)
-    n_panel = panels.unsqueeze(-1)
-    q_box = torch.minimum(q, n_panel * nodes_per_sigma - 1)
-    panel, inner = q_box // nodes_per_sigma, q_box % nodes_per_sigma
-    panel_width = delta.unsqueeze(-1) / n_panel
-    b_nodes = a_ + (panel + 0.5 * (x_t[inner] + 1.0)) * panel_width
-    b_weight = torch.where(valid, 0.5 * w_t[inner] / n_panel, 0.0)
-
-    mask = gaussian.unsqueeze(-1)
-    node_u = torch.where(mask, g_nodes, b_nodes)
-    weight = torch.where(mask, g_weight, b_weight)
-    weight = weight / weight.sum(dim=-1, keepdim=True)
-    return PixelResponse(node_u=node_u, weight=weight, valid=valid.expand_as(node_u))
+    reach = width * sigma
+    lo, hi = lower - reach, upper + reach
+    if max_panel_width is None:
+        splits = lo.new_empty(*lo.shape, 0)
+    else:
+        count = (torch.ceil((hi - lo) / panel_cap).to(torch.int64) - 1).clamp_min(0)
+        k = torch.arange(1, int(count.max()) + 1, device=edges.device)
+        points = lo.unsqueeze(-1) + k * panel_cap
+        splits = torch.where(k <= count.unsqueeze(-1), points, hi.unsqueeze(-1))
+    node, weight, valid = _panel_quadrature(
+        lower, upper, sigma, keep, splits, width, nodes_per_panel
+    )
+    return PixelResponse(
+        node_u=node,
+        weight=weight,
+        valid=valid,
+        lower=lower,
+        upper=upper,
+        sigma=sigma,
+        mask=keep,
+        n_sigma=width,
+        nodes_per_panel=nodes_per_panel,
+    )
 
 
 def apply_response(values_at_nodes: Tensor, response: PixelResponse) -> Tensor:
@@ -530,6 +623,82 @@ def apply_response(values_at_nodes: Tensor, response: PixelResponse) -> Tensor:
     return (values * response.weight.to(values.dtype)).sum(dim=-1)
 
 
+def _knot_aligned(
+    response: PixelResponse, knots: Tensor, zeta_total: Tensor | float, degree: int
+) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    """Rest-frame quadrature split at every breakpoint: ``(v, weight, valid, ζ)``.
+
+    ``v = u − ζ`` are rest-frame nodes ``[..., P, Q]``; ``ζ`` is returned as
+    ``[..., 1]``. Within each panel the spline is one cubic, so the rule is
+    exact at σ = 0 for ``nodes_per_panel >= 2``.
+    """
+    degree = _require_degree(degree)
+    lower = response.lower
+    device = lower.device
+    knots_t = _validate_knots(knots, degree).to(device)
+    zeta = _as_coordinate("zeta_total", zeta_total).to(device)
+    batch = lower.shape[:-1]
+    try:
+        shape = torch.broadcast_shapes(zeta.shape, batch)
+    except RuntimeError:
+        shape = None
+    if zeta.ndim > len(batch) or shape != batch:
+        raise ValueError(
+            f"zeta_total shape {tuple(zeta.shape)} must broadcast to the response "
+            f"batch shape {tuple(batch)} without adding dimensions"
+        )
+    if not bool(torch.isfinite(zeta).all()):
+        raise ValueError("zeta_total must be finite")
+    z = zeta.unsqueeze(-1)
+    lower_r, upper_r = lower - z, response.upper - z
+    reach = response.n_sigma * response.sigma
+    lo, hi = lower_r - reach, upper_r + reach
+
+    n_basis = knots_t.numel() - degree - 1
+    breaks = torch.unique_consecutive(knots_t[degree : n_basis + 1])
+    first = torch.searchsorted(breaks, lo.detach().contiguous(), right=True)
+    stop = torch.searchsorted(breaks, hi.detach().contiguous(), right=False)
+    count = (stop - first).clamp_min(0)
+    k = torch.arange(int(count.max()), device=device)
+    index = (first.unsqueeze(-1) + k).clamp_max(breaks.numel() - 1)
+    splits = torch.where(
+        k < count.unsqueeze(-1),
+        breaks[index],
+        hi.unsqueeze(-1).expand(*hi.shape, k.numel()),
+    )
+    node, weight, valid = _panel_quadrature(
+        lower_r,
+        upper_r,
+        response.sigma,
+        response.mask,
+        splits,
+        response.n_sigma,
+        response.nodes_per_panel,
+    )
+    return node, weight, valid, z
+
+
+def knot_aligned_response(
+    response: PixelResponse,
+    knots: Tensor,
+    zeta_total: Tensor | float,
+    *,
+    degree: int = 3,
+) -> PixelResponse:
+    """Quadrature of ``response`` split at every knot breakpoint shifted by ``ζ``.
+
+    Each panel then holds one cubic piece of the rest-frame spline, so any
+    function on ``knots`` is integrated without aliasing: exactly at σ = 0,
+    and to the kernel's Gauss–Legendre accuracy for σ > 0. Use it to multiply
+    other observed-frame factors at ``node_u`` before :func:`apply_response`;
+    the spline is evaluated at ``node_u − ζ``. The result is valid only for
+    this ``ζ``. ``zeta_total`` must broadcast to the response batch shape
+    without adding dimensions. ``Q`` depends on the data (one host sync).
+    """
+    node, weight, valid, z = _knot_aligned(response, knots, zeta_total, degree)
+    return replace(response, node_u=node + z.unsqueeze(-1), weight=weight, valid=valid)
+
+
 def native_model(
     coefficients: Tensor,
     knots: Tensor,
@@ -539,34 +708,38 @@ def native_model(
     degree: int = 3,
     outside: OutsidePolicy = "raise",
 ) -> Tensor:
-    """Pixel model ``m_p = Σ_q w_pq S(node_pq − ζ)`` for a rest-frame spline ``S``.
+    """Pixel model ``m_p = ∫ K_p(u) S(u − ζ) du`` for a rest-frame spline ``S``.
 
     Args:
         coefficients: spline coefficients ``[..., N_c]``.
         knots: float64 knot vector of ``S`` in rest-frame ``u``.
-        response: observed-frame quadrature from :func:`pixel_response`.
-        zeta_total: float64 total rapidity ``ζ`` (scalar or one per spectrum,
-            broadcastable to the response batch); observed ``u = u_rest + ζ``.
+        response: observed-frame kernel from :func:`pixel_response`; only its
+            edges, widths, mask and quadrature order are used.
+        zeta_total: float64 total rapidity ``ζ``, broadcastable to the response
+            batch shape without adding dimensions (scalar, or one per spectrum
+            of a batched response); observed ``u = u_rest + ζ``.
         degree: spline degree.
         outside: out-of-domain policy for the shifted nodes (see
             :func:`bspline_basis`).
 
+    The quadrature is :func:`knot_aligned_response`, built in the rest frame so
+    the spline is evaluated without a round trip through ``u``.
+
     Returns:
-        ``[..., P]`` in the coefficient dtype. Differentiable with respect to
-        ``coefficients`` and ``zeta_total``.
+        ``[..., P]`` in the coefficient dtype; masked pixels are zero.
+        Differentiable with respect to ``coefficients`` and ``zeta_total``.
     """
-    zeta = _as_coordinate("zeta_total", zeta_total).to(response.node_u.device)
-    shifted = response.node_u - zeta.unsqueeze(-1).unsqueeze(-1)
-    n_pix, n_nodes = shifted.shape[-2:]
+    node, weight, _, _ = _knot_aligned(response, knots, zeta_total, degree)
+    n_pix, n_nodes = node.shape[-2:]
     values = evaluate_spline(
         coefficients,
-        shifted.reshape(*shifted.shape[:-2], n_pix * n_nodes),
+        node.reshape(*node.shape[:-2], n_pix * n_nodes),
         knots,
         degree=degree,
         outside=outside,
     )
     values = values.reshape(*values.shape[:-1], n_pix, n_nodes)
-    return apply_response(values, response)
+    return (values * weight.to(values.dtype)).sum(dim=-1)
 
 
 __all__ = [
@@ -574,6 +747,7 @@ __all__ = [
     "apply_response",
     "bspline_basis",
     "evaluate_spline",
+    "knot_aligned_response",
     "knot_breakpoints",
     "knot_vector",
     "native_model",

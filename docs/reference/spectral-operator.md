@@ -26,6 +26,7 @@ namespace `torchsky.spectral_operator` unless the group text says otherwise.
         - apply_response
         - bspline_basis
         - evaluate_spline
+        - knot_aligned_response
         - knot_breakpoints
         - knot_vector
         - native_model
