@@ -39,6 +39,7 @@ namespaces keep imports light: they load on first access.
 | `torchsky.map` | core | [reference](map.md) |
 | `torchsky.quality` | core | [reference](quality.md) |
 | `torchsky.redshift` | core | [reference](redshift.md) |
+| `torchsky.redshift_scan` | experimental | [reference](redshift-scan.md) |
 | `torchsky.scene` | experimental | [reference](scene.md) |
 | `torchsky.spectral` | core | [reference](spectral.md) |
 | `torchsky.spectral_operator` | experimental | [reference](spectral-operator.md) |

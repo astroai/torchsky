@@ -31,7 +31,7 @@ reference pages carry the contracts.
 
 | Namespace | Tier | Names | Reference |
 |---|---|---|---|
-| `torchsky` | core | 19 | [reference](torchsky.md) |
+| `torchsky` | core | 20 | [reference](torchsky.md) |
 | `torchsky.catalogs` | core | 34 | [reference](catalogs.md) |
 | `torchsky.coords` | core | 16 | [reference](coords.md) |
 | `torchsky.cosmology` | core | 21 | [reference](cosmology.md) |
@@ -62,6 +62,7 @@ reference pages carry the contracts.
 | `torchsky.map.operators.pixel_calibration` | experimental | 1 | [reference](map-operators-pixel-calibration.md) |
 | `torchsky.map.query` | experimental | 2 | [reference](map-query.md) |
 | `torchsky.map.solvers` | experimental | 18 | [reference](map-solvers.md) |
+| `torchsky.redshift_scan` | experimental | 6 | [reference](redshift-scan.md) |
 | `torchsky.scene` | experimental | 36 | [reference](scene.md) |
 | `torchsky.spectral_operator` | experimental | 13 | [reference](spectral-operator.md) |
 | `torchsky.viz` | experimental | 10 | [reference](viz.md) |

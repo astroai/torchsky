@@ -28,6 +28,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the rapidity and σ. `kernel_quadrature` and `apply_response` integrate other
   inputs that are smooth on σ-wide panels. `sigma_u_from_wdisp` converts SDSS
   `WDISP`. Coordinates must be float64, so MPS is not supported.
+- `torchsky.redshift_scan` (experimental): `profile_scan` computes the profile
+  `χ²` of a linear model `Σ a_km G_m(u) T_k(u − l Δu)` at every integer lag
+  on a uniform `ln λ` grid. The normal equations come from zero-padded real
+  FFT correlations for all lags at once, in float64, and `χ²` is evaluated
+  about a reference fit (`"best-constant"`, `"per-lag"` or given
+  coefficients) with batched Cholesky. Every lag scores the same pixels
+  (`outside="raise"` or `"drop"`). A normal matrix that is not positive
+  definite beyond its FFT round-off bound is refused unless `ridge > 0`.
+  `direct_chi2` is the brute-force oracle; `local_minima` and
+  `parabolic_minimum` find and refine minima.
 
 ## [0.5.0] - 2026-11-03
 

@@ -106,6 +106,7 @@ nav = [
     {"Experimental" = [
       "reference/scene.md",
       "reference/spectral-operator.md",
+      "reference/redshift-scan.md",
       "reference/field.md",
       "reference/filter-profiles.md",
       "reference/map-likelihood.md",

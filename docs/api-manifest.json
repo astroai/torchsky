@@ -12,6 +12,7 @@
     "map",
     "quality",
     "redshift",
+    "redshift_scan",
     "scene",
     "spectral",
     "spectral_operator",
@@ -358,6 +359,14 @@
     "zeta_from_beta",
     "zeta_from_redshift",
     "zeta_from_velocity_kms"
+  ],
+  "torchsky.redshift_scan": [
+    "ParabolicMinimum",
+    "ScanResult",
+    "direct_chi2",
+    "local_minima",
+    "parabolic_minimum",
+    "profile_scan"
   ],
   "torchsky.scene": [
     "BandpassSpec",

@@ -26,6 +26,7 @@ NAMESPACES = (
     "torchsky.redshift",
     "torchsky.log_lambda",
     "torchsky.spectral_operator",
+    "torchsky.redshift_scan",
     "torchsky.extinction",
     "torchsky.cosmology",
     "torchsky.transforms",
