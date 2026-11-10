@@ -41,6 +41,7 @@ namespaces keep imports light: they load on first access.
 | `torchsky.redshift` | core | [reference](redshift.md) |
 | `torchsky.scene` | experimental | [reference](scene.md) |
 | `torchsky.spectral` | core | [reference](spectral.md) |
+| `torchsky.spectral_operator` | experimental | [reference](spectral-operator.md) |
 | `torchsky.spectrophotometry` | core | [reference](spectrophotometry.md) |
 | `torchsky.sphere` | core | [reference](sphere.md) |
 | `torchsky.transforms` | core | [reference](transforms.md) |

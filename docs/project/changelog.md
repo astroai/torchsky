@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `torchsky.spectral_operator` (experimental): a native per-pixel spectral
+  operator on a cubic B-spline in `u = ln(λ/Å)`. `knot_vector` builds a
+  clamped knot vector from wavelength windows with target spacings in km/s,
+  with neighbouring intervals bounded by `max_ratio`. `bspline_basis` and
+  `evaluate_spline` give the sparse local basis and its exact derivatives,
+  differentiable in the coefficients and in `u`. `pixel_response` builds
+  quadrature for a Gaussian LSF convolved with the pixel boxcar (`σ = 0` is
+  the exact boxcar), with weights that sum to one per pixel. `native_model`
+  evaluates a rest-frame spline at the rapidity-shifted nodes and contracts.
+  `sigma_u_from_wdisp` converts SDSS `WDISP`. Coordinates must be float64.
+
 ## [0.5.0] - 2026-11-03
 
 First stable release. Identical to 0.5.0rc2 apart from the version number;

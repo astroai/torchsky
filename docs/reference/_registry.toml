@@ -274,6 +274,12 @@ tier = "core"
 related = ["spectra/spectral-axes.md"]
 
 [[namespace]]
+name = "torchsky.spectral_operator"
+slug = "spectral-operator"
+tier = "experimental"
+related = ["spectra/spectral-axes.md"]
+
+[[namespace]]
 name = "torchsky.encoders"
 slug = "encoders"
 tier = "experimental"

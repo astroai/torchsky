@@ -212,6 +212,58 @@ broadened = convolve_log_lambda(line, dln_lambda=dln_lambda, sigma_kms=sigma_R_k
 torch.testing.assert_close(broadened.sum(), torch.tensor(1.0, dtype=torch.float64))
 ```
 
+### Model Native Pixels From a Rest-Frame Spline
+
+[`torchsky.spectral_operator`](../reference/spectral-operator.md) (experimental)
+predicts each observed pixel directly from a rest-frame cubic B-spline
+\(S(u)\) in \(u = \ln(\lambda/\mathrm{\AA})\), without resampling:
+
+\[
+m_p = \frac{1}{\Delta_p}\int_{a_p}^{b_p} (G_{\sigma_p} \circledast S)(u' - \zeta)\,du'
+    = \int K_p(u)\, S(u - \zeta)\, du .
+\]
+
+[`knot_vector`](../reference/spectral-operator.md#torchsky.spectral_operator.knot_vector)
+builds one graded knot vector from wavelength windows with target spacings in
+km/s; neighbouring intervals never differ by more than `max_ratio`.
+[`pixel_response`](../reference/spectral-operator.md#torchsky.spectral_operator.pixel_response)
+turns pixel edges and Gaussian LSF widths into quadrature nodes and weights
+that sum to one per pixel, and
+[`native_model`](../reference/spectral-operator.md#torchsky.spectral_operator.native_model)
+evaluates the spline at the nodes shifted by the rapidity \(\zeta\) and
+contracts. Coordinates and rapidities are float64; the spline values keep the
+coefficient dtype.
+
+<!-- docs: run -->
+```python
+import math
+
+import torch
+
+from torchsky.spectral_operator import (
+    knot_vector,
+    native_model,
+    pixel_response,
+    sigma_u_from_wdisp,
+)
+
+knots = knot_vector([(4990.0, 5110.0, 20.0)], u_min=math.log(4990.0), u_max=math.log(5110.0))
+coefficients = torch.ones(knots.numel() - 4, dtype=torch.float64)    # S(u) = 1
+
+dloglam = 1e-4                                                      # SDSS coadd pixel
+edges = math.log(5000.0) + torch.arange(41, dtype=torch.float64) * dloglam * math.log(10.0)
+sigma_u = sigma_u_from_wdisp(torch.full((40,), 1.1, dtype=torch.float64))
+response = pixel_response(edges, sigma_u)
+
+model = native_model(coefficients, knots, response, zeta_total=1.0e-4)
+torch.testing.assert_close(model, torch.ones(40, dtype=torch.float64))
+```
+
+The default node spacing resolves the LSF and the pixel, not the spline. When
+the knots are finer than the nodes, pass `max_node_spacing` of about a quarter
+of the smallest knot interval, or high-frequency spline structure aliases into
+the pixels.
+
 ## Pitfalls
 
 - **Rebin densities, not counts.** Feeding counts per pixel makes wide output
@@ -230,5 +282,6 @@ torch.testing.assert_close(broadened.sum(), torch.tensor(1.0, dtype=torch.float6
 - [Cubes and IFU](../maps/cubes.md): build spectral cubes from images and IFU
   frames.
 - Reference: [`torchsky.spectral`](../reference/spectral.md),
-  [`torchsky.log_lambda`](../reference/log-lambda.md), and the spectral
+  [`torchsky.log_lambda`](../reference/log-lambda.md),
+  [`torchsky.spectral_operator`](../reference/spectral-operator.md), and the spectral
   conversions in [`torchsky.wcs`](../reference/wcs.md#torchsky.wcs.convert_spectral).
