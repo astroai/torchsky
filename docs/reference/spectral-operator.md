@@ -7,7 +7,7 @@
     objects may change between minor releases; pin a version if you depend
     on them in production.
 
-Native per-pixel spectral operator on a cubic B-spline in `u = ln(λ/Å)`.
+Native per-pixel spectral operator on a B-spline in `u = ln(λ/Å)`.
 
 **Guides:** [spectral-axes](../spectra/spectral-axes.md)
 
@@ -22,14 +22,17 @@ namespace `torchsky.spectral_operator` unless the group text says otherwise.
 ::: torchsky.spectral_operator
     options:
       members:
+        - KernelQuadrature
+        - NativeOperator
         - PixelResponse
         - apply_response
         - bspline_basis
         - evaluate_spline
-        - knot_aligned_response
+        - kernel_quadrature
         - knot_breakpoints
         - knot_vector
         - native_model
+        - native_operator
         - pixel_response
         - sigma_u_from_wdisp
       heading_level: 3

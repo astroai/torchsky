@@ -215,7 +215,7 @@ torch.testing.assert_close(broadened.sum(), torch.tensor(1.0, dtype=torch.float6
 ### Model Native Pixels From a Rest-Frame Spline
 
 [`torchsky.spectral_operator`](../reference/spectral-operator.md) (experimental)
-predicts each observed pixel directly from a rest-frame cubic B-spline
+predicts each observed pixel directly from a rest-frame B-spline
 \(S(u)\) in \(u = \ln(\lambda/\mathrm{\AA})\), without resampling:
 
 \[
@@ -228,13 +228,22 @@ builds one graded knot vector from wavelength windows with target spacings in
 km/s; neighbouring intervals never differ by more than `max_ratio`.
 [`pixel_response`](../reference/spectral-operator.md#torchsky.spectral_operator.pixel_response)
 describes each pixel's edges and Gaussian LSF width (with an optional mask for
-padded pixels), and
+padded pixels). The kernel is truncated at `n_sigma = 6` and renormalised,
+which costs at most \(3\times10^{-10}\,\sigma/\Delta\) of the input's range.
+[`native_operator`](../reference/spectral-operator.md#torchsky.spectral_operator.native_operator)
+integrates the kernel against every B-spline under each pixel's support,
+shifted by the rapidity \(\zeta\), and returns the sparse matrix
+\(W\) with \(m = W c\). On spans at least \(\sigma/4\) long the integral
+is closed-form (erf and exp terms); shorter spans, where the kernel is smooth,
+use six-node Gauss–Legendre. Both agree with dense quadrature to about
+\(10^{-11}\) of the coefficient scale, for any \(\sigma \ge 0\). Knots finer
+than the pixels therefore do not alias, and each pixel costs one entry per
+basis function under its support, so a finely knotted window only costs the
+pixels that see it.
 [`native_model`](../reference/spectral-operator.md#torchsky.spectral_operator.native_model)
-integrates the spline shifted by the rapidity \(\zeta\) with Gauss–Legendre
-panels split at the LSF edge transitions and at every shifted knot, so each
-panel holds one cubic piece and knots finer than the pixels do not alias.
-Weights sum to one per pixel. Coordinates and rapidities are float64; the
-spline values keep the coefficient dtype.
+builds the operator and applies it. Coordinates and rapidities are float64;
+values keep the coefficient dtype. Gradients reach the coefficients,
+\(\zeta\) and \(\sigma\).
 
 <!-- docs: run -->
 ```python
@@ -245,11 +254,12 @@ import torch
 from torchsky.spectral_operator import (
     knot_vector,
     native_model,
+    native_operator,
     pixel_response,
     sigma_u_from_wdisp,
 )
 
-knots = knot_vector([(4990.0, 5110.0, 20.0)], u_min=math.log(4990.0), u_max=math.log(5110.0))
+knots = knot_vector([(4980.0, 5130.0, 20.0)], u_min=math.log(4980.0), u_max=math.log(5130.0))
 coefficients = torch.ones(knots.numel() - 4, dtype=torch.float64)    # S(u) = 1
 
 dloglam = 1e-4                                                      # SDSS coadd pixel
@@ -259,14 +269,31 @@ response = pixel_response(edges, sigma_u)
 
 model = native_model(coefficients, knots, response, zeta_total=1.0e-4)
 torch.testing.assert_close(model, torch.ones(40, dtype=torch.float64))
+
+# At fixed zeta, build W once and reuse it and its transpose.
+W = native_operator(knots, response, zeta_total=1.0e-4)
+residual = torch.zeros(40, dtype=torch.float64)
+assert W.adjoint(residual).shape == coefficients.shape
 ```
 
-The node count per pixel grows with the number of knots under the LSF support
-(about 200 for 69 km/s BOSS pixels on 20 km/s knots). To multiply other
-observed-frame factors, such as a telluric transmission, at the nodes before
-contracting, use
-[`knot_aligned_response`](../reference/spectral-operator.md#torchsky.spectral_operator.knot_aligned_response)
-with the same rapidity and evaluate the spline at `node_u - zeta`.
+A pixel whose support leaves the knot domain raises by default. With
+`outside="zero"` the spline is zero beyond the domain, such pixels are
+attenuated, and `W.covered` marks the pixels whose support lies inside; mask
+the others. For inputs other than a spline on the knot vector, such as an
+analytic line profile,
+[`kernel_quadrature`](../reference/spectral-operator.md#torchsky.spectral_operator.kernel_quadrature)
+returns Gauss–Legendre nodes on panels at most one σ wide and
+[`apply_response`](../reference/spectral-operator.md#torchsky.spectral_operator.apply_response)
+contracts values at them. A spline with knots finer than those panels aliases
+there, so splines go through `native_operator`.
+
+On four CPU threads, one BOSS-like spectrum (4600 pixels, `WDISP = 1`) on
+the 63k-coefficient v2 knot vector (20 km/s, 7 km/s in the Ca II triplet
+window) has about 51 entries per pixel; building takes about 0.08 s and
+applying it about 2 ms. Eight such spectra take about 0.5 s to build, and
+about 1.5 s for a forward and backward pass through `native_model`. The
+backward pass rebuilds each chunk instead of storing its graph, so peak
+memory stays below 1 GB for eight spectra.
 
 ## Pitfalls
 

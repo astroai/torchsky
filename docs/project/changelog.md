@@ -10,19 +10,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `torchsky.spectral_operator` (experimental): a native per-pixel spectral
-  operator on a cubic B-spline in `u = ln(λ/Å)`. `knot_vector` builds a
-  clamped knot vector from wavelength windows with target spacings in km/s,
-  with neighbouring intervals bounded by `max_ratio`. `bspline_basis` and
+  operator on a B-spline in `u = ln(λ/Å)`. `knot_vector` builds a clamped
+  knot vector from wavelength windows with target spacings in km/s, with
+  neighbouring intervals bounded by `max_ratio`. `bspline_basis` and
   `evaluate_spline` give the sparse local basis and its exact derivatives,
-  differentiable in the coefficients and in `u`. `pixel_response` describes a
-  Gaussian LSF convolved with the pixel boxcar, with an optional pixel mask
-  for ragged batches, and Gauss–Legendre panels whose count does not depend
-  on σ (`σ = 0` is the boxcar limit). `native_model` and
-  `knot_aligned_response` also split the panels at every knot shifted by the
-  rapidity, so a spline with knots finer than the pixels is integrated
-  without aliasing (exactly for `σ = 0`); weights sum to one per pixel.
-  `sigma_u_from_wdisp` converts SDSS `WDISP`. Coordinates must be float64, so
-  MPS is not supported.
+  differentiable in the coefficients and in `u`; NaN coordinates raise under
+  every out-of-domain policy. `pixel_response` describes a Gaussian LSF
+  convolved with the pixel boxcar, truncated at `n_sigma = 6` and
+  renormalised, with an optional pixel mask for ragged batches.
+  `native_operator` returns the sparse operator `W` (`m = W c`, with `apply`
+  and `adjoint`) for a spline shifted by the rapidity: closed-form on spans
+  at least σ/4 long and six-node Gauss–Legendre on shorter ones, accurate
+  to about 1e-11 for any σ ≥ 0 and knots finer than the pixels, one entry per
+  pixel and basis function under the support. Its `covered` flag marks pixels
+  whose support lies inside the knot domain under `outside="zero"`.
+  `native_model` builds and applies it, differentiably in the coefficients,
+  the rapidity and σ. `kernel_quadrature` and `apply_response` integrate other
+  inputs that are smooth on σ-wide panels. `sigma_u_from_wdisp` converts SDSS
+  `WDISP`. Coordinates must be float64, so MPS is not supported.
 
 ## [0.5.0] - 2026-11-03
 

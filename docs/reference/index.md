@@ -63,7 +63,7 @@ reference pages carry the contracts.
 | `torchsky.map.query` | experimental | 2 | [reference](map-query.md) |
 | `torchsky.map.solvers` | experimental | 18 | [reference](map-solvers.md) |
 | `torchsky.scene` | experimental | 36 | [reference](scene.md) |
-| `torchsky.spectral_operator` | experimental | 9 | [reference](spectral-operator.md) |
+| `torchsky.spectral_operator` | experimental | 13 | [reference](spectral-operator.md) |
 | `torchsky.viz` | experimental | 10 | [reference](viz.md) |
 
 ## Public modules

@@ -1,7 +1,8 @@
-"""Native spectral operator: knots, B-spline basis, LSF ⊗ pixel quadrature."""
+"""Native spectral operator: knots, B-spline basis, LSF ⊗ pixel operator."""
 
 from __future__ import annotations
 
+import itertools
 import math
 from typing import cast
 
@@ -10,19 +11,23 @@ import pytest
 import torch
 from scipy.integrate import dblquad, quad
 from scipy.interpolate import BSpline, make_lsq_spline
-from scipy.special import erf
+from scipy.special import erf, ndtr
 
 import torchsky
+from torchsky import spectral_operator
 from torchsky.redshift import C_KM_S
 from torchsky.spectral_operator import (
+    KernelQuadrature,
+    NativeOperator,
     PixelResponse,
     apply_response,
     bspline_basis,
     evaluate_spline,
-    knot_aligned_response,
+    kernel_quadrature,
     knot_breakpoints,
     knot_vector,
     native_model,
+    native_operator,
     pixel_response,
     sigma_u_from_wdisp,
 )
@@ -134,6 +139,17 @@ def test_knot_vector_overlap_finest_wins() -> None:
     assert float(steps[inside].min()) >= 0.99 * 5.0 / C_KM_S
 
 
+def test_knot_vector_max_spacing_caps_windows_too() -> None:
+    knots = knot_vector(
+        [(5000.0, 5100.0, 20.0)],
+        u_min=math.log(5000.0),
+        u_max=math.log(5100.0),
+        max_spacing_kms=10.0,
+    )
+    steps = torch.diff(knot_breakpoints(knots))
+    assert float(steps.max()) <= 10.0 / C_KM_S
+
+
 def test_knot_vector_without_windows_needs_explicit_spacing() -> None:
     with pytest.raises(ValueError, match="max_spacing_kms"):
         knot_vector([], u_min=8.0, u_max=8.1)
@@ -221,14 +237,26 @@ def test_bspline_basis_domain_policy() -> None:
     idx, val = bspline_basis(torch.tensor([0.0, 1.0], dtype=F64), knots)
     torch.testing.assert_close(val.sum(-1), torch.ones(2, dtype=F64))
     assert int(idx[1, -1]) == knots.numel() - 5
-    for bad in (-1e-12, 1.0 + 1e-12, float("nan")):
+    for bad in (-1e-12, 1.0 + 1e-12):
         with pytest.raises(ValueError, match="outside the spline domain"):
             bspline_basis(torch.tensor([0.5, bad], dtype=F64), knots)
-    u = torch.tensor([0.5, -0.1, 1.2, float("nan")], dtype=F64)
+    u = torch.tensor([0.5, -0.1, 1.2, -math.inf], dtype=F64)
     idx, val = bspline_basis(u, knots, outside="zero")
     assert torch.all(val[1:] == 0) and torch.isfinite(val).all()
     assert int(idx.min()) >= 0
     torch.testing.assert_close(val[0].sum(), torch.tensor(1.0, dtype=F64))
+    # NaN is invalid, not out of domain: it raises under both policies.
+    nan = torch.tensor([0.5, float("nan")], dtype=F64)
+    for policy in ("raise", "zero"):
+        with pytest.raises(ValueError, match="NaN"):
+            bspline_basis(nan, knots, outside=policy)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="NaN"):
+            evaluate_spline(
+                torch.ones(knots.numel() - 4, dtype=F64),
+                nan,
+                knots,
+                outside=policy,  # type: ignore[arg-type]
+            )
 
 
 def test_bspline_basis_rejects_bad_arguments() -> None:
@@ -323,66 +351,7 @@ def test_evaluate_spline_dtype_and_shape_contract() -> None:
 # -------------------------------------------------------------- pixel response
 
 
-def test_pixel_response_constant_input_is_exact_mixed_widths() -> None:
-    edges = torch.stack([_pixel_grid(30), _pixel_grid(30, u0=8.7)])
-    sigma = torch.rand(2, 30, dtype=F64) * 2.0 * DU_PIX
-    sigma[:, ::7] = 0.0
-    resp = pixel_response(edges, sigma)
-    assert isinstance(resp, PixelResponse)
-    assert resp.node_u.dtype == F64 and resp.weight.dtype == F64
-    torch.testing.assert_close(
-        apply_response(torch.full_like(resp.node_u, 3.25), resp),
-        torch.full((2, 30), 3.25, dtype=F64),
-        rtol=1e-15,
-        atol=0,
-    )
-    assert bool((resp.weight >= 0).all())
-
-
-def test_pixel_response_panel_layout_is_bounded_in_sigma() -> None:
-    edges = _pixel_grid(5)
-    sigma = torch.tensor([0.0, 0.5, 1.0, 2.0, 0.0], dtype=F64) * DU_PIX
-    resp = pixel_response(edges, sigma, nodes_per_panel=4)
-    # 9 splits per edge over [−4σ, 4σ] → 17 panels of 4 nodes for every σ.
-    assert resp.node_u.shape == (5, 17 * 4)
-    assert torch.all(resp.weight[~resp.valid] == 0)
-    for p in range(5):
-        a, b, s = float(edges[p]), float(edges[p + 1]), float(sigma[p])
-        nodes = resp.node_u[p, resp.valid[p]]
-        assert float(nodes.min()) > a - 4.0 * s - 1e-15
-        assert float(nodes.max()) < b + 4.0 * s + 1e-15
-        if s == 0.0:
-            # The boxcar: only the [a, b] panel has nonzero width.
-            assert int(resp.valid[p].sum()) == 4
-        else:
-            gaps = torch.diff(torch.sort(nodes).values)
-            assert float(gaps.max()) <= s
-    # All-boxcar calls need no edge-transition panels.
-    assert pixel_response(edges, 0.0).node_u.shape == (5, 4)
-
-
-@pytest.mark.parametrize("tiny", [1e-3, 1e-4, 1e-8, 1e-300])
-def test_pixel_response_tiny_sigma_is_bounded_and_continuous(tiny: float) -> None:
-    edges = _pixel_grid(4)
-    sigma = torch.tensor([tiny, 1.0, 0.0, tiny], dtype=F64) * DU_PIX
-    resp = pixel_response(edges, sigma)
-    assert resp.node_u.shape[-1] == 17 * 4
-    boxcar = pixel_response(edges, 0.0)
-    c = float(edges[0])
-
-    def poly(x: torch.Tensor) -> torch.Tensor:
-        t = (x - c) / DU_PIX
-        return 1.0 + t - 0.3 * t**3
-
-    tiny_out = apply_response(poly(resp.node_u), resp)
-    box_out = apply_response(poly(boxcar.node_u), boxcar)
-    # σ → 0 tends to the boxcar; the O(σ²) term is below 1e-6 here.
-    torch.testing.assert_close(
-        tiny_out[[0, 2, 3]], box_out[[0, 2, 3]], rtol=1e-6, atol=0
-    )
-
-
-def test_pixel_response_mask_supports_ragged_batches() -> None:
+def test_pixel_response_describes_kernel_and_borrows_for_masked_pixels() -> None:
     long, short = _pixel_grid(30), _pixel_grid(20, u0=8.7)
     edges = torch.stack([long, torch.cat([short, torch.full((10,), float("nan"))])])
     sigma = torch.full((2, 30), DU_PIX, dtype=F64)
@@ -390,22 +359,12 @@ def test_pixel_response_mask_supports_ragged_batches() -> None:
     mask = torch.ones(2, 30, dtype=torch.bool)
     mask[1, 20:] = False
     resp = pixel_response(edges, sigma, mask=mask)
-    assert torch.isfinite(resp.node_u).all() and torch.isfinite(resp.weight).all()
-    assert torch.all(resp.weight[1, 20:] == 0) and not bool(resp.valid[1, 20:].any())
-    # Padded nodes stay on the spectrum's own pixels: no out-of-domain points.
-    assert float(resp.node_u[1].max()) < float(short[-1]) + 5.0 * DU_PIX
-    knots = knot_vector(
-        [(5300.0, 6600.0, 20.0)], u_min=math.log(5300.0), u_max=math.log(6600.0)
-    )
-    coeffs = 1.0 + torch.rand(knots.numel() - 4, dtype=F64)
-    out = native_model(coeffs, knots, resp, 0.0)
-    assert out.shape == (2, 30) and torch.all(out[1, 20:] == 0)
-    torch.testing.assert_close(
-        out[1, :20], native_model(coeffs, knots, pixel_response(short, DU_PIX), 0.0)
-    )
-    torch.testing.assert_close(
-        out[0], native_model(coeffs, knots, pixel_response(long, DU_PIX), 0.0)
-    )
+    assert isinstance(resp, PixelResponse) and resp.n_sigma == 6.0
+    torch.testing.assert_close(resp.lower[0], long[:-1])
+    torch.testing.assert_close(resp.upper[1, :20], short[1:])
+    # Masked pixels carry their spectrum's first unmasked pixel: all finite.
+    assert torch.all(resp.lower[1, 20:] == short[0])
+    assert torch.isfinite(resp.sigma).all()
     with pytest.raises(ValueError, match="unmasked pixel"):
         pixel_response(edges, sigma, mask=torch.zeros(2, 30, dtype=torch.bool))
     with pytest.raises(ValueError, match="finite edges"):
@@ -416,18 +375,123 @@ def test_pixel_response_mask_supports_ragged_batches() -> None:
         pixel_response(long, DU_PIX, mask=torch.ones(29, dtype=torch.bool))
 
 
+@pytest.mark.parametrize(
+    ("edges", "sigma", "kwargs", "error"),
+    [
+        (torch.tensor([1.0, 1.0, 2.0], dtype=F64), 0.1, {}, ValueError),
+        (torch.tensor([1.0, 0.5, 2.0], dtype=F64), 0.1, {}, ValueError),
+        (torch.tensor([1.0, 2.0, float("nan")], dtype=F64), 0.1, {}, ValueError),
+        (torch.tensor([1.0, 2.0, 3.0], dtype=F64), -0.1, {}, ValueError),
+        (torch.tensor([1.0, 2.0, 3.0], dtype=F64), float("nan"), {}, ValueError),
+        (
+            torch.tensor([1.0, 2.0, 3.0], dtype=F64),
+            torch.ones(3, dtype=F64),
+            {},
+            ValueError,
+        ),
+        (torch.tensor([1.0, 2.0, 3.0]), 0.1, {}, TypeError),
+        (
+            torch.tensor([1.0, 2.0, 3.0], dtype=F64),
+            torch.tensor(0.1, dtype=torch.float32),
+            {},
+            TypeError,
+        ),
+        (torch.tensor([1.0, 2.0, 3.0], dtype=F64), 0.1, {"n_sigma": 0.0}, ValueError),
+    ],
+)
+def test_pixel_response_rejects_invalid_input(
+    edges: torch.Tensor, sigma: object, kwargs: dict, error: type[Exception]
+) -> None:
+    with pytest.raises(error):
+        pixel_response(edges, sigma, **kwargs)  # type: ignore[arg-type]
+
+
+def test_sigma_u_from_wdisp() -> None:
+    wdisp = torch.tensor([0.0, 0.8, 1.2], dtype=F64)
+    torch.testing.assert_close(sigma_u_from_wdisp(wdisp), wdisp * 1e-4 * math.log(10.0))
+    torch.testing.assert_close(
+        sigma_u_from_wdisp(1.0, dloglam=2e-4),
+        torch.tensor(2e-4 * math.log(10.0), dtype=F64),
+    )
+    with pytest.raises(ValueError, match="wdisp"):
+        sigma_u_from_wdisp(torch.tensor([1.0, -0.1], dtype=F64))
+    with pytest.raises(ValueError, match="dloglam"):
+        sigma_u_from_wdisp(1.0, dloglam=0.0)
+
+
+# ----------------------------------------------------------- kernel quadrature
+
+
+def test_kernel_quadrature_constant_input_is_exact_mixed_widths() -> None:
+    edges = torch.stack([_pixel_grid(30), _pixel_grid(30, u0=8.7)])
+    sigma = torch.rand(2, 30, dtype=F64) * 2.0 * DU_PIX
+    sigma[:, ::7] = 0.0
+    quad_ = kernel_quadrature(pixel_response(edges, sigma))
+    assert isinstance(quad_, KernelQuadrature)
+    assert quad_.node_u.dtype == F64 and quad_.weight.dtype == F64
+    torch.testing.assert_close(
+        apply_response(torch.full_like(quad_.node_u, 3.25), quad_),
+        torch.full((2, 30), 3.25, dtype=F64),
+        rtol=1e-15,
+        atol=0,
+    )
+    assert bool((quad_.weight >= 0).all())
+
+
+def test_kernel_quadrature_panel_layout_is_bounded_in_sigma() -> None:
+    edges = _pixel_grid(5)
+    sigma = torch.tensor([0.0, 0.5, 1.0, 2.0, 0.0], dtype=F64) * DU_PIX
+    quad_ = kernel_quadrature(pixel_response(edges, sigma), nodes_per_panel=4)
+    # 13 splits per edge over [−6σ, 6σ] → 25 panels of 4 nodes for every σ.
+    assert quad_.node_u.shape == (5, 25 * 4)
+    assert torch.all(quad_.weight[~quad_.valid] == 0)
+    for p in range(5):
+        a, b, s = float(edges[p]), float(edges[p + 1]), float(sigma[p])
+        nodes = quad_.node_u[p, quad_.valid[p]]
+        assert float(nodes.min()) > a - 6.0 * s - 1e-15
+        assert float(nodes.max()) < b + 6.0 * s + 1e-15
+        if s == 0.0:
+            # The boxcar: only the [a, b] panel has nonzero width.
+            assert int(quad_.valid[p].sum()) == 4
+        else:
+            gaps = torch.diff(torch.sort(nodes).values)
+            assert float(gaps.max()) <= s
+    # All-boxcar calls need no edge-transition panels.
+    assert kernel_quadrature(pixel_response(edges, 0.0)).node_u.shape == (5, 4)
+
+
+@pytest.mark.parametrize("tiny", [1e-3, 1e-4, 1e-8, 1e-300])
+def test_kernel_quadrature_tiny_sigma_is_continuous(tiny: float) -> None:
+    edges = _pixel_grid(4)
+    sigma = torch.tensor([tiny, 1.0, 0.0, tiny], dtype=F64) * DU_PIX
+    quad_ = kernel_quadrature(pixel_response(edges, sigma))
+    boxcar = kernel_quadrature(pixel_response(edges, 0.0))
+    c = float(edges[0])
+
+    def poly(x: torch.Tensor) -> torch.Tensor:
+        t = (x - c) / DU_PIX
+        return 1.0 + t - 0.3 * t**3
+
+    tiny_out = apply_response(poly(quad_.node_u), quad_)
+    box_out = apply_response(poly(boxcar.node_u), boxcar)
+    # σ → 0 tends to the boxcar; the O(σ²) term is below 1e-6 here.
+    torch.testing.assert_close(
+        tiny_out[[0, 2, 3]], box_out[[0, 2, 3]], rtol=1e-6, atol=0
+    )
+
+
 @pytest.mark.parametrize("sigma_pix", [0.5, 1.0, 2.0])
 @pytest.mark.parametrize("width_pix", [0.4, 1.5, 4.0])
-def test_pixel_response_gaussian_line_matches_analytic(
+def test_kernel_quadrature_gaussian_line_matches_analytic(
     sigma_pix: float, width_pix: float
 ) -> None:
-    n_pix = 60
-    edges = _pixel_grid(n_pix)
+    edges = _pixel_grid(60)
     sigma, width = sigma_pix * DU_PIX, width_pix * DU_PIX
     mu = float(edges[0]) + 30.37 * DU_PIX
-    resp = pixel_response(edges, sigma, nodes_per_panel=4)
-    line = torch.exp(-0.5 * ((resp.node_u - mu) / width) ** 2)
-    m = apply_response(line, resp).numpy()
+    # A 0.4-pixel line is narrower than the 1σ panels: six nodes resolve it.
+    quad_ = kernel_quadrature(pixel_response(edges, sigma), nodes_per_panel=6)
+    line = torch.exp(-0.5 * ((quad_.node_u - mu) / width) ** 2)
+    m = apply_response(line, quad_).numpy()
     a, b = edges[:-1].numpy(), edges[1:].numpy()
     total = math.hypot(width, sigma)
     ref = (
@@ -437,12 +501,11 @@ def test_pixel_response_gaussian_line_matches_analytic(
         * (_phi((b - mu) / total) - _phi((a - mu) / total))
     )
     assert np.abs(m - ref).max() / ref.max() < 1e-4
-    # Absorption line on a unit continuum: per-pixel relative error.
-    absorbed = apply_response(1.0 - 0.6 * line, resp).numpy()
+    absorbed = apply_response(1.0 - 0.6 * line, quad_).numpy()
     np.testing.assert_allclose(absorbed, 1.0 - 0.6 * ref, rtol=1e-4, atol=0)
 
 
-def test_pixel_response_matches_dense_double_integral() -> None:
+def test_kernel_quadrature_matches_dense_double_integral() -> None:
     edges = _pixel_grid(8)
     sigma = torch.tensor([0.7, 1.0, 1.3, 0.9, 1.1, 2.0, 0.6, 1.0], dtype=F64) * DU_PIX
     u0 = float(edges[0])
@@ -456,8 +519,8 @@ def test_pixel_response_matches_dense_double_integral() -> None:
             - 0.5 * np.exp(-0.5 * ((np.asarray(v) - centre) / width) ** 2)
         )
 
-    resp = pixel_response(edges, sigma)
-    m = apply_response(torch.as_tensor(f(resp.node_u.numpy())), resp).numpy()
+    quad_ = kernel_quadrature(pixel_response(edges, sigma))
+    m = apply_response(torch.as_tensor(f(quad_.node_u.numpy())), quad_).numpy()
     for p in (1, 3, 4, 5):
         a, b, s = float(edges[p]), float(edges[p + 1]), float(sigma[p])
         reach = 12.0 * s
@@ -488,12 +551,13 @@ def test_pixel_response_matches_dense_double_integral() -> None:
         assert abs(single - ref) / abs(ref) < 1e-8
 
 
-def test_pixel_response_zero_sigma_is_exact_boxcar() -> None:
+def test_kernel_quadrature_zero_sigma_is_exact_boxcar() -> None:
     edges = _pixel_grid(6)
-    resp = pixel_response(edges, 0.0, nodes_per_panel=4)
-    assert resp.node_u.shape == (6, 4)
+    response = pixel_response(edges, 0.0)
+    quad_ = kernel_quadrature(response, nodes_per_panel=4)
+    assert quad_.node_u.shape == (6, 4)
     a, b = edges[:-1, None], edges[1:, None]
-    assert bool(((resp.node_u > a) & (resp.node_u < b)).all())
+    assert bool(((quad_.node_u > a) & (quad_.node_u < b)).all())
     # Gauss–Legendre with 4 nodes integrates degree-7 polynomials exactly.
     c = float(edges[0])
 
@@ -506,10 +570,13 @@ def test_pixel_response_zero_sigma_is_exact_boxcar() -> None:
         return DU_PIX * (t + t**2 / 2 - 0.3 * t**4 / 4 + 0.01 * t**8 / 8)
 
     ref = (antiderivative(edges[1:]) - antiderivative(edges[:-1])) / torch.diff(edges)
-    out = apply_response(poly(resp.node_u), resp)
-    torch.testing.assert_close(out, ref, rtol=1e-10, atol=0)
+    torch.testing.assert_close(
+        apply_response(poly(quad_.node_u), quad_), ref, rtol=1e-10, atol=0
+    )
     # max_panel_width splits [a, b] every 0.3 Δ: four Gauss–Legendre panels.
-    panels = pixel_response(edges, 0.0, nodes_per_panel=4, max_panel_width=0.3 * DU_PIX)
+    panels = kernel_quadrature(
+        response, nodes_per_panel=4, max_panel_width=0.3 * DU_PIX
+    )
     assert panels.node_u.shape == (6, 16)
     assert bool(((panels.node_u > a) & (panels.node_u < b)).all())
     torch.testing.assert_close(
@@ -518,205 +585,364 @@ def test_pixel_response_zero_sigma_is_exact_boxcar() -> None:
 
 
 @pytest.mark.parametrize("sigma_pix", [0.0, 1.0])
-def test_pixel_response_phase_centroid_and_translation(sigma_pix: float) -> None:
-    n_pix = 80
-    edges = _pixel_grid(n_pix)
+def test_kernel_quadrature_phase_centroid_and_translation(sigma_pix: float) -> None:
+    edges = _pixel_grid(80)
     centres = 0.5 * (edges[:-1] + edges[1:])
     sigma = sigma_pix * DU_PIX
     width = 2.0 * DU_PIX
-    resp = pixel_response(edges, sigma, nodes_per_panel=8)
+    quad_ = kernel_quadrature(pixel_response(edges, sigma), nodes_per_panel=8)
     biases = []
     for phase in np.linspace(0.0, 1.0, 11):
         mu = float(edges[40]) + phase * DU_PIX
-        line = torch.exp(-0.5 * ((resp.node_u - mu) / width) ** 2)
-        m = apply_response(line, resp)
+        m = apply_response(torch.exp(-0.5 * ((quad_.node_u - mu) / width) ** 2), quad_)
         centroid = float((m * centres).sum() / m.sum())
         biases.append((centroid - mu) / DU_PIX)
     assert max(abs(b) for b in biases) < 1e-3
     # Shifting the input and the pixels together leaves the response unchanged.
     shift = 0.37 * DU_PIX
     mu = float(edges[40])
-    moved = pixel_response(edges + shift, sigma, nodes_per_panel=8)
-    base = apply_response(torch.exp(-0.5 * ((resp.node_u - mu) / width) ** 2), resp)
+    moved = kernel_quadrature(pixel_response(edges + shift, sigma), nodes_per_panel=8)
+    base = apply_response(torch.exp(-0.5 * ((quad_.node_u - mu) / width) ** 2), quad_)
     out = apply_response(
         torch.exp(-0.5 * ((moved.node_u - mu - shift) / width) ** 2), moved
     )
     torch.testing.assert_close(out, base, rtol=1e-9, atol=1e-12)
 
 
-@pytest.mark.parametrize(
-    ("edges", "sigma", "kwargs", "error"),
-    [
-        (torch.tensor([1.0, 1.0, 2.0], dtype=F64), 0.1, {}, ValueError),
-        (torch.tensor([1.0, 0.5, 2.0], dtype=F64), 0.1, {}, ValueError),
-        (torch.tensor([1.0, 2.0, float("nan")], dtype=F64), 0.1, {}, ValueError),
-        (torch.tensor([1.0, 2.0, 3.0], dtype=F64), -0.1, {}, ValueError),
-        (torch.tensor([1.0, 2.0, 3.0], dtype=F64), float("nan"), {}, ValueError),
-        (
-            torch.tensor([1.0, 2.0, 3.0], dtype=F64),
-            torch.ones(3, dtype=F64),
-            {},
-            ValueError,
-        ),
-        (torch.tensor([1.0, 2.0, 3.0]), 0.1, {}, TypeError),
-        (
-            torch.tensor([1.0, 2.0, 3.0], dtype=F64),
-            torch.tensor(0.1, dtype=torch.float32),
-            {},
-            TypeError,
-        ),
-        (
-            torch.tensor([1.0, 2.0, 3.0], dtype=F64),
-            0.1,
-            {"nodes_per_panel": 0},
-            ValueError,
-        ),
-        (torch.tensor([1.0, 2.0, 3.0], dtype=F64), 0.1, {"n_sigma": 0.0}, ValueError),
-        (
-            torch.tensor([1.0, 2.0, 3.0], dtype=F64),
-            0.1,
-            {"max_panel_width": 0.0},
-            ValueError,
-        ),
-    ],
-)
-def test_pixel_response_rejects_invalid_input(
-    edges: torch.Tensor, sigma: object, kwargs: dict, error: type[Exception]
-) -> None:
-    with pytest.raises(error):
-        pixel_response(edges, sigma, **kwargs)  # type: ignore[arg-type]
-
-
-def test_sigma_u_from_wdisp() -> None:
-    wdisp = torch.tensor([0.0, 0.8, 1.2], dtype=F64)
-    torch.testing.assert_close(sigma_u_from_wdisp(wdisp), wdisp * 1e-4 * math.log(10.0))
-    torch.testing.assert_close(
-        sigma_u_from_wdisp(1.0, dloglam=2e-4),
-        torch.tensor(2e-4 * math.log(10.0), dtype=F64),
-    )
-    with pytest.raises(ValueError, match="wdisp"):
-        sigma_u_from_wdisp(torch.tensor([1.0, -0.1], dtype=F64))
-    with pytest.raises(ValueError, match="dloglam"):
-        sigma_u_from_wdisp(1.0, dloglam=0.0)
+def test_kernel_quadrature_rejects_invalid_input() -> None:
+    response = pixel_response(_pixel_grid(3), DU_PIX)
+    with pytest.raises(ValueError, match="nodes_per_panel"):
+        kernel_quadrature(response, nodes_per_panel=0)
+    with pytest.raises(ValueError, match="max_panel_width"):
+        kernel_quadrature(response, max_panel_width=0.0)
+    with pytest.raises(TypeError, match="PixelResponse"):
+        kernel_quadrature(object())  # type: ignore[arg-type]
+    quad_ = kernel_quadrature(response)
+    with pytest.raises(ValueError, match="does not match"):
+        apply_response(torch.ones(3, 2, dtype=F64), quad_)
+    with pytest.raises(TypeError, match="KernelQuadrature"):
+        apply_response(torch.ones(3, 2, dtype=F64), response)  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------- native model
 
-
-def _line_spline(knots: torch.Tensor, mu: float, width: float) -> torch.Tensor:
-    """Least-squares spline coefficients for ``1 − 0.5 N(mu, width)``."""
-    lo, hi = float(knots[3]), float(knots[-4])
-    x = np.linspace(lo, hi, 20 * (knots.numel() - 4))
-    y = 1.0 - 0.5 * np.exp(-0.5 * ((x - mu) / width) ** 2)
-    spline = make_lsq_spline(x, y, knots.numpy(), k=3)
-    return torch.as_tensor(spline.c, dtype=F64)
+_GL_X, _GL_W = np.polynomial.legendre.leggauss(12)
 
 
-def test_native_model_matches_dense_integral_of_shifted_spline() -> None:
-    edges = _pixel_grid(40, u0=math.log(5000.0))
-    zeta = 3.0e-4
-    knots = knot_vector(
-        [(4990.0, 5110.0, 20.0)], u_min=math.log(4990.0), u_max=math.log(5110.0)
+def _stable_kernel(v: np.ndarray, a: float, b: float, s: float) -> np.ndarray:
+    """``Δ K(v)`` with SciPy's ndtr, evaluated where both terms are small."""
+    return np.where(
+        v < 0.5 * (a + b),
+        ndtr((v - a) / s) - ndtr((v - b) / s),
+        ndtr((b - v) / s) - ndtr((a - v) / s),
     )
-    gen = torch.Generator().manual_seed(2)
-    coeffs = 1.0 + torch.rand(knots.numel() - 4, generator=gen, dtype=F64)
-    sigma = torch.linspace(0.6, 1.4, 40, dtype=F64) * DU_PIX
-    resp = pixel_response(edges, sigma)
-    m = native_model(coeffs, knots, resp, zeta).numpy()
-    spline = BSpline(knots.numpy(), coeffs.numpy(), 3)
-    for p in range(0, 40, 7):
-        a, b, s = float(edges[p]), float(edges[p + 1]), float(sigma[p])
-        breaks = [
-            x + zeta
-            for x in knot_breakpoints(knots).tolist()
-            if a - 9 * s < x + zeta < b + 9 * s
-        ]
-        ref, _ = quad(
-            lambda v, a=a, b=b, s=s: _kernel(v, a, b, s) * float(spline(v - zeta)),
-            a - 9.0 * s,
-            b + 9.0 * s,
-            points=breaks,
-            limit=500,
-            epsabs=1e-13,
+
+
+def _dense_pixel_integral(
+    spline: BSpline,
+    a: float,
+    b: float,
+    sigma: float,
+    zeta: float,
+    reach: float,
+    *,
+    normalise: bool = False,
+) -> float:
+    """``∫ K(v) S(v − ζ) dv`` over ``[a − reach, b + reach]`` by dense Gauss–Legendre.
+
+    Panels end at every shifted knot and at the pixel edges, and are at most
+    σ/4 wide, so each holds one smooth piece of the integrand. ``S = 0``
+    outside its domain. ``normalise`` divides by the truncated kernel mass.
+    """
+    lo, hi = a - reach, b + reach
+    knots = np.unique(spline.t) + zeta
+    points = np.unique(
+        np.concatenate([[lo, hi, a, b], knots[(knots > lo) & (knots < hi)]])
+    )
+    step = sigma / 4.0 if sigma > 0.0 else (b - a) / 4.0
+    total, mass = 0.0, 0.0
+    d_lo, d_hi = spline.t[spline.k] + zeta, spline.t[-spline.k - 1] + zeta
+    for x0, x1 in itertools.pairwise(points):
+        n = max(1, math.ceil((x1 - x0) / step))
+        grid = np.linspace(x0, x1, n + 1)
+        left, width = grid[:-1, None], np.diff(grid)[:, None]
+        v = (left + 0.5 * (_GL_X + 1.0) * width).ravel()
+        w = (0.5 * _GL_W * width).ravel()
+        if sigma > 0.0:
+            kern = _stable_kernel(v, a, b, sigma)
+        else:
+            kern = ((v > a) & (v < b)).astype(float)
+        inside = (v >= d_lo) & (v <= d_hi)
+        values = np.where(
+            inside, spline(np.clip(v - zeta, d_lo - zeta, d_hi - zeta)), 0.0
         )
-        assert abs(m[p] - ref) / abs(ref) < 1e-4
+        total += float(np.sum(w * kern * values))
+        mass += float(np.sum(w * kern))
+    return total / mass if normalise else total / (b - a)
 
 
-def _simpson(
-    spline: BSpline, a: np.ndarray, b: np.ndarray, sigma: float, reach: float
-) -> np.ndarray:
-    """Dense composite Simpson of ``K_p · S`` over ``[a − reach, b + reach]``."""
-    out = np.empty(a.size)
-    for p, (lo, hi) in enumerate(zip(a - reach, b + reach, strict=True)):
-        u = np.linspace(lo, hi, 40_001)
-        w = np.ones_like(u)
-        w[1:-1:2], w[2:-1:2] = 4.0, 2.0
-        kernel = (_phi((b[p] - u) / sigma) - _phi((a[p] - u) / sigma)) / (b[p] - a[p])
-        # Normalised like the quadrature: the truncated kernel has unit mass.
-        out[p] = np.sum(w * kernel * spline(u)) / np.sum(w * kernel)
-    return out
-
-
-@pytest.mark.parametrize("spacing_kms", [20.0, 7.0, 3.7])
-@pytest.mark.parametrize("sigma_pix", [0.0, 0.3, 1.0])
-def test_native_model_resolves_knots_finer_than_pixels(
-    spacing_kms: float, sigma_pix: float
-) -> None:
-    """BOSS pixels (69 km/s) on finer knots, default settings, random coefficients."""
-    knots = knot_vector(
+def _boss_knots(spacing_kms: float) -> torch.Tensor:
+    return knot_vector(
         [(8400.0, 8800.0, spacing_kms)],
         u_min=math.log(8400.0),
         u_max=math.log(8800.0),
     )
+
+
+@pytest.mark.parametrize("spacing_kms", [20.0, 7.0, 3.7])
+@pytest.mark.parametrize("sigma_pix", [0.0, 0.1, 0.3, 1.0, 5.0])
+def test_native_operator_is_exact_on_knots_finer_than_pixels(
+    spacing_kms: float, sigma_pix: float
+) -> None:
+    """BOSS pixels (69 km/s) on finer knots, default settings, random coefficients."""
+    knots = _boss_knots(spacing_kms)
     rng = np.random.default_rng(0)
     coeffs = rng.standard_normal(knots.numel() - 4)
     spline = BSpline(knots.numpy(), coeffs, 3)
     edges = _pixel_grid(24, u0=math.log(8500.0))
-    a, b = edges[:-1].numpy(), edges[1:].numpy()
+    sigma, zeta = sigma_pix * DU_PIX, 0.37 * DU_PIX
+    response = pixel_response(edges, sigma)
+    m = native_model(torch.as_tensor(coeffs), knots, response, zeta).numpy()
+    scale = float(np.abs(coeffs).max())
+    for p in range(0, 24, 3):
+        a, b = float(edges[p]), float(edges[p + 1])
+        # Same truncation and renormalisation: exact up to rounding.
+        same = _dense_pixel_integral(
+            spline, a, b, sigma, zeta, 6.0 * sigma, normalise=True
+        )
+        assert abs(m[p] - same) <= 1e-11 * scale
+        # The untruncated integral differs by at most 2 j_1(6) σ/Δ of the range.
+        full = _dense_pixel_integral(spline, a, b, sigma, zeta, 12.0 * sigma)
+        assert abs(m[p] - full) <= 3.2e-10 * sigma_pix * 2.0 * scale + 1e-11 * scale
+    if sigma_pix in (0.0, 1.0) and spacing_kms < 20.0:
+        # Kernel-only panels coarser than the knots alias the same spline.
+        quad_ = kernel_quadrature(response)
+        aliased = apply_response(
+            torch.as_tensor(spline(quad_.node_u.numpy() - zeta)), quad_
+        ).numpy()
+        assert np.abs(aliased - m).max() > 1e-2 * m.std()
+
+
+@pytest.mark.parametrize("sigma_pix", [0.3, 1.0, 5.0])
+def test_native_operator_truncation_error_matches_its_bound(sigma_pix: float) -> None:
+    knots = _boss_knots(7.0)
+    rng = np.random.default_rng(3)
+    coeffs = rng.standard_normal(knots.numel() - 4)
+    spline = BSpline(knots.numpy(), coeffs, 3)
+    edges = _pixel_grid(12, u0=math.log(8550.0))
     sigma = sigma_pix * DU_PIX
-    resp = pixel_response(edges, sigma)
-    m = native_model(torch.as_tensor(coeffs), knots, resp, 0.0).numpy()
-    if sigma == 0.0:
-        anti = spline.antiderivative()
-        ref = (anti(b) - anti(a)) / (b - a)
-        tol = 1e-10
-    else:
-        ref = _simpson(spline, a, b, sigma, 4.0 * sigma)
-        tol = 1e-6
-        # Against the untruncated kernel the 4σ truncation dominates.
-        full = _simpson(spline, a, b, sigma, 7.0 * sigma)
-        assert np.abs(m - full).max() / full.std() < 5e-4
-    scale = ref.std()
-    assert np.abs(m - ref).max() / scale < tol
-    # Kernel-only panels (one pixel, or one σ, per 4 nodes) coarser than the
-    # knots alias the same spline; knot alignment removes that.
-    aliased = apply_response(torch.as_tensor(spline(resp.node_u.numpy())), resp).numpy()
-    if spacing_kms < 20.0 and sigma_pix in (0.0, 1.0):
-        assert np.abs(aliased - ref).max() / scale > 1e-2
+    m4 = native_model(
+        torch.as_tensor(coeffs), knots, pixel_response(edges, sigma, n_sigma=4.0), 0.0
+    ).numpy()
+    bound = 1.43e-5 * sigma_pix * (coeffs.max() - coeffs.min())
+    errors = [
+        abs(
+            m4[p]
+            - _dense_pixel_integral(
+                spline, float(edges[p]), float(edges[p + 1]), sigma, 0.0, 12.0 * sigma
+            )
+        )
+        for p in range(0, 12, 3)
+    ]
+    assert max(errors) <= bound
+    # The n_sigma = 4 truncation is visible at this level.
+    assert max(errors) > 1e-8 * sigma_pix
 
 
-def test_knot_aligned_response_carries_observed_frame_factors() -> None:
-    edges = _pixel_grid(30, u0=math.log(5000.0))
-    knots = knot_vector(
-        [(4990.0, 5110.0, 7.0)], u_min=math.log(4990.0), u_max=math.log(5110.0)
+@pytest.mark.parametrize("h_over_sigma", [0.25, 0.5, 1.0, 2.0])
+def test_native_operator_rules_agree(
+    h_over_sigma: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """By parts (h ≥ σ/4) and Gauss–Legendre agree where both are accurate."""
+    knots = _boss_knots(20.0)
+    h = float(torch.diff(knot_breakpoints(knots)).mean())
+    response = pixel_response(_pixel_grid(20, u0=math.log(8500.0)), h / h_over_sigma)
+    monkeypatch.setattr(spectral_operator, "_BY_PARTS_SPAN_SIGMA", 0.0)
+    by_parts = native_operator(knots, response, 0.37 * DU_PIX)
+    monkeypatch.setattr(spectral_operator, "_BY_PARTS_SPAN_SIGMA", math.inf)
+    monkeypatch.setattr(spectral_operator, "_GAUSS_NODES", 12)
+    gauss = native_operator(knots, response, 0.37 * DU_PIX)
+    assert torch.equal(by_parts.row, gauss.row)
+    assert torch.equal(by_parts.column, gauss.column)
+    torch.testing.assert_close(by_parts.weight, gauss.weight, rtol=0, atol=1e-11)
+
+
+@pytest.mark.parametrize("h_over_sigma", [0.05, 0.1, 0.25])
+def test_native_operator_default_gauss_nodes_are_converged(
+    h_over_sigma: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    knots = _boss_knots(20.0)
+    h = float(torch.diff(knot_breakpoints(knots)).mean())
+    response = pixel_response(
+        _pixel_grid(20, u0=math.log(8500.0)), 1.01 * h / h_over_sigma
     )
-    gen = torch.Generator().manual_seed(4)
-    coeffs = 1.0 + torch.rand(knots.numel() - 4, generator=gen, dtype=F64)
-    zeta = torch.tensor(1.7e-4, dtype=F64)
-    resp = pixel_response(edges, 0.8 * DU_PIX)
-    aligned = knot_aligned_response(resp, knots, zeta)
-    assert aligned.node_u.dtype == F64 and aligned.lower is resp.lower
-    torch.testing.assert_close(aligned.weight.sum(-1), torch.ones(30, dtype=F64))
-    values = evaluate_spline(coeffs, aligned.node_u - zeta, knots)
+    monkeypatch.setattr(spectral_operator, "_BY_PARTS_SPAN_SIGMA", math.inf)
+    default = native_operator(knots, response, 0.37 * DU_PIX)
+    monkeypatch.setattr(spectral_operator, "_GAUSS_NODES", 12)
+    reference = native_operator(knots, response, 0.37 * DU_PIX)
+    torch.testing.assert_close(default.weight, reference.weight, rtol=0, atol=1e-13)
+
+
+def test_native_operator_zero_sigma_is_exact_boxcar_average() -> None:
+    knots = _boss_knots(7.0)
+    rng = np.random.default_rng(1)
+    coeffs = rng.standard_normal(knots.numel() - 4)
+    spline = BSpline(knots.numpy(), coeffs, 3).antiderivative()
+    edges = _pixel_grid(30, u0=math.log(8500.0))
+    zeta = -0.23 * DU_PIX
+    m = native_model(torch.as_tensor(coeffs), knots, pixel_response(edges, 0.0), zeta)
+    a, b = edges[:-1].numpy() - zeta, edges[1:].numpy() - zeta
+    np.testing.assert_allclose(
+        m.numpy(), (spline(b) - spline(a)) / (b - a), rtol=0, atol=1e-12
+    )
+
+
+@pytest.mark.parametrize("degree", [1, 2, 3])
+def test_native_operator_other_degrees_and_repeated_knots(degree: int) -> None:
+    breaks = [0.0, 0.1, 0.25, 0.25, 0.3, 0.55, 0.6, 0.9, 1.0]
+    knots = torch.tensor([0.0] * degree + breaks + [1.0] * degree, dtype=F64)
+    rng = np.random.default_rng(degree)
+    coeffs = rng.standard_normal(knots.numel() - degree - 1)
+    spline = BSpline(knots.numpy(), coeffs, degree)
+    edges = torch.linspace(0.2, 0.8, 13, dtype=F64)
+    sigma = torch.tensor([0.0, 0.003, 0.01, 0.03, 0.06, 0.12] * 2, dtype=F64)
+    response = pixel_response(edges, sigma, n_sigma=1.5)
+    m = native_model(torch.as_tensor(coeffs), knots, response, 0.02, degree=degree)
+    for p in range(12):
+        a, b, s = float(edges[p]), float(edges[p + 1]), float(sigma[p])
+        ref = _dense_pixel_integral(spline, a, b, s, 0.02, 1.5 * s, normalise=s > 0)
+        assert abs(float(m[p]) - ref) <= 1e-12 * float(np.abs(coeffs).max())
+
+
+def test_native_operator_structure_and_flux_conservation() -> None:
+    knots = _boss_knots(7.0)
+    n_c = knots.numel() - 4
+    edges = torch.stack([_pixel_grid(30, u0=math.log(8500.0))] * 2)
+    sigma = torch.rand(2, 30, dtype=F64) * 3.0 * DU_PIX
+    sigma[:, ::5] = 0.0
+    mask = torch.ones(2, 30, dtype=torch.bool)
+    mask[1, 25:] = False
+    op = native_operator(knots, pixel_response(edges, sigma, mask=mask), 1e-4)
+    assert isinstance(op, NativeOperator)
+    assert op.batch_shape == (2,) and op.n_pixels == 30 and op.n_coefficients == n_c
+    assert op.weight.dtype == F64 and bool((op.row[1:] >= op.row[:-1]).all())
+    assert torch.equal(op.covered, mask)
+    # Masked pixels have no entries; covered rows sum to one.
+    assert not bool(torch.isin(op.row, torch.arange(55, 60)).any())
+    sums = torch.zeros(60, dtype=F64).index_add(0, op.row, op.weight)
     torch.testing.assert_close(
-        apply_response(values, aligned), native_model(coeffs, knots, resp, zeta)
+        sums[mask.reshape(-1)], torch.ones(55, dtype=F64), rtol=0, atol=1e-13
     )
-    # Every shifted breakpoint inside a support is a panel boundary: no node
-    # pair of a panel straddles one.
-    nodes = (aligned.node_u - zeta).reshape(30, -1, 4)
-    breaks = knot_breakpoints(knots)
-    inside = (nodes[..., :1, None] < breaks) & (breaks < nodes[..., -1:, None])
-    assert not bool(inside.any())
+    # One entry per basis function under the support, in a contiguous band.
+    for flat in (0, 17, 31):
+        cols = op.column[op.row == flat]
+        assert torch.equal(
+            cols, torch.arange(int(cols[0]), int(cols[0]) + cols.numel())
+        )
+        r, p = divmod(flat, 30)
+        reach = 6.0 * float(sigma[r, p])
+        lo = float(edges[r, p]) - 1e-4 - reach
+        hi = float(edges[r, p + 1]) - 1e-4 + reach
+        idx, _ = bspline_basis(torch.tensor([lo, hi], dtype=F64), knots)
+        assert int(cols[0]) == int(idx[0, 0]) and int(cols[-1]) == int(idx[1, -1])
+
+
+def test_native_operator_adjoint_and_broadcasting() -> None:
+    knots = _boss_knots(20.0)
+    n_c = knots.numel() - 4
+    gen = torch.Generator().manual_seed(5)
+    edges = _pixel_grid(16, u0=math.log(8500.0))
+    batched = native_operator(
+        knots,
+        pixel_response(edges.expand(3, -1), DU_PIX),
+        torch.tensor([0.0, 1e-4, -1e-4], dtype=F64),
+    )
+    single = native_operator(knots, pixel_response(edges, DU_PIX), 2e-5)
+    for op, c_shape, y_shape in (
+        (batched, (3, n_c), (3, 16)),
+        (batched, (n_c,), (3, 16)),
+        (batched, (4, 1, n_c), (4, 3, 16)),
+        (single, (5, n_c), (5, 16)),
+        (single, (n_c,), (16,)),
+    ):
+        c = torch.randn(c_shape, generator=gen, dtype=F64)
+        y = torch.randn(y_shape, generator=gen, dtype=F64)
+        wc = op.apply(c)
+        wty = op.adjoint(y)
+        assert wc.shape == y_shape
+        lhs = (wc * y).sum()
+        rhs = (c.expand(*y_shape[:-1], n_c) * wty).sum()
+        torch.testing.assert_close(lhs, rhs, rtol=1e-12, atol=0)
+    # The dense matrix from the identity matches the per-spectrum rows.
+    dense = single.apply(torch.eye(n_c, dtype=F64)).T
+    c = torch.randn(n_c, generator=gen, dtype=F64)
+    torch.testing.assert_close(dense @ c, single.apply(c))
+    for i in range(3):
+        alone = native_operator(
+            knots,
+            pixel_response(edges, DU_PIX),
+            torch.tensor([0.0, 1e-4, -1e-4], dtype=F64)[i],
+        )
+        torch.testing.assert_close(batched.apply(c)[i], alone.apply(c))
+    with pytest.raises(ValueError, match="trailing axis"):
+        single.apply(torch.ones(n_c - 1, dtype=F64))
+    with pytest.raises(ValueError, match="does not broadcast"):
+        batched.apply(torch.ones(2, n_c, dtype=F64))
+    with pytest.raises(TypeError, match="floating"):
+        single.adjoint(torch.ones(16, dtype=torch.int64))
+
+
+def test_native_model_masks_ragged_batches() -> None:
+    long, short = _pixel_grid(30), _pixel_grid(20, u0=8.7)
+    edges = torch.stack([long, torch.cat([short, torch.full((10,), float("nan"))])])
+    sigma = torch.full((2, 30), DU_PIX, dtype=F64)
+    sigma[1, 20:] = float("nan")
+    mask = torch.ones(2, 30, dtype=torch.bool)
+    mask[1, 20:] = False
+    resp = pixel_response(edges, sigma, mask=mask)
+    knots = knot_vector(
+        [(5300.0, 6600.0, 20.0)], u_min=math.log(5300.0), u_max=math.log(6600.0)
+    )
+    coeffs = 1.0 + torch.rand(knots.numel() - 4, dtype=F64)
+    out = native_model(coeffs, knots, resp, 0.0)
+    assert out.shape == (2, 30) and torch.all(out[1, 20:] == 0)
+    torch.testing.assert_close(
+        out[1, :20], native_model(coeffs, knots, pixel_response(short, DU_PIX), 0.0)
+    )
+    torch.testing.assert_close(
+        out[0], native_model(coeffs, knots, pixel_response(long, DU_PIX), 0.0)
+    )
+
+
+def test_native_operator_outside_zero_reports_coverage() -> None:
+    knots = knot_vector(
+        [(5000.0, 5030.0, 20.0)], u_min=math.log(5000.0), u_max=math.log(5030.0)
+    )
+    rng = np.random.default_rng(7)
+    coeffs = 1.0 + rng.random(knots.numel() - 4)
+    spline = BSpline(knots.numpy(), coeffs, 3)
+    # Pixels run off the right end of the domain.
+    edges = _pixel_grid(30, u0=math.log(5012.0))
+    response = pixel_response(edges, DU_PIX)
+    with pytest.raises(ValueError, match="outside the spline domain"):
+        native_operator(knots, response, 0.0)
+    op = native_operator(knots, response, 0.0, outside="zero")
+    d_lo, d_hi = float(knots[0]), float(knots[-1])
+    expected = (edges[:-1] - 6.0 * DU_PIX >= d_lo) & (edges[1:] + 6.0 * DU_PIX <= d_hi)
+    assert torch.equal(op.covered, expected)
+    assert bool(expected.any()) and not bool(expected.all())
+    m = op.apply(torch.as_tensor(coeffs)).numpy()
+    for p in range(30):
+        a, b = float(edges[p]), float(edges[p + 1])
+        # S = 0 beyond the domain: partly covered pixels are attenuated.
+        ref = _dense_pixel_integral(
+            spline, a, b, DU_PIX, 0.0, 6.0 * DU_PIX, normalise=True
+        )
+        assert abs(m[p] - ref) <= 1e-12
+    # Pixels wholly beyond the domain have no entries.
+    beyond = edges[:-1] - 6.0 * DU_PIX >= d_hi
+    assert bool(beyond.any()) and np.all(m[beyond.numpy()] == 0.0)
+    assert not bool(torch.isin(op.row, torch.nonzero(beyond).squeeze(-1)).any())
 
 
 def test_native_model_shift_consistency_and_gradients() -> None:
@@ -726,32 +952,60 @@ def test_native_model_shift_consistency_and_gradients() -> None:
     )
     mu = float(edges[25])
     coeffs = _line_spline(knots, mu, 2.0 * DU_PIX)
+    # dm/dζ = −∫ K S'(u − ζ): S' is the degree-2 spline on the inner knots.
+    t = knots
+    derivative = 3.0 * (coeffs[1:] - coeffs[:-1]) / (t[4:-1] - t[1:-4])
     zeta = torch.tensor(0.4 * DU_PIX, dtype=F64)
     probe = torch.linspace(-1.0, 1.0, 50, dtype=F64)
-    for sigma in (DU_PIX, 0.0):
+    for sigma in (DU_PIX, 0.3 * DU_PIX, 0.0):
         resp = pixel_response(edges, sigma)
         shifted = native_model(coeffs, knots, resp, zeta)
         rest = native_model(coeffs, knots, pixel_response(edges - zeta, sigma), 0.0)
         torch.testing.assert_close(shifted, rest, rtol=1e-11, atol=1e-12)
 
         z = zeta.clone().requires_grad_()
-        (grad,) = torch.autograd.grad(
-            (native_model(coeffs, knots, resp, z) * probe).sum(), z
+        (jac,) = torch.autograd.functional.jacobian(
+            lambda x, resp=resp: native_model(coeffs, knots, resp, x), (z,)
+        )
+        analytic = -native_model(derivative, t[1:-1], resp, zeta, degree=2)
+        torch.testing.assert_close(
+            jac, analytic, rtol=1e-9, atol=1e-9 * float(analytic.abs().max())
         )
         eps = 1e-7
         fd = (
             (native_model(coeffs, knots, resp, zeta + eps) * probe).sum()
             - (native_model(coeffs, knots, resp, zeta - eps) * probe).sum()
         ) / (2 * eps)
-        torch.testing.assert_close(grad, fd, rtol=1e-6, atol=0)
+        torch.testing.assert_close((jac * probe).sum(), fd, rtol=1e-6, atol=0)
+
+    # The LSF width is differentiable too.
+    weights = torch.randn(50, generator=torch.Generator().manual_seed(3), dtype=F64)
+
+    def objective(width: torch.Tensor | float) -> torch.Tensor:
+        return (
+            native_model(coeffs, knots, pixel_response(edges, width), zeta) * weights
+        ).sum()
+
+    s = torch.tensor(DU_PIX, dtype=F64, requires_grad=True)
+    (grad_s,) = torch.autograd.grad(objective(s), s)
+    eps = 1e-4 * DU_PIX
+    fd_s = (objective(DU_PIX + eps) - objective(DU_PIX - eps)) / (2 * eps)
+    torch.testing.assert_close(grad_s, fd_s, rtol=1e-6, atol=0)
 
     resp = pixel_response(edges, DU_PIX)
-    c = coeffs.clone().requires_grad_()
-    model = native_model(c, knots, resp, zeta)
-    jac = torch.autograd.functional.jacobian(
+    jac_c = torch.autograd.functional.jacobian(
         lambda x: native_model(x, knots, resp, zeta), coeffs
     )
-    torch.testing.assert_close(jac @ coeffs, model.detach())
+    torch.testing.assert_close(jac_c @ coeffs, native_model(coeffs, knots, resp, zeta))
+
+
+def _line_spline(knots: torch.Tensor, mu: float, width: float) -> torch.Tensor:
+    """Least-squares spline coefficients for ``1 − 0.5 N(mu, width)``."""
+    lo, hi = float(knots[3]), float(knots[-4])
+    x = np.linspace(lo, hi, 20 * (knots.numel() - 4))
+    y = 1.0 - 0.5 * np.exp(-0.5 * ((x - mu) / width) ** 2)
+    spline = make_lsq_spline(x, y, knots.numpy(), k=3)
+    return torch.as_tensor(spline.c, dtype=F64)
 
 
 def test_native_model_recovers_rapidity_shift_without_phase_bias() -> None:
@@ -776,7 +1030,7 @@ def test_native_model_recovers_rapidity_shift_without_phase_bias() -> None:
 
 @pytest.mark.parametrize("spacing_kms", [20.0, 7.0])
 def test_fitted_rapidity_has_no_pixel_phase_bias(spacing_kms: float) -> None:
-    """Gauss–Newton ζ at default settings against a higher-order reference."""
+    """Gauss–Newton ζ at default settings against a wider-truncation reference."""
     knots = knot_vector(
         [(5000.0, 5200.0, spacing_kms)],
         u_min=math.log(4990.0),
@@ -785,7 +1039,7 @@ def test_fitted_rapidity_has_no_pixel_phase_bias(spacing_kms: float) -> None:
     # A 30 km/s absorption line, unresolved by the 69 km/s pixels.
     coeffs = _line_spline(knots, math.log(5100.0), 30.0 / C_KM_S)
     edges = _pixel_grid(80, u0=math.log(5050.0))
-    reference = pixel_response(edges, DU_PIX, nodes_per_panel=8)
+    reference = pixel_response(edges, DU_PIX, n_sigma=8.0)
     resp = pixel_response(edges, DU_PIX)
     biases = []
     for phase in np.linspace(0.0, 1.0, 5):
@@ -803,14 +1057,14 @@ def test_fitted_rapidity_has_no_pixel_phase_bias(spacing_kms: float) -> None:
             )
             zeta = zeta - (jac * (model - data)).sum() / (jac * jac).sum()
         biases.append((float(zeta) - truth) * C_KM_S * 1e3)
-    # m/s; the default rule reproduced ±14 m/s here before knot alignment.
+    # m/s; kernel-only quadrature gave ±14 m/s here.
     assert max(abs(x) for x in biases) < 1e-3
 
 
 def test_native_model_batched_rapidities_and_failures() -> None:
     edges = _pixel_grid(20, u0=math.log(5000.0))
     knots = knot_vector(
-        [(4990.0, 5030.0, 20.0)], u_min=math.log(4990.0), u_max=math.log(5030.0)
+        [(4980.0, 5045.0, 20.0)], u_min=math.log(4980.0), u_max=math.log(5045.0)
     )
     coeffs = torch.rand(3, knots.numel() - 4, dtype=F64) + 0.5
     single = pixel_response(edges, DU_PIX)
@@ -834,7 +1088,12 @@ def test_native_model_batched_rapidities_and_failures() -> None:
         native_model(coeffs, knots, resp, torch.tensor(0.0, dtype=torch.float32))
     with pytest.raises(ValueError, match="outside the spline domain"):
         native_model(coeffs, knots, resp, 0.05)
-    masked = native_model(coeffs, knots, resp, 0.05, outside="zero")
-    assert torch.all(masked == 0)
+    with pytest.raises(TypeError, match="PixelResponse"):
+        native_operator(knots, object(), 0.0)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="outside"):
+        native_operator(knots, resp, zetas, outside="clip")  # type: ignore[arg-type]
+    far = native_operator(knots, resp, 0.05, outside="zero")
+    assert not bool(far.covered.any()) and far.weight.numel() == 0
+    assert torch.all(far.apply(coeffs) == 0)
     coeffs32 = coeffs.float()
     assert native_model(coeffs32, knots, resp, zetas).dtype == torch.float32

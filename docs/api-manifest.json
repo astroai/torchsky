@@ -414,14 +414,17 @@
     "write_cube_fits"
   ],
   "torchsky.spectral_operator": [
+    "KernelQuadrature",
+    "NativeOperator",
     "PixelResponse",
     "apply_response",
     "bspline_basis",
     "evaluate_spline",
-    "knot_aligned_response",
+    "kernel_quadrature",
     "knot_breakpoints",
     "knot_vector",
     "native_model",
+    "native_operator",
     "pixel_response",
     "sigma_u_from_wdisp"
   ],
