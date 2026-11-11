@@ -38,7 +38,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   definite beyond its FFT round-off bound is refused unless `ridge > 0`, with
   `NotPositiveDefiniteError` (a `ValueError` carrying the failing lags).
   `direct_chi2` is the brute-force oracle; `local_minima` and
-  `parabolic_minimum` find and refine minima.
+  `parabolic_minimum` find and refine minima. Only the `M·K` distinct
+  correlations are computed, and the normal matrices are assembled, certified
+  and factored in lag blocks (about 64 MiB each), so memory no longer grows
+  as `lags × P²`. Forward substitution gives `χ²`; back-substitution runs only
+  where coefficients are needed. A 16-template, 31k-lag scan takes about
+  1.2 GB instead of 6.7 GB, with `χ²` equal to round-off.
+- `native_operator(..., return_derivative=True)` also returns `∂m/∂ζ` from the
+  same kernel moments (`NativeOperator.zeta_derivative`,
+  `apply_zeta_derivative`), so a refinement step needs one build, not two.
+
+### Fixed
+
+- `torchsky.spectral_operator`: the derivative of the operator with respect to
+  the rapidity was wrong when a pixel edge fell exactly on a knot (the side of
+  a tied piece was taken from its end, not its start). Values were unaffected.
 
 ## [0.5.0] - 2026-11-03
 
