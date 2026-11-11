@@ -1128,3 +1128,34 @@ def test_native_model_gradient_with_edges_on_knots(sigma_pix: float) -> None:
         - native_model(coeffs, knots, resp, zeta - eps)
     ) / (2 * eps)
     torch.testing.assert_close(jac, fd, rtol=0, atol=1e-5 * scale)
+
+
+@pytest.mark.parametrize("sigma_pix", [0.0, 0.05, 0.9, 3.0])
+def test_native_operator_zeta_derivative_matches_the_derivative_spline(
+    sigma_pix: float,
+) -> None:
+    # Fine knots (sigma ≫ h uses the quadrature rule) and coarse ones, two
+    # spectra with their own ζ, one of them with edges exactly on knots.
+    step = 2.0**-10
+    breaks = 8.5 + step * torch.arange(65, dtype=F64)
+    knots = torch.cat([breaks[:1].repeat(3), breaks, breaks[-1:].repeat(3)])
+    edges = 8.5 + 20 * step + 2.0**-11 * torch.arange(31, dtype=F64)
+    coeffs = _line_spline(knots, float(breaks[32]), 3.0 * step)
+    derivative = 3.0 * (coeffs[1:] - coeffs[:-1]) / (knots[4:-1] - knots[1:-4])
+    resp = pixel_response(torch.stack([edges, edges + 1.3e-5]), sigma_pix * 2.0**-11)
+    zeta = torch.tensor([2.0**-11, -3.7e-4], dtype=F64)
+    op = native_operator(knots, resp, zeta, return_derivative=True)
+    plain = native_operator(knots, resp, zeta)
+    assert torch.equal(op.weight, plain.weight) and plain.zeta_derivative is None
+    got = op.apply_zeta_derivative(coeffs)
+    analytic = -native_model(derivative, knots[1:-1], resp, zeta, degree=2)
+    scale = float(analytic.abs().max())
+    torch.testing.assert_close(got, analytic, rtol=0, atol=1e-9 * scale)
+    eps = 1e-9
+    fd = (
+        native_model(coeffs, knots, resp, zeta + eps)
+        - native_model(coeffs, knots, resp, zeta - eps)
+    ) / (2 * eps)
+    torch.testing.assert_close(got, fd, rtol=0, atol=1e-5 * scale)
+    with pytest.raises(ValueError, match="return_derivative"):
+        plain.apply_zeta_derivative(coeffs)

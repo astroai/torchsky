@@ -828,6 +828,8 @@ class NativeOperator:
         batch_shape: response batch shape.
         n_pixels: pixels per spectrum.
         n_coefficients: spline coefficients ``N_c``.
+        zeta_derivative: float64 ``[nnz]`` ``∂weight/∂ζ`` on the same entries
+            (``native_operator(..., return_derivative=True)``), else None.
     """
 
     row: Tensor
@@ -837,6 +839,7 @@ class NativeOperator:
     batch_shape: torch.Size
     n_pixels: int
     n_coefficients: int
+    zeta_derivative: Tensor | None = None
 
     def _grouping(self, other_batch: torch.Size) -> tuple[torch.Size, Tensor, int]:
         """Output batch, the permutation grouping it by response, copies per response."""
@@ -855,6 +858,15 @@ class NativeOperator:
 
     def apply(self, coefficients: Tensor) -> Tensor:
         """``[..., N_c] → [..., P]``; batch dimensions broadcast with the operator's."""
+        return self._apply(coefficients, self.weight)
+
+    def apply_zeta_derivative(self, coefficients: Tensor) -> Tensor:
+        """``∂(W c)/∂ζ`` ``[..., P]`` (needs ``return_derivative=True``)."""
+        if self.zeta_derivative is None:
+            raise ValueError("build the operator with return_derivative=True")
+        return self._apply(coefficients, self.zeta_derivative)
+
+    def _apply(self, coefficients: Tensor, weight: Tensor) -> Tensor:
         coeffs = torch.as_tensor(coefficients)
         if not coeffs.is_floating_point():
             raise TypeError("coefficients must be a floating-point tensor")
@@ -870,7 +882,7 @@ class NativeOperator:
         )[order]
         grouped = grouped.reshape(n_resp, copies, self.n_coefficients)
         picked = grouped[self.row // n_pix, :, self.column]  # [nnz, copies]
-        terms = picked * self.weight.to(coeffs.dtype).unsqueeze(-1)
+        terms = picked * weight.to(coeffs.dtype).unsqueeze(-1)
         out = terms.new_zeros(n_resp * n_pix, copies).index_add(0, self.row, terms)
         out = out.reshape(n_resp, n_pix, copies).transpose(1, 2).reshape(-1, n_pix)
         result = torch.empty_like(out)
@@ -918,8 +930,12 @@ def _operator_rows(
     power_basis: list[Tensor],
     power_offset: int,
     degree: int,
-) -> tuple[Tensor, Tensor, Tensor]:
+    derivative: bool = False,
+) -> tuple[Tensor, ...]:
     """Coalesced ``(row, column, weight)`` for flat rows; ``a, b`` in the rest frame.
+
+    With ``derivative`` a fourth tensor holds ``∂weight/∂ζ`` on the same
+    entries (see :func:`native_operator`).
 
     Each row's support ``[a − nσ, b + nσ]``, clipped to the domain, is cut at
     ``a``, ``b`` and every breakpoint into pieces that each lie in one knot
@@ -946,7 +962,8 @@ def _operator_rows(
     )
     empty_i = torch.empty(0, dtype=torch.int64, device=device)
     if n_bound_total == 0:
-        return empty_i, empty_i, a.new_empty(0)
+        empty = (empty_i, empty_i, a.new_empty(0))
+        return (*empty, a.new_empty(0)) if derivative else empty
     rows = torch.arange(n_rows, device=device)
     offset = n_bounds.cumsum(0) - n_bounds
 
@@ -1016,9 +1033,14 @@ def _operator_rows(
         )
         moments = moments.index_put((pick,), part)
     weight = moments.new_zeros(moments.shape)
+    d_weight = moments.new_zeros(moments.shape) if derivative else None
     for j in range(p + 1):
         table = power_basis[j][brk - power_offset]
         weight = torch.addcmul(weight, moments[:, j : j + 1], table)
+        if d_weight is not None and j >= 1:
+            # B' = Σ_j (j/h) C[j] x^{j−1}, so ∫ ΔK B' = Σ_j (j/h) C[j] μ_{j−1}.
+            scale = (moments[:, j - 1] * (j / h)).unsqueeze(-1)
+            d_weight = torch.addcmul(d_weight, scale, table)
     # Mass of the truncated kernel: Δ − 2σ (j_1(n) − j_1(n + Δ/σ)).
     delta = b - a
     n_t = torch.as_tensor(n_sigma, dtype=a.dtype, device=device)
@@ -1026,6 +1048,9 @@ def _operator_rows(
     (j_far,) = _tail_integrals(n_t + delta / torch.where(sigma > 0.0, sigma, 1.0), 1)
     mass = delta - 2.0 * sigma * (j_n - j_far)
     weight = weight / mass[row].unsqueeze(-1)
+    if d_weight is not None:
+        # m = ∫ ΔK S(v) dv / M with v = u − ζ: ∂m/∂ζ = −∫ ΔK S'(v) dv / M.
+        d_weight = -d_weight / mass[row].unsqueeze(-1)
 
     # Coalesce: each row's columns form one contiguous band.
     col0 = span - p
@@ -1045,7 +1070,10 @@ def _operator_rows(
     values = weight.new_zeros(nnz).index_add(0, target, weight.reshape(-1))
     out_row = torch.repeat_interleave(rows, band, output_size=nnz)
     out_col = band_lo[out_row] + torch.arange(nnz, device=device) - band_off[out_row]
-    return out_row, out_col, values
+    if d_weight is None:
+        return out_row, out_col, values
+    d_values = d_weight.new_zeros(nnz).index_add(0, target, d_weight.reshape(-1))
+    return out_row, out_col, values, d_values
 
 
 def native_operator(
@@ -1055,6 +1083,7 @@ def native_operator(
     *,
     degree: int = 3,
     outside: OutsidePolicy = "raise",
+    return_derivative: bool = False,
 ) -> NativeOperator:
     """Exact sparse operator ``m_p = ∫ K_p(u) S(u − ζ) du = Σ_j W_pj c_j``.
 
@@ -1068,6 +1097,13 @@ def native_operator(
         outside: ``"raise"`` fails when an unmasked pixel's truncated support
             ``[a − nσ, b + nσ] − ζ`` leaves the knot domain; ``"zero"`` takes
             ``S = 0`` there and reports the pixel in ``covered``.
+        return_derivative: also return ``∂W/∂ζ`` on the same entries
+            (``NativeOperator.zeta_derivative``), from the same kernel moments:
+            on a span ``B = Σ_m C_m x^m`` gives ``B' = Σ_m (m/h) C_m x^{m−1}``,
+            so ``∂m/∂ζ = −∫ K S'`` costs one more product per piece instead of
+            a second build on the derivative spline. Exact for covered pixels;
+            an attenuated (uncovered) pixel's domain clipping is not
+            differentiated.
 
     Each entry integrates the truncated, renormalised kernel against one
     B-spline span by span: in closed form (erf and exp terms) on spans at
@@ -1157,7 +1193,7 @@ def native_operator(
     differentiable = torch.is_grad_enabled() and any(
         t.requires_grad for t in (*flat[:3], *power_basis)
     )
-    rows_out, cols_out, vals_out = [], [], []
+    rows_out, cols_out, vals_out, d_out = [], [], [], []
     for r0, r1 in itertools.pairwise(edges_list):
         if r1 <= r0:
             continue
@@ -1173,16 +1209,20 @@ def native_operator(
             power_basis,
             brk_lo,
             degree,
+            return_derivative,
         )
         if differentiable:
             # Recompute each chunk in backward instead of keeping its graph:
             # memory stays O(entries) at the cost of a second build.
-            row, col, val = checkpoint(_operator_rows, *args, use_reentrant=False)
+            built = checkpoint(_operator_rows, *args, use_reentrant=False)
         else:
-            row, col, val = _operator_rows(*args)
+            built = _operator_rows(*args)
+        row, col, val = built[:3]
         rows_out.append(row + r0)
         cols_out.append(col)
         vals_out.append(val)
+        if return_derivative:
+            d_out.append(built[3])
     return NativeOperator(
         row=torch.cat(rows_out),
         column=torch.cat(cols_out),
@@ -1191,6 +1231,7 @@ def native_operator(
         batch_shape=torch.Size(batch),
         n_pixels=n_pix,
         n_coefficients=n_basis,
+        zeta_derivative=torch.cat(d_out) if return_derivative else None,
     )
 
 
