@@ -739,9 +739,16 @@ def _moments_by_parts(
     ``P = x^m`` the tails integrate by parts to
     ``Σ_k (∓1)^k [P^{(k)} σ^{k+1} j_{k+1}(|e − v|/σ)]_{v0}^{v1}``. The terms are
     ``σ (σ/h)^k`` large and cancel, so this rule serves spans with ``h >= σ/4``.
+
+    The side of each edge is decided by the piece's start ``v0``: pieces are
+    cut at the edges and a tie puts the edge before a breakpoint, so a piece
+    lies right of an edge iff it starts at or after it. That also holds for
+    the zero-width piece ``[e, t]`` left when an edge falls exactly on a
+    breakpoint ``t``, whose value is 0 but whose derivative in ``v0`` is
+    ``−ΔK(e⁺)``: a midpoint test would put it right of the edge for the tails
+    and outside the boxcar at once, and autograd would miss the boxcar.
     """
     dtype = v0.dtype
-    mid = 0.5 * (v0 + v1)
     safe = torch.where(s > 0.0, s, torch.ones_like(s))
     ratio = s / h
     ends = torch.stack([v0, v1], dim=-1)  # [M, end]
@@ -749,7 +756,7 @@ def _moments_by_parts(
     # c_k(end) = Σ_e s_e (−side_e)^k σ (σ/h)^k j_{k+1}(y_e(end)), side +1 left of e.
     coef = [torch.zeros_like(ends) for _ in range(p + 1)]
     for edge, edge_sign in ((e_a, 1.0), (e_b, -1.0)):
-        side = torch.where(mid < edge, 1.0, -1.0).to(dtype)
+        side = torch.where(v0 < edge, 1.0, -1.0).to(dtype)
         y = side.unsqueeze(-1) * (edge.unsqueeze(-1) - ends) / safe.unsqueeze(-1)
         tails = _tail_integrals(y, p + 1)
         factor = (edge_sign * s).unsqueeze(-1)  # σ = 0 removes the tails
@@ -758,7 +765,7 @@ def _moments_by_parts(
             coef[k] = torch.addcmul(coef[k], factor, tails[k])
             factor = factor * step
     powers = _powers(xs, p)
-    inside = ((mid > e_a) & (mid < e_b)).to(dtype) * h
+    inside = ((v0 >= e_a) & (v0 < e_b)).to(dtype) * h
     out = []
     for m in range(p + 1):
         # d^k/dx^k x^m = m!/(m−k)! x^{m−k}.

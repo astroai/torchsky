@@ -1097,3 +1097,34 @@ def test_native_model_batched_rapidities_and_failures() -> None:
     assert torch.all(far.apply(coeffs) == 0)
     coeffs32 = coeffs.float()
     assert native_model(coeffs32, knots, resp, zetas).dtype == torch.float32
+
+
+@pytest.mark.parametrize("sigma_pix", [0.05, 0.3, 0.9])
+def test_native_model_gradient_with_edges_on_knots(sigma_pix: float) -> None:
+    # Dyadic edges, knots and ζ make "pixel edge − ζ == breakpoint" exact, so
+    # the merge produces zero-width pieces; their derivative must still see
+    # the boxcar (the piece starts at the edge).
+    step = 2.0**-10
+    breaks = 8.5 + step * torch.arange(65, dtype=F64)
+    knots = torch.cat([breaks[:1].repeat(3), breaks, breaks[-1:].repeat(3)])
+    edges = 8.5 + 20 * step + 2.0**-11 * torch.arange(31, dtype=F64)
+    zeta = torch.tensor(2.0**-11, dtype=F64)
+    lowered = edges - zeta
+    assert bool(torch.isin(lowered, breaks).any())  # the ties are real
+    mu = float(breaks[32])
+    coeffs = _line_spline(knots, mu, 3.0 * step)
+    derivative = 3.0 * (coeffs[1:] - coeffs[:-1]) / (knots[4:-1] - knots[1:-4])
+    resp = pixel_response(edges, sigma_pix * 2.0**-11)
+    z = zeta.clone().requires_grad_()
+    (jac,) = torch.autograd.functional.jacobian(
+        lambda x: native_model(coeffs, knots, resp, x), (z,)
+    )
+    analytic = -native_model(derivative, knots[1:-1], resp, zeta, degree=2)
+    scale = float(analytic.abs().max())
+    torch.testing.assert_close(jac, analytic, rtol=1e-8, atol=1e-8 * scale)
+    eps = 1e-9
+    fd = (
+        native_model(coeffs, knots, resp, zeta + eps)
+        - native_model(coeffs, knots, resp, zeta - eps)
+    ) / (2 * eps)
+    torch.testing.assert_close(jac, fd, rtol=0, atol=1e-5 * scale)
