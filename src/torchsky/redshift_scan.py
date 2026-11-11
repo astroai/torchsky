@@ -45,6 +45,20 @@ _EPS64 = float(torch.finfo(torch.float64).eps)
 _FFT_BLOCK_ELEMENTS = 1 << 24
 
 
+class NotPositiveDefiniteError(ValueError):
+    """The normal matrix ``A`` is not certifiably positive definite at some lags.
+
+    Attributes:
+        mask: bool ``[B, L]``, True at the failing (object, lag) pairs.
+        lags: int64 ``[L]``, the scanned lags.
+    """
+
+    def __init__(self, message: str, mask: Tensor, lags: Tensor) -> None:
+        super().__init__(message)
+        self.mask = mask
+        self.lags = lags
+
+
 # --------------------------------------------------------------------- results
 
 
@@ -393,12 +407,14 @@ def _solve(
     singular = singular | (info_plain != 0)
     if bool(singular.any()):
         obj, lag_pos = (int(v) for v in torch.nonzero(singular)[0])
-        raise ValueError(
+        raise NotPositiveDefiniteError(
             f"the normal matrix A is not certifiably positive definite at "
             f"{int(singular.sum())} (object, lag) pairs (first: object {obj}, "
             f"lag {int(lags[lag_pos])}): the shifted templates times the "
             "observed basis are degenerate on the scored pixels; remove the "
-            "degeneracy or pass ridge > 0"
+            "degeneracy or pass ridge > 0",
+            singular,
+            lags,
         )
 
     a_eq = torch.cholesky_solve(b_eq.unsqueeze(-1), factor).squeeze(-1)
@@ -500,9 +516,11 @@ def profile_scan(
         A :class:`ScanResult`.
 
     Raises:
-        ValueError: invalid inputs, uncovered pixels under ``"raise"``, an
-            object with no scored pixel, or an ``A`` that is not certifiably
-            positive definite: the equilibrated ``A`` minus the Frobenius norm
+        ValueError: invalid inputs, uncovered pixels under ``"raise"``, or an
+            object with no scored pixel.
+        NotPositiveDefiniteError: (a ``ValueError``) an ``A`` that is not
+            certifiably positive definite, with the failing (object, lag)
+            pairs in ``mask``: the equilibrated ``A`` minus the Frobenius norm
             of its FFT round-off bound, ``log2(n)·eps·(‖x‖₂‖y‖₁ + ‖x‖₁‖y‖₂)``
             per correlation, must still factor. Pass ``ridge`` for bases that
             are degenerate to within that accuracy.
@@ -687,6 +705,7 @@ def parabolic_minimum(chi2: Tensor, lags: Tensor, index: Tensor) -> ParabolicMin
 
 
 __all__ = [
+    "NotPositiveDefiniteError",
     "ParabolicMinimum",
     "ScanResult",
     "direct_chi2",

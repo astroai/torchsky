@@ -35,7 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   about a reference fit (`"best-constant"`, `"per-lag"` or given
   coefficients) with batched Cholesky. Every lag scores the same pixels
   (`outside="raise"` or `"drop"`). A normal matrix that is not positive
-  definite beyond its FFT round-off bound is refused unless `ridge > 0`.
+  definite beyond its FFT round-off bound is refused unless `ridge > 0`, with
+  `NotPositiveDefiniteError` (a `ValueError` carrying the failing lags).
   `direct_chi2` is the brute-force oracle; `local_minima` and
   `parabolic_minimum` find and refine minima.
 

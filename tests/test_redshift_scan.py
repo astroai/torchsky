@@ -428,7 +428,10 @@ def test_singular_normal_matrix_is_refused() -> None:
     partial = templates.clone()
     partial[2] = 0.0
     partial[2, 1900:1950] = 1.0
-    with pytest.raises(ValueError, match="not certifiably positive definite"):
+    with pytest.raises(
+        redshift_scan.NotPositiveDefiniteError,
+        match="not certifiably positive definite",
+    ) as caught:
         profile_scan(
             flux,
             weight,
@@ -438,6 +441,10 @@ def test_singular_normal_matrix_is_refused() -> None:
             du=DU,
             template_offset=OFFSET,
         )
+    # The typed error names the failing lags: some, not all, of the range.
+    mask = caught.value.mask
+    assert mask.shape == (1, caught.value.lags.numel())
+    assert 0 < int(mask.sum()) < mask.numel()
 
 
 def test_round_off_cannot_hide_an_exact_degeneracy() -> None:
@@ -659,6 +666,7 @@ def test_next_fast_len_is_minimal_and_five_smooth() -> None:
 def test_namespace_is_exposed() -> None:
     assert torchsky.redshift_scan is redshift_scan
     assert set(redshift_scan.__all__) == {
+        "NotPositiveDefiniteError",
         "ParabolicMinimum",
         "ScanResult",
         "direct_chi2",

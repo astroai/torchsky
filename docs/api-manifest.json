@@ -361,6 +361,7 @@
     "zeta_from_velocity_kms"
   ],
   "torchsky.redshift_scan": [
+    "NotPositiveDefiniteError",
     "ParabolicMinimum",
     "ScanResult",
     "direct_chi2",
