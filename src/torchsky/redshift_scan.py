@@ -16,7 +16,8 @@ transmission factors). With the normal equations
 the profile likelihood is ``χ²(l) = Σ w f² − bᵀ A⁻¹ b``. :func:`profile_scan`
 computes every ``b`` and ``A`` entry for all lags at once as zero-padded linear
 correlations by real FFT, in float64, and evaluates ``χ²`` about a reference
-coefficient vector, ``χ²(l) = χ²_ref(l) − rᵀ A⁻¹ r`` with ``r = b − A a_ref``.
+coefficient vector, ``χ²(l) = χ²_ref(l) − rᵀ A⁻¹ r`` with ``r = b − A a_ref``,
+assembling and factoring ``A`` in blocks of lags.
 That form is exact for any ``a_ref``; it keeps Cholesky round-off away from the
 ``(S/N)² N``-sized terms, which the plain form subtracts.
 
@@ -43,6 +44,11 @@ _EPS64 = float(torch.finfo(torch.float64).eps)
 # Peak complex128 elements held by one block of FFT products (256 MiB). It
 # bounds memory only: blocks are independent, so results do not depend on it.
 _FFT_BLOCK_ELEMENTS = 1 << 24
+
+# Bytes of one lag block of [B, L_b, P, P] float64 normal matrices. The solve
+# holds about four such buffers at once (A, its certification shift and the two
+# factors); blocks are independent, so results do not depend on it.
+_SOLVE_BLOCK_BYTES = 1 << 26
 
 
 class NotPositiveDefiniteError(ValueError):
@@ -247,11 +253,37 @@ def _next_fast_len(n: int) -> int:
 
 
 class _NormalEquations(NamedTuple):
+    """FFT correlations of every lag; ``A`` is assembled per lag block.
+
+    ``table[b, l, d]`` holds the distinct correlation ``d = pm · Kp + pk`` of
+    ``(w G_m G_m')`` (pair ``pm``) with ``(T_k T_k')`` (pair ``pk``):
+    ``A_(km),(k'm')`` and ``A_(km'),(k'm)`` are the same correlation, so only
+    ``Mp · Kp`` of the ``P(P+1)/2`` upper entries are distinct. ``index[i, j]``
+    maps an entry of ``A`` to its column of ``table``.
+    """
+
     b: Tensor  # [B, L, P]
-    A: Tensor  # [B, L, P, P]
+    table: Tensor  # [B, L, Mp * Kp]
+    index: Tensor  # [P, P] int64 into the last axis of table
     error: Tensor  # [B, P, P] bound on |FFT error| of each A entry
     sum_wff: Tensor  # [B]
     n_pixels: Tensor  # [B]
+
+    def block(self, start: int, stop: int) -> Tensor:
+        """``A`` for lags ``start:stop`` as a fresh ``[B, stop − start, P, P]``."""
+        return self.assemble(self.table[:, start:stop])
+
+    def assemble(self, rows: Tensor) -> Tensor:
+        """``A`` from correlation rows ``[B, Lb, Mp·Kp]`` as ``[B, Lb, P, P]``."""
+        n_p = self.index.shape[0]
+        index = self.index.reshape(1, 1, -1).expand(rows.shape[0], rows.shape[1], -1)
+        out = torch.gather(rows, -1, index)  # a gather, not index_select: ~6x faster
+        return out.reshape(rows.shape[0], rows.shape[1], n_p, n_p)
+
+    @property
+    def A(self) -> Tensor:
+        """The full ``[B, L, P, P]`` stack (diagnostics and tests only)."""
+        return self.block(0, self.table.shape[1])
 
 
 def _upper_pairs(n: int, device: torch.device) -> tuple[Tensor, Tensor, Tensor]:
@@ -264,21 +296,27 @@ def _upper_pairs(n: int, device: torch.device) -> tuple[Tensor, Tensor, Tensor]:
     return rows, cols, lookup
 
 
-def _correlate_blocks(
-    x_hat: Tensor, y_hat: Tensor, x_index: Tensor, y_index: Tensor, n: int, t: Tensor
-) -> Tensor:
-    """``Σ_p x_p y_{p+t}`` for each output ``q`` = (x_index[q], y_index[q]).
+def _correlate_all(x_hat: Tensor, y_hat: Tensor, n: int, t: Tensor) -> Tensor:
+    """``Σ_p x_ip y_j,p+t`` for every (row ``i`` of ``x``, row ``j`` of ``y``).
 
-    ``x_hat`` is ``[B, X, nf]`` and ``y_hat`` ``[Y, nf]``; returns ``[B, Q, L]``.
+    ``x_hat`` is ``[B, X, nf]`` and ``y_hat`` ``[Y, nf]``; returns
+    ``[B, L, X, Y]`` (lag-major, so a lag block is a contiguous slice). The
+    conjugate is taken once and the products are broadcast, not gathered.
     """
-    batch, _, n_freq = x_hat.shape
-    n_out = x_index.numel()
-    out = torch.empty(batch, n_out, t.numel(), dtype=torch.float64, device=x_hat.device)
+    batch, n_x, n_freq = x_hat.shape
+    n_y = y_hat.shape[0]
+    out = torch.empty(
+        batch, t.numel(), n_x, n_y, dtype=torch.float64, device=x_hat.device
+    )
+    x_conj = x_hat.conj()
     block = max(1, _FFT_BLOCK_ELEMENTS // max(1, batch * n_freq))
-    for start in range(0, n_out, block):
-        stop = min(start + block, n_out)
-        product = x_hat[:, x_index[start:stop]].conj() * y_hat[y_index[start:stop]]
-        out[:, start:stop] = torch.fft.irfft(product, n=n, dim=-1)[..., t]
+    for i in range(n_x):
+        xi = x_conj[:, i, None, :]  # [B, 1, nf]
+        for start in range(0, n_y, block):
+            stop = min(start + block, n_y)
+            product = xi * y_hat[start:stop]  # [B, y, nf]
+            values = torch.fft.irfft(product, n=n, dim=-1)[..., t]  # [B, y, L]
+            out[:, :, i, start:stop] = values.transpose(1, 2)
     return out
 
 
@@ -316,6 +354,7 @@ def _normal_equations(
 
     m_rows, m_cols, m_lookup = _upper_pairs(n_m, device)
     k_rows, k_cols, k_lookup = _upper_pairs(n_k, device)
+    n_kp = k_rows.numel()
 
     wg = w.unsqueeze(1) * basis  # [B, M, Nx]
     x_b = wg * f.unsqueeze(1)
@@ -330,21 +369,16 @@ def _normal_equations(
     ya_hat = torch.fft.rfft(y_a, n=n, dim=-1)
 
     # Coefficient index p = k * M + m.
+    b = _correlate_all(xb_hat, t_hat, n, t_index)  # [B, L, M, K]
+    b = b.transpose(2, 3).reshape(batch, t_index.numel(), n_p)
+    table = _correlate_all(xa_hat, ya_hat, n, t_index)  # [B, L, Mp, Kp]
+    table = table.reshape(batch, t_index.numel(), -1)
+
     p_k = torch.arange(n_p, device=device) // n_m
     p_m = torch.arange(n_p, device=device) % n_m
-    b = _correlate_blocks(xb_hat, t_hat, p_m, p_k, n, t_index)  # [B, P, L]
-
-    i_idx, j_idx, _ = _upper_pairs(n_p, device)
-    pair_m = m_lookup[p_m[i_idx], p_m[j_idx]]
-    pair_k = k_lookup[p_k[i_idx], p_k[j_idx]]
-    upper = _correlate_blocks(xa_hat, ya_hat, pair_m, pair_k, n, t_index)  # [B, Q, L]
-
-    A = torch.empty(
-        batch, t_index.numel(), n_p, n_p, dtype=torch.float64, device=device
-    )
-    upper_t = upper.transpose(1, 2)
-    A[:, :, i_idx, j_idx] = upper_t
-    A[:, :, j_idx, i_idx] = upper_t
+    pair_m = m_lookup[p_m[:, None], p_m[None, :]]  # [P, P]
+    pair_k = k_lookup[p_k[:, None], p_k[None, :]]
+    index = pair_m * n_kp + pair_k
 
     # Round-off bound for each correlation entry. The normwise FFT bound
     # ||fl(F v) − F v||₂ ≤ c·log2(n)·eps·||F v||₂ carried through the product
@@ -358,15 +392,14 @@ def _normal_equations(
     bound = (
         log2n
         * _EPS64
-        * (x_l2[:, pair_m] * y_l1[pair_k] + x_l1[:, pair_m] * y_l2[pair_k])
-    )
-    error = torch.empty(batch, n_p, n_p, dtype=torch.float64, device=device)
-    error[:, i_idx, j_idx] = bound
-    error[:, j_idx, i_idx] = bound
+        * (x_l2[:, :, None] * y_l1[None, None, :] + x_l1[:, :, None] * y_l2)
+    )  # [B, Mp, Kp]
+    error = bound.reshape(batch, -1)[:, index]  # [B, P, P]
 
     return _NormalEquations(
-        b=b.transpose(1, 2),
-        A=A,
+        b=b,
+        table=table,
+        index=index,
         error=error,
         sum_wff=(w * f.square()).sum(-1),
         n_pixels=(w > 0).sum(-1),
@@ -376,35 +409,83 @@ def _normal_equations(
 # ----------------------------------------------------------------------- solve
 
 
-def _solve(
-    equations: _NormalEquations,
-    lags: Tensor,
-    reference: ReferencePolicy | Tensor,
-    ridge: float,
-    shape_km: tuple[int, int],
-) -> tuple[Tensor, Tensor, Tensor | None]:
-    """Reference-centred profile ``χ²`` and coefficients ``[B, L, P]``."""
-    A, b, error, sum_wff = equations.A, equations.b, equations.error, equations.sum_wff
-    batch, _, n_p = b.shape
-    eye = torch.eye(n_p, dtype=torch.float64, device=A.device)
-    if ridge > 0.0:
-        A = A + ridge * eye
+class _Factored(NamedTuple):
+    """Equilibrated normal equations of some lags and a Cholesky factor."""
 
+    A_eq: Tensor  # [B, Lb, P, P], Ã = S A S (shifted by −τI for "certify")
+    factor: Tensor  # [B, Lb, P, P] lower Cholesky factor of A_eq
+    scale: Tensor  # [B, Lb, P], S = diag(A)^(-1/2) on informative entries
+    b_eq: Tensor  # [B, Lb, P]
+    singular: Tensor  # [B, Lb] not certifiably positive definite
+
+
+_FactorMode = Literal["certify", "plain", "both"]
+
+
+def _factor(
+    equations: _NormalEquations,
+    A: Tensor,
+    b: Tensor,
+    ridge: float,
+    mode: _FactorMode,
+) -> _Factored:
+    """Equilibrate, certify and/or factor ``A`` (``[B, Lb, P, P]``, overwritten).
+
+    ``"certify"`` factors only the certification matrix ``Ã − τI`` (whose
+    factor approximates that of ``Ã`` to ``τ ~ log2(n)·eps``, enough to choose
+    a reference), ``"plain"`` only ``Ã``, ``"both"`` both.
+    """
+    if ridge > 0.0:
+        A.diagonal(dim1=-2, dim2=-1).add_(ridge)
     # Equilibrate: Ã = S A S with S = diag(A)^(-1/2). A diagonal entry within
     # its FFT error bound carries no information about that coefficient.
+    error = equations.error
     diag = A.diagonal(dim1=-2, dim2=-1)
     informative = diag > error.diagonal(dim1=-2, dim2=-1).unsqueeze(1)
     scale = torch.where(informative, diag, torch.ones((), dtype=diag.dtype)).rsqrt()
-    A_eq = A * scale.unsqueeze(-1) * scale.unsqueeze(-2)
-    b_eq = b * scale
-    # Certify positive definiteness despite the FFT error Δ: if Ã − ||Δ̃||_F·I
-    # factors, λ_min(Ã) > ||Δ̃||₂, so the exact matrix is positive definite too.
-    error_eq = error.unsqueeze(1) * scale.unsqueeze(-1) * scale.unsqueeze(-2)
-    tolerance = torch.linalg.matrix_norm(error_eq)  # Frobenius, [B, L]
-    _, info = torch.linalg.cholesky_ex(A_eq - tolerance[..., None, None] * eye)
-    singular = (info != 0) | ~informative.all(dim=-1)
-    factor, info_plain = torch.linalg.cholesky_ex(A_eq)
-    singular = singular | (info_plain != 0)
+    A_eq = A.mul_(scale.unsqueeze(-1)).mul_(scale.unsqueeze(-2))
+    singular = ~informative.all(dim=-1)
+    factor = None
+    if mode != "plain":
+        # Certify positive definiteness despite the FFT error Δ: if
+        # Ã − ||Δ̃||_F·I factors, λ_min(Ã) > ||Δ̃||₂, so the exact matrix is
+        # positive definite too. ||Δ̃||_F² = Σ_ij Δ_ij² s_i² s_j², without
+        # forming Δ̃ per lag.
+        s2 = scale.square()
+        tolerance = torch.einsum("bij,bli,blj->bl", error.square(), s2, s2).sqrt()
+        shifted = A_eq.clone() if mode == "both" else A_eq
+        shifted.diagonal(dim1=-2, dim2=-1).sub_(tolerance.unsqueeze(-1))
+        factor, info = torch.linalg.cholesky_ex(shifted)
+        del shifted
+        singular = singular | (info != 0)
+    if mode != "certify":
+        factor, info_plain = torch.linalg.cholesky_ex(A_eq)
+        singular = singular | (info_plain != 0)
+    assert factor is not None
+    return _Factored(A_eq, factor, scale, b * scale, singular)
+
+
+def _forward(factor: Tensor, rhs: Tensor) -> Tensor:
+    """``L⁻¹ rhs`` for ``rhs`` ``[..., P]`` (forward substitution only)."""
+    return torch.linalg.solve_triangular(
+        factor, rhs.unsqueeze(-1), upper=False
+    ).squeeze(-1)
+
+
+def _backward(factor: Tensor, rhs: Tensor) -> Tensor:
+    """``L⁻ᵀ rhs`` for ``rhs`` ``[..., P]``."""
+    return torch.linalg.solve_triangular(
+        factor.mT, rhs.unsqueeze(-1), upper=True
+    ).squeeze(-1)
+
+
+def _lag_blocks(batch: int, n_lag: int, n_p: int) -> list[tuple[int, int]]:
+    per_lag = max(1, batch * n_p * n_p * 8)
+    size = max(1, _SOLVE_BLOCK_BYTES // per_lag)
+    return [(s, min(s + size, n_lag)) for s in range(0, n_lag, size)]
+
+
+def _raise_singular(singular: Tensor, lags: Tensor) -> None:
     if bool(singular.any()):
         obj, lag_pos = (int(v) for v in torch.nonzero(singular)[0])
         raise NotPositiveDefiniteError(
@@ -417,8 +498,33 @@ def _solve(
             lags,
         )
 
-    a_eq = torch.cholesky_solve(b_eq.unsqueeze(-1), factor).squeeze(-1)
-    ref_out: Tensor | None
+
+def _solve(
+    equations: _NormalEquations,
+    lags: Tensor,
+    reference: ReferencePolicy | Tensor,
+    ridge: float,
+    shape_km: tuple[int, int],
+    return_coefficients: bool = True,
+) -> tuple[Tensor, Tensor | None, Tensor | None]:
+    """Reference-centred profile ``χ²`` and coefficients ``[B, L, P]``.
+
+    ``A`` is assembled, certified and factored in blocks of lags
+    (``_SOLVE_BLOCK_BYTES``), so peak memory does not grow with ``L``. ``χ²``
+    needs forward substitution only: ``bᵀA⁻¹b = ‖L⁻¹b‖²``. The
+    ``"best-constant"`` reference takes a first pass over all blocks with the
+    certification factor (any reference is exact; it only has to be close to
+    the best fit) and back-substitutes at its best lag only.
+    """
+    b, sum_wff = equations.b, equations.sum_wff
+    batch, n_lag, n_p = b.shape
+    device = b.device
+    blocks = _lag_blocks(batch, n_lag, n_p)
+    rows = torch.arange(batch, device=device)
+    singular = torch.zeros(batch, n_lag, dtype=torch.bool, device=device)
+
+    ref: Tensor | None = None  # [B, P] in original units
+    ref_out: Tensor | None = None
     if isinstance(reference, Tensor):
         n_k, n_m = shape_km
         if reference.dtype != torch.float64:
@@ -434,31 +540,69 @@ def _solve(
             )
         if not bool(torch.isfinite(reference).all()):
             raise ValueError("reference must be finite")
-        ref = reference.to(A.device).reshape(-1, n_p).expand(batch, n_p)
-        ref_eq = ref.unsqueeze(1) / scale
+        ref = reference.to(device).reshape(-1, n_p).expand(batch, n_p)
         ref_out = ref.reshape(batch, n_k, n_m)
-    elif reference == "per-lag":
-        ref_eq = a_eq
-        ref_out = None
     elif reference == "best-constant":
-        first_pass = sum_wff.unsqueeze(-1) - (b_eq * a_eq).sum(-1)
-        best = first_pass.argmin(dim=-1)
-        rows = torch.arange(batch, device=A.device)
-        ref = scale[rows, best] * a_eq[rows, best]  # [B, P], original units
-        ref_eq = ref.unsqueeze(1) / scale
+        first_pass = torch.empty(batch, n_lag, dtype=torch.float64, device=device)
+        for start, stop in blocks:
+            part = _factor(
+                equations,
+                equations.block(start, stop),
+                b[:, start:stop],
+                ridge,
+                "certify",
+            )
+            singular[:, start:stop] = part.singular
+            if bool(part.singular.any()):
+                continue
+            projected = _forward(part.factor, part.b_eq)
+            first_pass[:, start:stop] = sum_wff.unsqueeze(-1) - projected.square().sum(
+                -1
+            )
+        _raise_singular(singular, lags)
+        best = first_pass.argmin(dim=-1)  # [B]
+        A_best = equations.assemble(equations.table[rows, best].unsqueeze(1))
+        part = _factor(equations, A_best, b[rows, best].unsqueeze(1), ridge, "plain")
+        a_eq = _backward(part.factor, _forward(part.factor, part.b_eq))
+        ref = (part.scale * a_eq)[:, 0]  # [B, P], original units
         ref_out = ref.reshape(batch, *shape_km)
-    else:
+    elif reference != "per-lag":
         raise ValueError(
             "reference must be 'best-constant', 'per-lag' or a float64 tensor, "
             f"got {reference!r}"
         )
+    certify = reference == "per-lag" or isinstance(reference, Tensor)
 
-    residual = b_eq - (A_eq @ ref_eq.unsqueeze(-1)).squeeze(-1)
-    # χ²(a_ref) = Σwf² − 2 a·b + aᵀ A a = Σwf² − a·b − a·r.
-    chi2_ref = sum_wff.unsqueeze(-1) - (ref_eq * (b_eq + residual)).sum(-1)
-    step = torch.cholesky_solve(residual.unsqueeze(-1), factor).squeeze(-1)
-    chi2 = chi2_ref - (residual * step).sum(-1)
-    coefficients = scale * (ref_eq + step)
+    chi2 = torch.empty(batch, n_lag, dtype=torch.float64, device=device)
+    coefficients = (
+        torch.empty(batch, n_lag, n_p, dtype=torch.float64, device=device)
+        if return_coefficients
+        else None
+    )
+    for start, stop in blocks:
+        part = _factor(
+            equations,
+            equations.block(start, stop),
+            b[:, start:stop],
+            ridge,
+            "both" if certify else "plain",
+        )
+        singular[:, start:stop] |= part.singular
+        if bool(part.singular.any()):
+            continue
+        if ref is None:  # per-lag: centre each lag on its own first-pass solution
+            ref_eq = _backward(part.factor, _forward(part.factor, part.b_eq))
+        else:
+            ref_eq = ref.unsqueeze(1) / part.scale
+        residual = part.b_eq - (part.A_eq @ ref_eq.unsqueeze(-1)).squeeze(-1)
+        # χ²(a_ref) = Σwf² − 2 a·b + aᵀ A a = Σwf² − a·b − a·r.
+        chi2_ref = sum_wff.unsqueeze(-1) - (ref_eq * (part.b_eq + residual)).sum(-1)
+        projected = _forward(part.factor, residual)
+        chi2[:, start:stop] = chi2_ref - projected.square().sum(-1)
+        if coefficients is not None:
+            step = _backward(part.factor, projected)
+            coefficients[:, start:stop] = part.scale * (ref_eq + step)
+    _raise_singular(singular, lags)
     return chi2, coefficients, ref_out
 
 
@@ -525,12 +669,16 @@ def profile_scan(
             per correlation, must still factor. Pass ``ridge`` for bases that
             are degenerate to within that accuracy.
 
-    Cost: with ``P = K·M`` and ``n ≥ N_scored + L_span`` the FFT length, about
-    ``P(P+1)/2`` inverse real FFTs per object, ``~ P² · n log n``, plus
-    ``L · P³ / 3`` for two Cholesky factorizations per lag. Memory is
-    ``B · L · P²`` float64 for ``A``; the FFT products are blocked. For an
-    unconstrained redshift range the template must span the data at every lag,
-    so ``n ≈ N + L``; a stellar scan over a few hundred lags costs about one
+    Cost: with ``P = K·M`` and ``n ≥ N_scored + L_span`` the FFT length,
+    ``Mp·Kp + K·M`` inverse real FFTs per object (``Mp = M(M+1)/2``,
+    ``Kp = K(K+1)/2``: ``A_(km),(k'm')`` and ``A_(km'),(k'm)`` are one
+    correlation), ``~ Mp·Kp · n log n``, plus ``L · P³ / 3`` for each of two
+    Cholesky factorizations per lag (the certification and the plain one) and
+    forward substitutions only, except with ``return_coefficients``. Memory is ``B · L · Mp·Kp`` float64 for the
+    correlations; ``A`` is assembled, certified and factored in lag blocks of
+    bounded size, and the FFT products are blocked. For an unconstrained
+    redshift range the template must span the data at every lag, so
+    ``n ≈ N + L``; a stellar scan over a few hundred lags costs about one
     data-length FFT per pair.
     """
     _validate_inputs(flux, weight, templates, observed_basis)
@@ -548,7 +696,9 @@ def profile_scan(
         flux, weight, templates, observed_basis, lag_tensor, template_offset, outside
     )
     shape_km = (templates.shape[0], observed_basis.shape[1])
-    chi2, coefficients, ref = _solve(equations, lag_tensor, reference, ridge, shape_km)
+    chi2, coefficients, ref = _solve(
+        equations, lag_tensor, reference, ridge, shape_km, return_coefficients
+    )
     batch, n_lag = chi2.shape
     return ScanResult(
         chi2=chi2,
@@ -558,9 +708,9 @@ def profile_scan(
         n_pixels=equations.n_pixels,
         reference=ref,
         coefficients=(
-            coefficients.reshape(batch, n_lag, *shape_km)
-            if return_coefficients
-            else None
+            None
+            if coefficients is None
+            else coefficients.reshape(batch, n_lag, *shape_km)
         ),
     )
 

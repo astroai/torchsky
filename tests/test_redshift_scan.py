@@ -367,6 +367,74 @@ def test_fft_blocking_does_not_change_results(monkeypatch: pytest.MonkeyPatch) -
     )
 
 
+@pytest.mark.parametrize("reference", ["best-constant", "per-lag", "tensor"])
+def test_lag_blocking_does_not_change_results(
+    monkeypatch: pytest.MonkeyPatch, reference: str
+) -> None:
+    # A is assembled, certified and factored per lag block; one block per lag
+    # must give the single-block result to round-off.
+    flux, weight = _noisy(shift=8.0, snr=100.0, batch=2, seed=10)
+    ref = TRUE_COEF if reference == "tensor" else reference
+    whole = _scan(flux, weight, reference=ref, return_coefficients=True)
+    monkeypatch.setattr(redshift_scan, "_SOLVE_BLOCK_BYTES", 1)
+    blocked = _scan(flux, weight, reference=ref, return_coefficients=True)
+    torch.testing.assert_close(blocked.chi2, whole.chi2, rtol=1e-12, atol=1e-9)
+    torch.testing.assert_close(
+        blocked.coefficients, whole.coefficients, rtol=1e-9, atol=1e-12
+    )
+    if reference == "best-constant":
+        torch.testing.assert_close(
+            blocked.reference, whole.reference, rtol=1e-9, atol=1e-12
+        )
+
+
+def test_lag_blocking_reports_the_same_singular_lags(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    flux, weight = _noisy(shift=0.0, snr=50.0, batch=1, seed=13)
+    partial = _templates().clone()
+    partial[2] = 0.0
+    partial[2, 1900:1950] = 1.0
+    masks = []
+    for block_bytes in (1 << 26, 9 * 9 * 8 * 7):  # one block; 7 lags per block
+        monkeypatch.setattr(redshift_scan, "_SOLVE_BLOCK_BYTES", block_bytes)
+        for reference in ("best-constant", "per-lag"):
+            with pytest.raises(redshift_scan.NotPositiveDefiniteError) as caught:
+                profile_scan(
+                    flux,
+                    weight,
+                    partial,
+                    _observed_basis(),
+                    LAGS,
+                    du=DU,
+                    template_offset=OFFSET,
+                    reference=reference,
+                )
+            masks.append(caught.value.mask)
+    assert 0 < int(masks[0].sum()) < masks[0].numel()
+    for mask in masks[1:]:
+        assert torch.equal(mask, masks[0])
+
+
+def test_distinct_correlations_build_a_symmetric_normal_matrix() -> None:
+    # A_(km),(k'm') and A_(km'),(k'm) share one correlation; the assembled A
+    # must equal the brute-force normal matrix entry by entry.
+    flux, weight = _noisy(shift=3.0, snr=50.0, batch=2, seed=17)
+    lags = torch.tensor([-250, -3, 0, 3, 250])
+    eq = redshift_scan._normal_equations(
+        flux, weight, _templates(), _observed_basis(), lags, OFFSET, "raise"
+    )
+    k, m = 3, 3
+    assert eq.table.shape[-1] == (k * (k + 1) // 2) * (m * (m + 1) // 2)
+    pixel = torch.arange(N_PIX)
+    for col, lag in enumerate(lags.tolist()):
+        shifted = _templates()[:, pixel - lag - OFFSET]
+        design = (shifted[:, None, :] * _observed_basis()[0][None]).reshape(k * m, -1)
+        exact = torch.einsum("bn,pn,qn->bpq", weight, design, design)
+        torch.testing.assert_close(eq.A[:, col], exact, rtol=1e-11, atol=1e-6)
+        torch.testing.assert_close(eq.A[:, col], eq.A[:, col].mT, rtol=0, atol=0)
+
+
 def test_arbitrary_lag_subset_matches_full_scan() -> None:
     flux, weight = _noisy(shift=-20.0, snr=100.0, batch=1, seed=11)
     lags = torch.tensor([-250, -101, -20, -19, 7, 250])
