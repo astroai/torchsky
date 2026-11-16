@@ -2,8 +2,9 @@
 
 Eight 4,600-pixel coadds (``dloglam = 1e-4``, WDISP 1.0 → 1.9 px) on a
 47,217-coefficient, 20 km/s knot vector. The bounds are about 10× the
-single-thread medians measured when the band layout landed (apply 4 ms,
-adjoint 10 ms, ``to_csr`` 1 ms); override them through the environment.
+single-thread medians on an idle host (apply 3.6 ms, adjoint 11 ms,
+``to_csr(padded=True)`` 1.3 ms, compact ``to_csr`` 85 ms, which copies every
+entry); override them through the environment.
 Pure torch: this file runs under ``TORCHSKY_DISABLE_CPP=1``.
 """
 
@@ -61,7 +62,7 @@ def boss_batch() -> tuple[BandOperator, torch.Tensor]:
     )
     zeta = torch.log1p(torch.linspace(0.0, 2.0, N_SPECTRA, dtype=F64))
     band = native_operator(knots, response, zeta, layout="band")
-    bound = band_width_bound(knots, response, zeta)
+    bound = band_width_bound(knots, response, zeta_total=zeta)
     assert bool((band.width.long().reshape(bound.shape) <= bound).all())
     return band.to(dtype=torch.float32), bound
 
@@ -81,4 +82,6 @@ def test_band_apply_adjoint_and_csr_wall_time(boss_batch) -> None:
     y = torch.randn(N_SPECTRA, N_PIXELS, generator=gen)
     assert _median_seconds(lambda: band.apply(c)) < _bound("APPLY", 0.05)
     assert _median_seconds(lambda: band.adjoint(y)) < _bound("ADJOINT", 0.1)
-    assert _median_seconds(band.to_csr) < _bound("TO_CSR", 0.1)
+    padded = _median_seconds(lambda: band.to_csr(padded=True))
+    assert padded < _bound("TO_CSR_PADDED", 0.02)
+    assert _median_seconds(band.to_csr) < _bound("TO_CSR", 1.0)

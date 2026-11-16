@@ -62,8 +62,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CSR of the COO layout (bitwise-equal products on CPU), `to_csr(padded=True)`
   a `w`-per-row view, and `keep_rows` drops unmodelled pixels. `max_width`
   refuses wider rows instead of clipping the LSF, `N_c ≥ 2³¹` is refused, and
-  `band_width_bound` gives the exact geometric bound `⌊(Δ + 2nσ)/h⌋ + p + 2`
-  before building; it is never exceeded and is attained at WDISP 1.6–2.1 px.
+  `band_width_bound(knots, response, *, zeta_total=None, degree=3)` counts each
+  row's entries before building: exactly at a given `ζ`, and without `ζ` as a
+  bound for every `ζ` (`⌊(Δ + 2nσ)/h⌋ + p + 2` for simple knots, plus the
+  multiplicity of repeated interior knots), attained at WDISP 1.6–2.1 px.
+  Non-finite inputs differ from the COO layout in one place: `apply` multiplies
+  each row's padding slots (zero values) by the coefficients there, so a
+  non-finite coefficient inside a row's window but outside its entries
+  propagates; `adjoint` ignores pixels without entries (masked rows), as COO
+  does.
   On 8 / 32 / 128 real BOSS coadds (47k coefficients, 4 CPU threads on a
   loaded host) `w` was 66 / 73 / 87, equal to the bound; a float32 band takes
   1.26–1.65 MB per coadd (`4w + 8` bytes per pixel) against 3.4–3.5 MB for

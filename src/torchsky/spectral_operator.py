@@ -1207,7 +1207,7 @@ class BandOperator:
         start: int32 ``[R]``, each row's first column (0 for rows without
             entries). A window may run past ``N_c``; those slots are zero.
         width: int32 ``[R]``, entries per row (the COO row length); at most
-            ``w`` and :func:`band_width_bound`.
+            ``w``, and equal to :func:`band_width_bound` at the build's ``ζ``.
         covered: as :class:`NativeOperator`.
         batch_shape, n_pixels, n_coefficients: as :class:`NativeOperator`.
         row_offsets: int64 ``[G + 1]``; rows ``row_offsets[g] …
@@ -1221,9 +1221,11 @@ class BandOperator:
 
     ``apply`` and ``adjoint`` are differentiable in their input and in the
     values, deterministic except ``adjoint(method="scatter")``, and run in
-    the input dtype, so a float32 band built on CPU runs on MPS. Padding
-    slots multiply finite neighbours by zero; non-finite inputs propagate
-    there, unlike the COO layout.
+    the input dtype, so a float32 band built on CPU runs on MPS. ``apply``
+    multiplies a row's padding slots (zero values) by the coefficients there,
+    so, unlike the COO layout, a non-finite coefficient inside a row's window
+    but outside its entries propagates to that pixel. ``adjoint`` ignores
+    ``y`` on rows without entries (masked pixels), as the COO layout does.
     """
 
     values: Tensor
@@ -1351,6 +1353,9 @@ class BandOperator:
         n_resp, stride = index.n_groups, index.stride
         grouped = vals.expand(*batch, n_pix).reshape(-1, n_pix)[order]
         rhs = grouped.reshape(n_resp, copies, n_pix).transpose(1, 2).reshape(-1, copies)
+        # Rows without entries (masked pixels) take no part, as in COO: a
+        # non-finite y there must not reach the output through 0 · y.
+        rhs = torch.where((self.width > 0).unsqueeze(-1), rhs, 0.0)
         resolved = _resolve_method(method, self.values.device)
         out = _BandAdjoint.apply(self.values, rhs, index, False, resolved)
         out = out.reshape(n_resp, stride, copies)[:, :n_c].transpose(1, 2)
@@ -1920,30 +1925,32 @@ def _assemble_band(
 def band_width_bound(
     knots: Tensor,
     response: PixelResponse,
-    zeta_total: Tensor | float | None = None,
     *,
+    zeta_total: Tensor | float | None = None,
     degree: int = 3,
 ) -> Tensor:
-    """Upper bound on each row's entry count: ``⌊(Δ_p + 2 n σ_p)/h⌋ + p + 2``.
+    """Entries per row of the operator: exact at ``ζ``, else a bound for every ``ζ``.
 
     Args:
         knots: float64 knot vector, as in :func:`native_operator`.
         response: the kernel, from :func:`pixel_response`.
-        zeta_total: optional rapidity, as in :func:`native_operator`. With it
-            ``h`` is the shortest knot span the row's support touches at that
-            ``ζ``; without it, the shortest span of the knot vector, so the
-            bound holds for every ``ζ``.
+        zeta_total: optional rapidity, as in :func:`native_operator`
+            (keyword-only). With it the result is each row's entry count at
+            that ``ζ``, the ``width`` the build gives; without it, a bound
+            that holds for every ``ζ``.
         degree: spline degree ``p``.
 
     Returns:
-        int64 ``[*batch, P]``, capped at ``N_c``; 0 on masked pixels.
+        int64 ``[*batch, P]``, at most ``N_c``; 0 on masked pixels.
 
-    A support of length ``L = Δ + 2 n σ`` holds ``k`` breakpoints strictly
-    inside it only if the ``k − 1`` spans between them, each at least ``h``
-    long, fit in it: ``k ≤ ⌊L/h⌋ + 1``. It then touches ``k + 1`` spans and
-    ``k + 1 + p`` basis functions. The bound is evaluated in float64 and
-    allocates nothing per entry, so callers can size ``max_width`` (or check
-    a fixed one) before building.
+    A row's support ``[a − nσ, b + nσ]``, clipped to the domain, touches the
+    basis functions of its first knot span through its last: ``p + 1`` plus
+    the multiplicity of each breakpoint strictly inside it. Without ``ζ``, a
+    support of length ``L = Δ + 2nσ`` holds ``k ≤ ⌊L/h⌋ + 1`` breakpoints
+    (``h`` the shortest span of the knot vector), so the bound adds the ``k``
+    largest interior multiplicities: ``⌊L/h⌋ + p + 2`` for simple knots. The
+    count is evaluated in float64 and allocates nothing per entry, so callers
+    can size ``max_width`` (or check a fixed one) before building.
     """
     degree = _require_degree(degree)
     if not isinstance(response, PixelResponse):
@@ -1951,35 +1958,28 @@ def band_width_bound(
     device = response.lower.device
     knots_t = _validate_knots(knots, degree).to(device)
     n_basis = knots_t.numel() - degree - 1
-    breaks = torch.unique_consecutive(knots_t[degree : n_basis + 1])
-    spans = breaks[1:] - breaks[:-1]
+    breaks, counts = torch.unique_consecutive(
+        knots_t[degree : n_basis + 1], return_counts=True
+    )
     reach = response.n_sigma * response.sigma
-    length = response.upper - response.lower + 2.0 * reach
     if zeta_total is None:
-        h = spans.min().expand_as(length)
+        length = response.upper - response.lower + 2.0 * reach
+        h = (breaks[1:] - breaks[:-1]).min()
+        most = counts[1:-1].sort(descending=True).values
+        top = torch.nn.functional.pad(most.cumsum(0), (1, 0))
+        k = (torch.floor(length / h).to(torch.int64) + 1).clamp(max=most.numel())
+        width = top[k] + degree + 1
     else:
-        zeta = _as_coordinate("zeta_total", zeta_total).to(device).unsqueeze(-1)
-        last = spans.numel() - 1
-        lo = (response.lower - zeta - reach).clamp(breaks[0], breaks[-1])
-        hi = (response.upper - zeta + reach).clamp(breaks[0], breaks[-1])
-        i0 = (torch.searchsorted(breaks, lo.contiguous(), right=True) - 1).clamp(
-            0, last
-        )
-        i1 = (torch.searchsorted(breaks, hi.contiguous()) - 1).clamp(0, last)
-        i1 = torch.maximum(i0, i1)
-        # Range minimum over spans i0..i1 from a sparse table.
-        levels = [spans]
-        while 2 ** len(levels) <= int((i1 - i0).max()) + 1:
-            prev, half = levels[-1], 2 ** (len(levels) - 1)
-            levels.append(torch.minimum(prev[:-half], prev[half:]))
-        k = torch.floor(torch.log2((i1 - i0 + 1).to(torch.float64))).to(torch.int64)
-        k = k.clamp(max=len(levels) - 1)
-        table = torch.stack(
-            [torch.nn.functional.pad(t, (0, spans.numel() - t.numel())) for t in levels]
-        )
-        h = torch.minimum(table[k, i0], table[k, i1 - (1 << k) + 1])
-    bound = torch.floor(length / h).to(torch.int64) + degree + 2
-    return torch.where(response.mask, bound.clamp(max=n_basis), 0)
+        # The build's own support ends, so the count is its width exactly.
+        z = _as_coordinate("zeta_total", zeta_total).to(device).unsqueeze(-1)
+        d_lo, d_hi = breaks[0], breaks[-1]
+        lo = (response.lower - z - reach).clamp(d_lo, d_hi).contiguous()
+        hi = (response.upper - z + reach).clamp(d_lo, d_hi).contiguous()
+        total = torch.nn.functional.pad(counts.cumsum(0), (1, 0))
+        first = torch.searchsorted(breaks, lo, right=True)
+        stop = torch.searchsorted(breaks, hi).clamp(min=first)
+        width = torch.where(hi > lo, total[stop] - total[first] + degree + 1, 0)
+    return torch.where(response.mask, width.clamp(max=n_basis), 0)
 
 
 def native_model(

@@ -297,7 +297,9 @@ every device (`method="auto"`), and `to_csr()` returns the CSR of the default
 layout. `max_width` refuses a call that needs wider rows instead of clipping
 the LSF, and
 [`band_width_bound`](../reference/spectral-operator.md#torchsky.spectral_operator.band_width_bound)
-gives the exact geometric bound `⌊(Δ + 2nσ)/h⌋ + p + 2` before building.
+counts the entries each row gets at a given `ζ` before building, or, without
+`ζ`, bounds them for every `ζ` (`⌊(Δ + 2nσ)/h⌋ + p + 2` for simple knots;
+repeated interior knots add their multiplicity).
 
 <!-- docs: run -->
 ```python
@@ -317,7 +319,7 @@ knots = knot_vector([(4980.0, 5130.0, 20.0)], u_min=math.log(4980.0), u_max=math
 edges = math.log(5000.0) + torch.arange(41, dtype=torch.float64) * 1e-4 * math.log(10.0)
 response = pixel_response(edges, sigma_u_from_wdisp(torch.full((40,), 1.96, dtype=torch.float64)))
 
-bound = int(band_width_bound(knots, response, 1.0e-4).max())
+bound = int(band_width_bound(knots, response, zeta_total=1.0e-4).max())
 band = native_operator(knots, response, 1.0e-4, layout="band", max_width=bound)
 coo = native_operator(knots, response, 1.0e-4)
 c = torch.randn(knots.numel() - 4, dtype=torch.float64)

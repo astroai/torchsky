@@ -18,6 +18,7 @@ import torchsky
 from torchsky import spectral_operator
 from torchsky.redshift import C_KM_S
 from torchsky.spectral_operator import (
+    AdjointMethod,
     BandOperator,
     KernelQuadrature,
     NativeOperator,
@@ -1231,8 +1232,8 @@ def test_band_operator_values_equal_coo_bitwise(
     assert bool((band.start.long() + band.width.long() <= band.n_coefficients).all())
     assert torch.equal(band.row_offsets.cpu(), torch.arange(4) * 40)
     exact = compute_device.type == "cpu"  # CUDA's COO coalescing is atomic
-    tol = {"rtol": 0.0, "atol": 0.0} if exact else {"rtol": 0.0, "atol": 1e-15}
-    torch.testing.assert_close(_band_dense(band), _coo_dense(coo), **tol)
+    atol = 0.0 if exact else 1e-15
+    torch.testing.assert_close(_band_dense(band), _coo_dense(coo), rtol=0.0, atol=atol)
     assert band.zeta_values is not None and coo.zeta_derivative is not None
     zeta_band = _band_dense(replace(band, values=band.zeta_values))
     zeta_coo = _coo_dense(coo, coo.zeta_derivative)
@@ -1345,10 +1346,11 @@ def test_band_operator_gradients() -> None:
     assert torch.autograd.gradcheck(band.apply, (c_shared,))
     assert torch.autograd.gradcheck(band.apply, (c_group,))
     assert torch.autograd.gradgradcheck(band.apply, (c_group,))
-    for method in ("auto", "jloop", "gather"):
+    methods: tuple[AdjointMethod, ...] = ("auto", "jloop", "gather")
+    for method in methods:
         for per_group in (True, False):
 
-            def adjoint(v, method=method, per_group=per_group):
+            def adjoint(v, method: AdjointMethod = method, per_group=per_group):
                 return band.adjoint(v, per_group=per_group, method=method)
 
             assert torch.autograd.gradcheck(adjoint, (y,))
@@ -1412,7 +1414,7 @@ def test_band_operator_degrees_and_repeated_knots(degree: int) -> None:
     torch.testing.assert_close(band.apply(c), coo.apply(c), rtol=1e-12, atol=1e-14)
     y = torch.randn(12, dtype=F64)
     torch.testing.assert_close(band.adjoint(y), coo.adjoint(y), rtol=1e-12, atol=1e-14)
-    bound = band_width_bound(knots, response, 0.02, degree=degree)
+    bound = band_width_bound(knots, response, zeta_total=0.02, degree=degree)
     assert bool((band.width <= bound).all())
     # Degree 0 (piecewise constant) is refused, as for the COO layout.
     with pytest.raises(ValueError, match="degree"):
@@ -1435,7 +1437,7 @@ def test_band_width_bound_is_exact_on_boss_grids(wdisp: float) -> None:
     band = native_operator(knots, response, zeta, layout="band")
     width = band.width.long().reshape(4, 600)
     for bound in (
-        band_width_bound(knots, response, zeta),
+        band_width_bound(knots, response, zeta_total=zeta),
         band_width_bound(knots, response),
     ):
         assert bound.shape == (4, 600)
@@ -1449,6 +1451,63 @@ def test_band_width_bound_is_exact_on_boss_grids(wdisp: float) -> None:
         native_operator(knots, response, zeta, layout="band", max_width=expect - 1)
     masked = pixel_response(edges, sigma, mask=torch.arange(600) < 300)
     assert int(band_width_bound(knots, masked)[:, 300:].abs().max()) == 0
+
+
+@pytest.mark.needs_float64
+@pytest.mark.parametrize("degree", [1, 2, 3, 5])
+def test_band_width_bound_counts_repeated_interior_knots(degree: int) -> None:
+    """Each copy of an interior knot adds a basis function the row touches."""
+    for m in range(1, degree + 2):
+        inner = [0.1 * i for i in range(1, 10) for _ in range(m if 4 <= i <= 6 else 1)]
+        knots = torch.tensor(
+            [0.0] * (degree + 1) + inner + [1.0] * (degree + 1), dtype=F64
+        )
+        edges = torch.linspace(0.33, 0.67, 18, dtype=F64)
+        response = pixel_response(
+            edges, torch.full((17,), 0.01, dtype=F64), n_sigma=3.0
+        )
+        free = band_width_bound(knots, response, degree=degree)
+        widest = 0
+        for zeta in torch.linspace(-0.25, 0.25, 41, dtype=F64).tolist():
+            band = native_operator(knots, response, zeta, degree=degree, layout="band")
+            exact = band_width_bound(knots, response, zeta_total=zeta, degree=degree)
+            assert torch.equal(band.width.long(), exact)  # the count is exact
+            assert bool((exact <= free).all())  # and the ζ-free bound holds
+            native_operator(
+                knots,
+                response,
+                zeta,
+                degree=degree,
+                layout="band",
+                max_width=int(exact.max()),
+            )
+            widest = max(widest, band.band_width)
+        # A support (L = 0.08 < h) holds one breakpoint: p + 1 + m columns, m − 1
+        # more than ⌊L/h⌋ + p + 2, and the free bound is attained.
+        assert widest == int(free.max()) == degree + 1 + m
+    # zeta_total is keyword-only: a positional third argument is refused.
+    with pytest.raises(TypeError):
+        band_width_bound(knots, response, 3)  # type: ignore[misc]
+
+
+@pytest.mark.needs_float64
+def test_band_adjoint_ignores_masked_rows(compute_device: torch.device) -> None:
+    """Non-finite ``y`` on pixels without entries stays out of ``Wᵀ y``, as in COO."""
+    knots, response, zeta = _band_case(compute_device)
+    coo = native_operator(knots, response, zeta)
+    band = native_operator(knots, response, zeta, layout="band")
+    gen = torch.Generator().manual_seed(3)
+    y = torch.randn(3, 40, generator=gen, dtype=F64).to(compute_device)
+    y[~response.mask] = float("nan")
+    expect = coo.adjoint(y)
+    assert bool(torch.isfinite(expect).all())
+    methods: tuple[AdjointMethod, ...] = ("auto", "jloop", "gather", "scatter")
+    for method in methods:
+        got = band.adjoint(y, per_group=True, method=method)
+        torch.testing.assert_close(got, expect, rtol=1e-12, atol=1e-14)
+    # A NaN on a modelled pixel still propagates, in both layouts.
+    y[0, 5] = float("nan")
+    assert not bool(torch.isfinite(band.adjoint(y, per_group=True)).all())
 
 
 def test_band_layout_refuses_invalid_arguments() -> None:
