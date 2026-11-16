@@ -1742,20 +1742,8 @@ def native_operator(
     lower = response.lower
     device = lower.device
     knots_t = _validate_knots(knots, degree).to(device)
-    zeta = _as_coordinate("zeta_total", zeta_total).to(device)
     batch = lower.shape[:-1]
-    try:
-        shape = torch.broadcast_shapes(zeta.shape, batch)
-    except RuntimeError:
-        shape = None
-    if zeta.ndim > len(batch) or shape != batch:
-        raise ValueError(
-            f"zeta_total shape {tuple(zeta.shape)} must broadcast to the response "
-            f"batch shape {tuple(batch)} without adding dimensions"
-        )
-    if not bool(torch.isfinite(zeta).all()):
-        raise ValueError("zeta_total must be finite")
-    z = zeta.unsqueeze(-1)
+    z = _checked_zeta(zeta_total, batch, device).unsqueeze(-1)
     a, b = lower - z, response.upper - z
     sigma, keep = response.sigma, response.mask
     n_basis = knots_t.numel() - degree - 1
@@ -1922,6 +1910,25 @@ def _assemble_band(
     )
 
 
+def _checked_zeta(
+    zeta_total: Tensor | float, batch: torch.Size, device: torch.device
+) -> Tensor:
+    """``zeta_total`` as a finite tensor that broadcasts to ``batch`` unchanged."""
+    zeta = _as_coordinate("zeta_total", zeta_total).to(device)
+    try:
+        shape = torch.broadcast_shapes(zeta.shape, batch)
+    except RuntimeError:
+        shape = None
+    if zeta.ndim > len(batch) or shape != batch:
+        raise ValueError(
+            f"zeta_total shape {tuple(zeta.shape)} must broadcast to the response "
+            f"batch shape {tuple(batch)} without adding dimensions"
+        )
+    if not bool(torch.isfinite(zeta).all()):
+        raise ValueError("zeta_total must be finite")
+    return zeta
+
+
 def band_width_bound(
     knots: Tensor,
     response: PixelResponse,
@@ -1971,7 +1978,8 @@ def band_width_bound(
         width = top[k] + degree + 1
     else:
         # The build's own support ends, so the count is its width exactly.
-        z = _as_coordinate("zeta_total", zeta_total).to(device).unsqueeze(-1)
+        batch = response.lower.shape[:-1]
+        z = _checked_zeta(zeta_total, batch, device).unsqueeze(-1)
         d_lo, d_hi = breaks[0], breaks[-1]
         lo = (response.lower - z - reach).clamp(d_lo, d_hi).contiguous()
         hi = (response.upper - z + reach).clamp(d_lo, d_hi).contiguous()

@@ -1488,6 +1488,13 @@ def test_band_width_bound_counts_repeated_interior_knots(degree: int) -> None:
     # zeta_total is keyword-only: a positional third argument is refused.
     with pytest.raises(TypeError):
         band_width_bound(knots, response, 3)  # type: ignore[misc]
+    # zeta_total is checked as in native_operator: finite, no added dimensions.
+    with pytest.raises(ValueError, match="must be finite"):
+        band_width_bound(knots, response, zeta_total=float("nan"), degree=degree)
+    with pytest.raises(ValueError, match="without adding dimensions"):
+        band_width_bound(
+            knots, response, zeta_total=torch.zeros(3, dtype=F64), degree=degree
+        )
 
 
 @pytest.mark.needs_float64
