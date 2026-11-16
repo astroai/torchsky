@@ -22,10 +22,12 @@ namespace `torchsky.spectral_operator` unless the group text says otherwise.
 ::: torchsky.spectral_operator
     options:
       members:
+        - BandOperator
         - KernelQuadrature
         - NativeOperator
         - PixelResponse
         - apply_response
+        - band_width_bound
         - bspline_basis
         - evaluate_spline
         - kernel_quadrature

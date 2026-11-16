@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from dataclasses import replace
 from typing import cast
 
 import numpy as np
@@ -17,10 +18,12 @@ import torchsky
 from torchsky import spectral_operator
 from torchsky.redshift import C_KM_S
 from torchsky.spectral_operator import (
+    BandOperator,
     KernelQuadrature,
     NativeOperator,
     PixelResponse,
     apply_response,
+    band_width_bound,
     bspline_basis,
     evaluate_spline,
     kernel_quadrature,
@@ -1159,3 +1162,483 @@ def test_native_operator_zeta_derivative_matches_the_derivative_spline(
     torch.testing.assert_close(got, fd, rtol=0, atol=1e-5 * scale)
     with pytest.raises(ValueError, match="return_derivative"):
         plain.apply_zeta_derivative(coeffs)
+
+
+# ------------------------------------------------------------------ band layout
+
+
+def _band_dense(op: BandOperator) -> torch.Tensor:
+    """``[R, N_c]``; window slots past ``N_c`` must hold zeros."""
+    n_rows, width = op.values.shape
+    dense = torch.zeros(n_rows, op.n_coefficients + width, dtype=op.values.dtype)
+    cols = op.start.long().cpu().unsqueeze(-1) + torch.arange(width)
+    dense[torch.arange(n_rows).unsqueeze(-1), cols] = op.values.detach().cpu()
+    assert not bool(dense[:, op.n_coefficients :].any())
+    return dense[:, : op.n_coefficients]
+
+
+def _coo_dense(op: NativeOperator, weight: torch.Tensor | None = None) -> torch.Tensor:
+    n_rows = math.prod(op.batch_shape) * op.n_pixels
+    dense = torch.zeros(n_rows, op.n_coefficients, dtype=F64)
+    w = op.weight if weight is None else weight
+    dense[op.row.cpu(), op.column.cpu()] = w.detach().cpu()
+    return dense
+
+
+def _band_case(
+    device: torch.device | str = "cpu", *, outside: str = "raise"
+) -> tuple[torch.Tensor, PixelResponse, torch.Tensor]:
+    """Three ragged BOSS-like spectra: smooth σ, jittered σ, masked tail."""
+    knots = _boss_knots(20.0)
+    gen = torch.Generator().manual_seed(11)
+    edges = torch.stack(
+        [_pixel_grid(40, u0=math.log(8450.0) + 0.37 * k * DU_PIX) for k in range(3)]
+    )
+    sigma = torch.linspace(1.0, 1.9, 40, dtype=F64).expand(3, -1) * DU_PIX
+    jitter = 1.0 + 0.8 * torch.rand(40, generator=gen, dtype=F64)
+    sigma = torch.stack([sigma[0], sigma[1] * jitter, sigma[2]])
+    mask = torch.ones(3, 40, dtype=torch.bool)
+    mask[2, 31:] = False
+    mask[1, 7] = False
+    zeta = torch.tensor([0.0, 2.0e-4, -1.5e-4], dtype=F64)
+    if outside == "zero":
+        # The last spectrum runs off the right end of the domain.
+        edges[2] = _pixel_grid(40, u0=math.log(8770.0))
+    response = pixel_response(edges.to(device), sigma.to(device), mask=mask.to(device))
+    return knots.to(device), response, zeta.to(device)
+
+
+@pytest.mark.needs_float64
+@pytest.mark.parametrize("outside", ["raise", "zero"])
+def test_band_operator_values_equal_coo_bitwise(
+    compute_device: torch.device, outside: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Small chunks put rows of one spectrum in several build chunks.
+    monkeypatch.setattr(spectral_operator, "_PIECE_CHUNK", 500)
+    knots, response, zeta = _band_case(compute_device, outside=outside)
+    kwargs = {"outside": outside, "return_derivative": True}
+    coo = native_operator(knots, response, zeta, **kwargs)  # type: ignore[arg-type]
+    band = native_operator(knots, response, zeta, layout="band", **kwargs)  # type: ignore[arg-type]
+    assert isinstance(band, BandOperator) and band.values.dtype == F64
+    assert band.batch_shape == coo.batch_shape and band.n_pixels == 40
+    assert band.n_coefficients == coo.n_coefficients
+    assert torch.equal(band.covered, coo.covered)
+    assert band.start.dtype == torch.int32 and band.width.dtype == torch.int32
+    counts = torch.bincount(coo.row.cpu(), minlength=120)
+    assert torch.equal(band.width.cpu().long(), counts)
+    assert band.band_width == int(counts.max())
+    assert bool((band.start >= 0).all())
+    assert bool((band.start.long() + band.width.long() <= band.n_coefficients).all())
+    assert torch.equal(band.row_offsets.cpu(), torch.arange(4) * 40)
+    exact = compute_device.type == "cpu"  # CUDA's COO coalescing is atomic
+    tol = {"rtol": 0.0, "atol": 0.0} if exact else {"rtol": 0.0, "atol": 1e-15}
+    torch.testing.assert_close(_band_dense(band), _coo_dense(coo), **tol)
+    assert band.zeta_values is not None and coo.zeta_derivative is not None
+    zeta_band = _band_dense(replace(band, values=band.zeta_values))
+    zeta_coo = _coo_dense(coo, coo.zeta_derivative)
+    zeta_tol = 0.0 if exact else 1e-15 * float(zeta_coo.abs().max())
+    torch.testing.assert_close(zeta_band, zeta_coo, rtol=0.0, atol=zeta_tol)
+    plain = native_operator(knots, response, zeta, outside=outside, layout="band")  # type: ignore[arg-type]
+    assert plain.zeta_values is None and torch.equal(plain.values, band.values)
+    with pytest.raises(ValueError, match="return_derivative"):
+        plain.apply_zeta_derivative(torch.ones(band.n_coefficients, dtype=F64))
+
+
+@pytest.mark.needs_float64
+def test_band_operator_apply_and_adjoint_match_coo(
+    compute_device: torch.device,
+) -> None:
+    knots, response, zeta = _band_case(compute_device)
+    coo = native_operator(knots, response, zeta, return_derivative=True)
+    band = native_operator(knots, response, zeta, return_derivative=True, layout="band")
+    n_c = band.n_coefficients
+    gen = torch.Generator().manual_seed(2)
+    for dtype, rtol in ((F64, 1e-12), (torch.float32, 2e-6)):
+        op = band.to(dtype=dtype)
+        for c_shape in ((n_c,), (3, n_c), (4, 1, n_c), (4, 3, n_c), (2, 1, 1, n_c)):
+            c = torch.randn(c_shape, generator=gen, dtype=F64).to(compute_device)
+            ref = coo.apply(c)
+            got = op.apply(c.to(dtype))
+            assert got.dtype == dtype and got.shape == ref.shape
+            scale = float(ref.abs().max())
+            assert float((got.double() - ref).abs().max()) <= rtol * scale
+            ref_z = coo.apply_zeta_derivative(c)
+            got_z = op.apply_zeta_derivative(c.to(dtype)).double()
+            assert float((got_z - ref_z).abs().max()) <= rtol * float(ref_z.abs().max())
+        for y_shape in ((3, 40), (5, 3, 40), (40,), (2, 1, 40)):
+            y = torch.randn(y_shape, generator=gen, dtype=F64).to(compute_device)
+            ref = coo.adjoint(y)
+            scale = float(ref.abs().max())
+            for method in ("auto", "jloop", "gather", "scatter"):
+                got = op.adjoint(y.to(dtype), per_group=True, method=method)  # type: ignore[arg-type]
+                assert got.dtype == dtype and got.shape == ref.shape
+                assert float((got.double() - ref).abs().max()) <= rtol * scale
+                summed = op.adjoint(y.to(dtype), method=method).double()  # type: ignore[arg-type]
+                expect = ref.sum(dim=-2)
+                assert summed.shape == expect.shape
+                assert float((summed - expect).abs().max()) <= 2 * rtol * scale
+    with pytest.raises(ValueError, match="trailing axis"):
+        band.apply(torch.ones(n_c - 1, dtype=F64, device=compute_device))
+    with pytest.raises(ValueError, match="does not broadcast"):
+        band.apply(torch.ones(2, n_c, dtype=F64, device=compute_device))
+    with pytest.raises(TypeError, match="floating"):
+        band.adjoint(torch.ones(40, dtype=torch.int64, device=compute_device))
+    with pytest.raises(ValueError, match="method"):
+        band.adjoint(torch.ones(40, dtype=F64, device=compute_device), method="csr")  # type: ignore[arg-type]
+
+
+@pytest.mark.needs_float64
+def test_band_operator_adjoint_identity_and_row_sums(
+    compute_device: torch.device,
+) -> None:
+    knots, response, zeta = _band_case(compute_device, outside="zero")
+    band = native_operator(knots, response, zeta, outside="zero", layout="band")
+    gen = torch.Generator().manual_seed(4)
+    c = torch.randn(2, 3, band.n_coefficients, generator=gen, dtype=F64)
+    y = torch.randn(2, 3, 40, generator=gen, dtype=F64)
+    c, y = c.to(compute_device), y.to(compute_device)
+    lhs = (band.apply(c) * y).sum()
+    for method in ("auto", "jloop", "gather", "scatter"):
+        rhs = (c * band.adjoint(y, per_group=True, method=method)).sum()  # type: ignore[arg-type]
+        torch.testing.assert_close(lhs, rhs, rtol=1e-12, atol=0.0)
+    dense = _band_dense(band)
+    sums = band.abs_row_sums()
+    assert sums.shape == (3, 40)
+    torch.testing.assert_close(
+        sums.cpu().reshape(-1), dense.abs().sum(-1), rtol=1e-15, atol=0.0
+    )
+    # Covered rows sum to one; attenuated and masked rows do not.
+    covered = band.covered.cpu().reshape(-1)
+    assert bool(covered.any()) and not bool(covered[80:].all())
+    torch.testing.assert_close(
+        dense.sum(-1)[covered],
+        torch.ones(int(covered.sum()), dtype=F64),
+        atol=1e-13,
+        rtol=0,
+    )
+
+
+def _tiny_band() -> BandOperator:
+    """Two spectra of six pixels on 30 coefficients, starts stepping back in one."""
+    breaks = 8.5 + 2.0**-9 * torch.arange(28, dtype=F64)
+    knots = torch.cat([breaks[:1].repeat(3), breaks, breaks[-1:].repeat(3)])
+    edges = 8.5 + 10 * 2.0**-9 + 1.5 * 2.0**-9 * torch.arange(7, dtype=F64)
+    sigma = torch.tensor(
+        [[1.0, 1.0, 1.2, 1.2, 1.4, 1.4], [1.0, 3.0, 0.5, 1.0, 2.5, 0.2]]
+    )
+    response = pixel_response(edges.expand(2, -1), sigma.to(F64) * 2.0**-9, n_sigma=2.0)
+    band = native_operator(
+        knots, response, torch.tensor([0.0, 1e-3], dtype=F64), layout="band"
+    )
+    assert band.strictly_increasing.tolist() == [True, False]
+    return band
+
+
+@pytest.mark.needs_float64
+def test_band_operator_gradients() -> None:
+    band = _tiny_band()
+    n_c = band.n_coefficients
+    gen = torch.Generator().manual_seed(8)
+    c_shared = torch.randn(2, 1, n_c, generator=gen, dtype=F64, requires_grad=True)
+    c_group = torch.randn(2, n_c, generator=gen, dtype=F64, requires_grad=True)
+    y = torch.randn(2, 2, 6, generator=gen, dtype=F64, requires_grad=True)
+    assert torch.autograd.gradcheck(band.apply, (c_shared,))
+    assert torch.autograd.gradcheck(band.apply, (c_group,))
+    assert torch.autograd.gradgradcheck(band.apply, (c_group,))
+    for method in ("auto", "jloop", "gather"):
+        for per_group in (True, False):
+
+            def adjoint(v, method=method, per_group=per_group):
+                return band.adjoint(v, per_group=per_group, method=method)
+
+            assert torch.autograd.gradcheck(adjoint, (y,))
+    assert torch.autograd.gradgradcheck(band.adjoint, (y,))
+    # The values are differentiable too.
+    values = band.values.clone().requires_grad_()
+
+    def through_values(v: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        op = replace(band, values=v)
+        return (
+            op.apply(c_shared.detach()),
+            op.apply(c_group.detach()),
+            op.adjoint(y.detach()),
+        )
+
+    assert torch.autograd.gradcheck(through_values, (values,))
+
+
+@pytest.mark.needs_float64
+def test_band_operator_build_is_differentiable() -> None:
+    """Gradients reach ζ and σ through the checkpointed build, as with COO."""
+    knots = _boss_knots(20.0)
+    edges = torch.stack(
+        [_pixel_grid(12, u0=math.log(8500.0) + k * 1e-5) for k in range(2)]
+    )
+    gen = torch.Generator().manual_seed(1)
+    coeffs = torch.randn(knots.numel() - 4, generator=gen, dtype=F64)
+    probe = torch.randn(2, 12, generator=gen, dtype=F64)
+
+    def model(z: torch.Tensor, s: torch.Tensor, layout: str) -> torch.Tensor:
+        resp = pixel_response(edges, s)
+        op = native_operator(knots, resp, z, layout=layout)  # type: ignore[call-overload]
+        return (
+            op.apply(coeffs) + op.adjoint(probe, per_group=True)[..., 300:312]
+            if (layout == "band")
+            else op.apply(coeffs) + op.adjoint(probe)[..., 300:312]
+        )
+
+    z = torch.tensor([1e-4, -2e-4], dtype=F64, requires_grad=True)
+    s = torch.linspace(0.8, 1.9, 12, dtype=F64).expand(2, -1) * DU_PIX
+    s = s.clone().requires_grad_()
+    assert torch.autograd.gradcheck(lambda a, b: model(a, b, "band"), (z, s))
+    gb = torch.autograd.grad((model(z, s, "band") * probe).sum(), (z, s))
+    gc = torch.autograd.grad((model(z, s, "coo") * probe).sum(), (z, s))
+    for a, b in zip(gb, gc, strict=True):
+        torch.testing.assert_close(a, b, rtol=1e-12, atol=1e-12 * float(b.abs().max()))
+
+
+@pytest.mark.needs_float64
+@pytest.mark.parametrize("degree", [1, 2, 3, 4, 5])
+def test_band_operator_degrees_and_repeated_knots(degree: int) -> None:
+    breaks = [0.0, 0.1, 0.25, 0.25, 0.3, 0.55, 0.6, 0.9, 1.0]
+    knots = torch.tensor([0.0] * degree + breaks + [1.0] * degree, dtype=F64)
+    edges = torch.linspace(0.2, 0.8, 13, dtype=F64)
+    sigma = torch.tensor([0.0, 0.003, 0.01, 0.03, 0.06, 0.12] * 2, dtype=F64)
+    response = pixel_response(edges, sigma, n_sigma=1.5)
+    coo = native_operator(knots, response, 0.02, degree=degree)
+    band = native_operator(knots, response, 0.02, degree=degree, layout="band")
+    assert torch.equal(_band_dense(band), _coo_dense(coo))
+    c = torch.randn(knots.numel() - degree - 1, dtype=F64)
+    torch.testing.assert_close(band.apply(c), coo.apply(c), rtol=1e-12, atol=1e-14)
+    y = torch.randn(12, dtype=F64)
+    torch.testing.assert_close(band.adjoint(y), coo.adjoint(y), rtol=1e-12, atol=1e-14)
+    bound = band_width_bound(knots, response, 0.02, degree=degree)
+    assert bool((band.width <= bound).all())
+    # Degree 0 (piecewise constant) is refused, as for the COO layout.
+    with pytest.raises(ValueError, match="degree"):
+        native_operator(knots, response, 0.02, degree=0, layout="band")
+
+
+@pytest.mark.needs_float64
+@pytest.mark.parametrize("wdisp", [1.6, 1.96, 2.1])
+def test_band_width_bound_is_exact_on_boss_grids(wdisp: float) -> None:
+    """``⌊(Δ + 2nσ)/h⌋ + p + 2`` is never exceeded and is attained."""
+    knots = knot_vector(
+        [(3000.0, 6200.0, 20.0)], u_min=math.log(3000.0), u_max=math.log(6200.0)
+    )
+    edges = torch.stack(
+        [_pixel_grid(600, u0=math.log(4000.0) + k * 1e-5) for k in range(4)]
+    )
+    sigma = sigma_u_from_wdisp(torch.full((4, 600), wdisp, dtype=F64))
+    response = pixel_response(edges, sigma)
+    zeta = torch.tensor([0.0, 0.05, 0.1, 0.17], dtype=F64)
+    band = native_operator(knots, response, zeta, layout="band")
+    width = band.width.long().reshape(4, 600)
+    for bound in (
+        band_width_bound(knots, response, zeta),
+        band_width_bound(knots, response),
+    ):
+        assert bound.shape == (4, 600)
+        assert int((width - bound).max()) == 0  # zero excess, attained
+    h = float(torch.diff(knots).max())
+    expect = math.floor((DU_PIX + 12.0 * float(sigma[0, 0])) / h) + 5
+    assert band.band_width == expect == int(band_width_bound(knots, response).max())
+    # max_width fails closed; the exact bound is always enough.
+    native_operator(knots, response, zeta, layout="band", max_width=expect)
+    with pytest.raises(ValueError, match="max_width"):
+        native_operator(knots, response, zeta, layout="band", max_width=expect - 1)
+    masked = pixel_response(edges, sigma, mask=torch.arange(600) < 300)
+    assert int(band_width_bound(knots, masked)[:, 300:].abs().max()) == 0
+
+
+def test_band_layout_refuses_invalid_arguments() -> None:
+    knots, response, zeta = _band_case()
+    with pytest.raises(ValueError, match="layout"):
+        native_operator(knots, response, zeta, layout="csr")  # type: ignore[call-overload]
+    with pytest.raises(ValueError, match="max_width needs"):
+        native_operator(knots, response, zeta, max_width=90)  # type: ignore[call-overload]
+    for bad in (0, -3, 2.5, True):
+        with pytest.raises(ValueError, match="max_width must"):
+            native_operator(knots, response, zeta, layout="band", max_width=bad)  # type: ignore[arg-type]
+    # int32 columns: N_c >= 2**31 is refused before anything is allocated.
+    huge = torch.zeros(1, dtype=F64).expand(2**31 + 4)
+    with pytest.raises(ValueError, match=r"2\*\*31"):
+        native_operator(huge, response, zeta, layout="band")
+    band = native_operator(knots, response, zeta, layout="band")
+    with pytest.raises(TypeError, match="floating"):
+        band.to(dtype=torch.int32)
+
+
+@pytest.mark.needs_float64
+def test_band_operator_starts_and_adjoint_determinism(
+    compute_device: torch.device,
+) -> None:
+    knots, response, zeta = _band_case(compute_device, outside="zero")
+    band = native_operator(knots, response, zeta, outside="zero", layout="band")
+    # Smooth σ: increasing starts; jittered σ steps back. The last spectrum
+    # reaches the domain end, where windows run past N_c (zero slots).
+    assert band.strictly_increasing.tolist() == [True, False, True]
+    start = band.start.cpu().long().reshape(3, 40)
+    assert bool((start[1, 1:] < start[1, :-1]).any())
+    assert int(start[2].max()) + band.band_width > band.n_coefficients
+    gen = torch.Generator().manual_seed(6)
+    for shape in ((3, 40), (16, 3, 40)):
+        y = torch.randn(shape, generator=gen, dtype=F64).to(compute_device)
+        ref = band.adjoint(y, per_group=True, method="scatter")
+        for method in ("auto", "jloop", "gather"):
+            got = band.adjoint(y, per_group=True, method=method)  # type: ignore[arg-type]
+            torch.testing.assert_close(
+                got, ref, rtol=0, atol=1e-12 * float(ref.abs().max())
+            )
+    if compute_device.type != "cuda":
+        return
+    # Without deterministic mode, gather and the j-loop on flagged spectra
+    # repeat bitwise: no output takes two nonzero atomics in one launch.
+    y = torch.randn(16, 3, 40, generator=gen, dtype=F64).to(compute_device)
+    flagged = y * band.strictly_increasing.unsqueeze(-1)
+    for method, rhs in (("jloop", flagged), ("gather", y), ("auto", y)):
+        runs = [band.adjoint(rhs, method=method) for _ in range(3)]  # type: ignore[arg-type]
+        assert all(torch.equal(runs[0], r) for r in runs[1:])
+
+
+@pytest.mark.needs_float64
+@pytest.mark.filterwarnings("ignore:Sparse:UserWarning")
+def test_band_operator_to_csr_matches_coo_csr_bitwise() -> None:
+    knots, response, zeta = _band_case(outside="zero")
+    coo = native_operator(knots, response, zeta, outside="zero")
+    band = native_operator(knots, response, zeta, outside="zero", layout="band")
+    n_rows, n_c = 120, band.n_coefficients
+    crow = torch.zeros(n_rows + 1, dtype=torch.int64)
+    crow[1:] = torch.bincount(coo.row, minlength=n_rows).cumsum(0)
+    gen = torch.Generator().manual_seed(9)
+    for dtype in (F64, torch.float32):
+        ref = torch.sparse_csr_tensor(
+            crow.to(torch.int32),
+            coo.column.to(torch.int32),
+            coo.weight.to(dtype),
+            size=(n_rows, n_c),
+        )
+        csr = band.to_csr(dtype)
+        assert csr.shape == (n_rows, n_c) and csr.dtype == dtype
+        # The same CSR as the COO layout, so every product is bitwise equal.
+        assert torch.equal(csr.crow_indices(), ref.crow_indices())
+        assert torch.equal(csr.col_indices(), ref.col_indices())
+        assert torch.equal(csr.values(), ref.values())
+        padded = band.to_csr(dtype, padded=True)
+        # Windows that run past N_c (the last spectrum) are cut there.
+        stored = (n_c - band.start.long()).clamp(max=band.band_width)
+        assert bool((stored < band.band_width).any())
+        assert padded.values().numel() == int(stored.sum())
+        for k in (1, 16):
+            x = torch.randn(n_c, k, generator=gen, dtype=dtype)
+            expect = torch.sparse.mm(ref, x)
+            assert torch.equal(torch.sparse.mm(csr, x), expect)
+            rtol = 1e-15 if dtype == F64 else 1e-6
+            torch.testing.assert_close(
+                torch.sparse.mm(padded, x),
+                expect,
+                rtol=0,
+                atol=rtol * float(expect.abs().max()),
+            )
+    # No window past N_c and the same dtype: the padded CSR shares the values.
+    inside = native_operator(*_band_case(), layout="band")
+    assert bool((inside.start.long() + inside.band_width <= n_c).all())
+    padded = inside.to_csr(padded=True)
+    assert padded.values().data_ptr() == inside.values.data_ptr()
+    assert padded.crow_indices().dtype == torch.int32
+
+
+def test_band_operator_to_device_and_dtype(compute_device: torch.device) -> None:
+    """A float32 band built on CPU runs apply and adjoint on every device."""
+    knots, response, zeta = _band_case()
+    coo = native_operator(knots, response, zeta)
+    band = native_operator(knots, response, zeta, layout="band", return_derivative=True)
+    moved = band.to(compute_device, torch.float32)
+    assert moved.values.device.type == compute_device.type
+    assert moved.values.dtype == torch.float32 and moved.zeta_values is not None
+    assert moved.zeta_values.dtype == torch.float32
+    assert moved.start.dtype == torch.int32 and moved.width.dtype == torch.int32
+    n_rows, w = band.values.shape
+    assert band.nbytes == n_rows * (2 * 8 * w + 8)
+    assert moved.nbytes == n_rows * (2 * 4 * w + 8)
+    gen = torch.Generator().manual_seed(3)
+    c = torch.randn(4, 1, band.n_coefficients, generator=gen, dtype=F64)
+    y = torch.randn(3, 40, generator=gen, dtype=F64)
+    ref_c, ref_y = coo.apply(c), coo.adjoint(y).sum(0)
+    got_c = moved.apply(c.float().to(compute_device)).cpu().double()
+    got_y = moved.adjoint(y.float().to(compute_device)).cpu().double()
+    assert float((got_c - ref_c).abs().max()) <= 2e-6 * float(ref_c.abs().max())
+    assert float((got_y - ref_y).abs().max()) <= 2e-6 * float(ref_y.abs().max())
+
+
+@pytest.mark.needs_float64
+def test_band_operator_row_chunks_do_not_change_results(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    band = native_operator(*_band_case(), layout="band")
+    gen = torch.Generator().manual_seed(12)
+    c = torch.randn(3, 1, band.n_coefficients, generator=gen, dtype=F64)
+    y = torch.randn(3, 3, 40, generator=gen, dtype=F64)
+    ref_c, ref_y = band.apply(c), band.adjoint(y, method="jloop")
+    monkeypatch.setattr(spectral_operator, "_BAND_CHUNK", 50)
+    assert torch.equal(band.apply(c), ref_c)  # row-local: bitwise
+    scale = float(ref_y.abs().max())
+    torch.testing.assert_close(
+        band.adjoint(y, method="jloop"), ref_y, rtol=0, atol=1e-13 * scale
+    )
+
+
+@pytest.mark.needs_float64
+def test_band_operator_keep_rows_matches_dropped_coo_entries() -> None:
+    """Dropping pixels equals dropping their COO entries, CSR included."""
+    knots = knot_vector(
+        [(5000.0, 5060.0, 20.0)], u_min=math.log(5000.0), u_max=math.log(5060.0)
+    )
+    # The first spectrum runs off the left end: its clipped rows share start 0.
+    edges = torch.stack(
+        [_pixel_grid(40, u0=math.log(4995.0)), _pixel_grid(40, u0=math.log(5010.0))]
+    )
+    response = pixel_response(edges, DU_PIX)
+    zeta = torch.zeros(2, dtype=F64)
+    coo = native_operator(knots, response, zeta, outside="zero")
+    band = native_operator(
+        knots, response, zeta, outside="zero", layout="band", return_derivative=True
+    )
+    assert band.strictly_increasing.tolist() == [False, True]
+    kept = band.keep_rows(band.covered)
+    assert kept.strictly_increasing.tolist() == [True, True]
+    assert torch.equal(kept.width.long(), band.width.long() * band.covered.reshape(-1))
+    keep = band.covered.reshape(-1)[coo.row]
+    n_rows, n_c = 80, band.n_coefficients
+    crow = torch.zeros(n_rows + 1, dtype=torch.int64)
+    crow[1:] = torch.bincount(coo.row[keep], minlength=n_rows).cumsum(0)
+    csr = kept.to_csr(torch.float32)
+    assert torch.equal(csr.crow_indices().long(), crow)
+    assert torch.equal(csr.col_indices().long(), coo.column[keep])
+    assert torch.equal(csr.values(), coo.weight[keep].float())
+    c = torch.randn(n_c, generator=torch.Generator().manual_seed(1), dtype=F64)
+    expect = torch.where(band.covered, coo.apply(c), 0.0)
+    torch.testing.assert_close(kept.apply(c), expect, rtol=1e-12, atol=1e-14)
+    assert kept.zeta_values is not None
+    assert not bool(kept.zeta_values[~band.covered.reshape(-1)].any())
+    with pytest.raises(ValueError, match="shape"):
+        band.keep_rows(band.covered[0])
+    with pytest.raises(TypeError, match="bool"):
+        band.keep_rows(band.covered.to(torch.int64))
+
+
+@pytest.mark.needs_float64
+def test_band_adjoint_auto_mixes_jloop_and_gather() -> None:
+    """Off CPU, ``auto`` gathers unflagged spectra; the kernel is checked on CPU."""
+    band = native_operator(*_band_case(), layout="band")
+    assert band.strictly_increasing.tolist() == [True, False, True]
+    y = torch.randn(120, 4, generator=torch.Generator().manual_seed(5), dtype=F64)
+    index = band._index()
+    ref = spectral_operator._band_adjoint(band.values, y, index, "scatter")
+    scale = float(ref.abs().max())
+    for method in ("auto", "gather", "jloop"):
+        got = spectral_operator._band_adjoint(band.values, y, index, method)
+        torch.testing.assert_close(got, ref, rtol=0, atol=1e-13 * scale)
+    # On CPU the public auto is the j-loop, deterministic everywhere there.
+    yb = y.T.reshape(4, 3, 40)
+    assert torch.equal(band.adjoint(yb), band.adjoint(yb, method="jloop"))

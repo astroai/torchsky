@@ -287,6 +287,46 @@ returns Gauss–Legendre nodes on panels at most one σ wide and
 contracts values at them. A spline with knots finer than those panels aliases
 there, so splines go through `native_operator`.
 
+Every row of `W` is one contiguous run of columns, so
+`native_operator(..., layout="band")` stores it as a
+[`BandOperator`](../reference/spectral-operator.md#torchsky.spectral_operator.BandOperator):
+`values [R, w]` plus an int32 `start` and `width` per row, where `w` is the
+widest row of the call. In float32 that is `4w + 8` bytes per pixel, and the
+adjoint runs on the band without a stored transpose. It is deterministic on
+every device (`method="auto"`), and `to_csr()` returns the CSR of the default
+layout. `max_width` refuses a call that needs wider rows instead of clipping
+the LSF, and
+[`band_width_bound`](../reference/spectral-operator.md#torchsky.spectral_operator.band_width_bound)
+gives the exact geometric bound `⌊(Δ + 2nσ)/h⌋ + p + 2` before building.
+
+<!-- docs: run -->
+```python
+import math
+
+import torch
+
+from torchsky.spectral_operator import (
+    band_width_bound,
+    knot_vector,
+    native_operator,
+    pixel_response,
+    sigma_u_from_wdisp,
+)
+
+knots = knot_vector([(4980.0, 5130.0, 20.0)], u_min=math.log(4980.0), u_max=math.log(5130.0))
+edges = math.log(5000.0) + torch.arange(41, dtype=torch.float64) * 1e-4 * math.log(10.0)
+response = pixel_response(edges, sigma_u_from_wdisp(torch.full((40,), 1.96, dtype=torch.float64)))
+
+bound = int(band_width_bound(knots, response, 1.0e-4).max())
+band = native_operator(knots, response, 1.0e-4, layout="band", max_width=bound)
+coo = native_operator(knots, response, 1.0e-4)
+c = torch.randn(knots.numel() - 4, dtype=torch.float64)
+torch.testing.assert_close(band.apply(c), coo.apply(c))
+y = torch.randn(40, dtype=torch.float64)
+torch.testing.assert_close(band.adjoint(y), coo.adjoint(y))
+assert band.band_width <= bound
+```
+
 On four CPU threads, one BOSS-like spectrum (4600 pixels, `WDISP = 1`) on
 the 63k-coefficient v2 knot vector (20 km/s, 7 km/s in the Ca II triplet
 window) has about 51 entries per pixel; building takes about 0.08 s and

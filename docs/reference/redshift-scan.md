@@ -22,6 +22,7 @@ namespace `torchsky.redshift_scan` unless the group text says otherwise.
 ::: torchsky.redshift_scan
     options:
       members:
+        - NotPositiveDefiniteError
         - ParabolicMinimum
         - ScanResult
         - direct_chi2

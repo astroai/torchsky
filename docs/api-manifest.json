@@ -424,10 +424,12 @@
     "write_cube_fits"
   ],
   "torchsky.spectral_operator": [
+    "BandOperator",
     "KernelQuadrature",
     "NativeOperator",
     "PixelResponse",
     "apply_response",
+    "band_width_bound",
     "bspline_basis",
     "evaluate_spline",
     "kernel_quadrature",

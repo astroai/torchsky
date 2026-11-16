@@ -18,17 +18,19 @@ alias.
 Coordinates (``u``, knots, edges, ``σ_u``, rapidities ``ζ``) are float64: the
 float32 spacing at ``u ≈ 9.7`` is about 286 m/s. Values follow the coefficient
 dtype. Everything is batched torch; there are no Python loops over pixels.
-MPS has no float64, so it is unsupported until coordinates are split into an
-int64 knot index and a float32 fraction.
+MPS has no float64, so building is unsupported there until coordinates are
+split into an int64 knot index and a float32 fraction; a float32
+:class:`BandOperator` built elsewhere applies and transposes on MPS.
 """
 
 from __future__ import annotations
 
 import itertools
 import math
+import warnings
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import dataclass, replace
+from typing import Literal, overload
 
 import numpy as np
 import torch
@@ -813,6 +815,24 @@ def _moments_by_quadrature(
     return torch.stack([(weighted * xm).sum(-1) for xm in _powers(x, p)], dim=-1)
 
 
+def _group_by_response(
+    other_batch: torch.Size, batch_shape: torch.Size, device: torch.device
+) -> tuple[torch.Size, Tensor, int]:
+    """Output batch, the permutation grouping it by response, copies per response."""
+    try:
+        batch = torch.broadcast_shapes(other_batch, batch_shape)
+    except RuntimeError as exc:
+        raise ValueError(
+            f"batch shape {tuple(other_batch)} does not broadcast with the "
+            f"operator batch shape {tuple(batch_shape)}"
+        ) from exc
+    n_resp = math.prod(batch_shape)
+    rid = torch.arange(n_resp, device=device).reshape(batch_shape)
+    rid = rid.expand(batch).reshape(-1)
+    order = torch.argsort(rid, stable=True)
+    return batch, order, rid.numel() // max(n_resp, 1)
+
+
 @dataclass(frozen=True)
 class NativeOperator:
     """Sparse ``m = W c`` from spline coefficients to pixels, for one ``ζ``.
@@ -843,18 +863,7 @@ class NativeOperator:
 
     def _grouping(self, other_batch: torch.Size) -> tuple[torch.Size, Tensor, int]:
         """Output batch, the permutation grouping it by response, copies per response."""
-        try:
-            batch = torch.broadcast_shapes(other_batch, self.batch_shape)
-        except RuntimeError as exc:
-            raise ValueError(
-                f"batch shape {tuple(other_batch)} does not broadcast with the "
-                f"operator batch shape {tuple(self.batch_shape)}"
-            ) from exc
-        n_resp = math.prod(self.batch_shape)
-        rid = torch.arange(n_resp, device=self.row.device).reshape(self.batch_shape)
-        rid = rid.expand(batch).reshape(-1)
-        order = torch.argsort(rid, stable=True)
-        return batch, order, rid.numel() // max(n_resp, 1)
+        return _group_by_response(other_batch, self.batch_shape, self.row.device)
 
     def apply(self, coefficients: Tensor) -> Tensor:
         """``[..., N_c] → [..., P]``; batch dimensions broadcast with the operator's."""
@@ -918,6 +927,541 @@ class NativeOperator:
         return result.reshape(*batch, n_c)
 
 
+# ------------------------------------------------------------- band layout
+
+OperatorLayout = Literal["coo", "band"]
+AdjointMethod = Literal["auto", "jloop", "gather", "scatter"]
+_ADJOINT_METHODS = ("auto", "jloop", "gather", "scatter")
+# start and width are int32; columns beyond it are refused.
+_INT32_COLUMNS = 1 << 31
+# One-column band kernels work on row chunks of about this many elements,
+# so their temporaries stay cache-sized: on 32 BOSS-like coadds (148k rows,
+# w = 87, 4 CPU threads) the apply drops from 23 ms unchunked to 3.5 ms and
+# the adjoint from 78 to 36 ms. Results do not depend on it.
+_BAND_CHUNK = 1 << 20
+
+
+@dataclass(frozen=True)
+class _BandIndex:
+    """Per-call index of a band: row ``r`` covers columns ``start[r] + [0, w)``.
+
+    Columns run over padded blocks of ``stride = N_c + w`` per group (the
+    last ``w`` are zero), so no window leaves its block:
+    ``base[r] = group(r) · stride + start[r]``. ``increasing[g]`` is the
+    build-time flag of :class:`BandOperator`.
+    """
+
+    start: Tensor
+    width: Tensor
+    base: Tensor
+    n_pix: int
+    stride: int
+    n_groups: int
+    increasing: Tensor
+
+
+def _strictly_increasing(
+    start: Tensor, width: Tensor, n_groups: int, n_pix: int
+) -> Tensor:
+    """bool ``[G]``: the starts of each group's nonempty rows strictly increase."""
+    nonempty = (width > 0).nonzero().squeeze(-1)
+    group = nonempty // n_pix
+    step = start[nonempty]
+    bad = (group[1:] == group[:-1]) & (step[1:] <= step[:-1])
+    increasing = torch.ones(n_groups, dtype=torch.bool, device=start.device)
+    increasing[group[1:][bad]] = False
+    return increasing
+
+
+def _band_gather(values: Tensor, coefficients: Tensor, base: Tensor) -> Tensor:
+    """``out[r] = Σ_j values[r, j] · coefficients[base[r] + j]``; ``[R, k]``.
+
+    ``base + w ≤ len(coefficients)``. One column: each row chunk gathers its
+    windows from an ``unfold`` view and contracts them. Several: a loop over
+    ``j`` with shifted views.
+    """
+    n_rows, width = values.shape
+    n, k = coefficients.shape
+    out = coefficients.new_zeros(n_rows, k)
+    if width == 0:
+        return out
+    if k > 1:
+        for j in range(width):
+            column = values[:, j : j + 1].to(coefficients.dtype)
+            shifted = coefficients.narrow(0, j, n - j)
+            out.addcmul_(column, shifted.index_select(0, base))
+        return out
+    windows = coefficients[:, 0].unfold(0, width, 1)  # [n − w + 1, w], a view
+    step = max(1, _BAND_CHUNK // width)
+    for r0 in range(0, n_rows, step):
+        rows = slice(r0, r0 + step)
+        picked = windows.index_select(0, base[rows])
+        out[rows, 0] = (picked * values[rows].to(coefficients.dtype)).sum(-1)
+    return out
+
+
+def _band_outer(rows: Tensor, columns: Tensor, base: Tensor, width: int) -> Tensor:
+    """``out[r, j] = Σ_k rows[r, k] · columns[base[r] + j, k]``; ``[R, w]``."""
+    n = columns.shape[0]
+    parts = [
+        (rows * columns.narrow(0, j, n - j).index_select(0, base)).sum(-1)
+        for j in range(width)
+    ]
+    if not parts:
+        return rows.new_zeros(rows.shape[0], 0)
+    return torch.stack(parts, dim=-1)
+
+
+def _window_reduce(x: Tensor, width: int, op, fill: int) -> Tensor:
+    """``out[:, c] = op(x[:, c − width + 1 : c + 1])`` (``fill`` before column 0).
+
+    Doubling (a sparse table): ``⌊log2 width⌋ + 1`` passes over ``x``.
+    """
+    n = x.shape[-1]
+    t = torch.cat([x.new_full((x.shape[0], width - 1), fill), x], dim=-1)
+    span = 1
+    while 2 * span <= width:
+        t = op(t[:, :-span], t[:, span:])
+        span *= 2
+    return op(t[:, :n], t[:, width - span : width - span + n])
+
+
+def _band_adjoint_jloop(values: Tensor, rhs: Tensor, index: _BandIndex) -> Tensor:
+    """Per-group ``Wᵀ y`` ``[G · stride, k]``: one ``index_add_`` per band column.
+
+    Where a group's starts strictly increase over its nonempty rows, launch
+    ``j`` writes each output at most once with a nonzero, so it is
+    order-free (deterministic) on every device.
+    """
+    n, k = index.n_groups * index.stride, rhs.shape[1]
+    n_rows, width = values.shape
+    out = rhs.new_zeros(n, k)
+    if k > 1:
+        for j in range(width):
+            column = values[:, j : j + 1].to(rhs.dtype)
+            out.narrow(0, j, n - j).index_add_(0, index.base, column * rhs)
+        return out
+    flat = out[:, 0]
+    step = max(1, _BAND_CHUNK // max(width, 1))
+    for r0 in range(0, n_rows, step):
+        rows = slice(r0, r0 + step)
+        base = index.base[rows]
+        terms = (values[rows].to(rhs.dtype) * rhs[rows]).T.contiguous()  # [w, rows]
+        for j in range(width):
+            flat.narrow(0, j, n - j).index_add_(0, base, terms[j])
+    return out
+
+
+def _band_adjoint_gather(
+    values: Tensor, rhs: Tensor, index: _BandIndex, groups: Tensor
+) -> tuple[Tensor, Tensor]:
+    """Output-stationary ``Wᵀ y`` for the selected groups: ``(target, value)``.
+
+    Output column ``c`` of group ``g`` sums the rows ``r ∈ [r_lo, r_hi]``, the
+    first and last nonempty rows of ``g`` whose window ``[start, start + w)``
+    holds ``c``, masked to ``0 <= c − start_r < w``. Each output is written by
+    one lane in fixed row order, so the result is deterministic on every
+    device, and the row range is exact when starts step backward.
+    """
+    n_rows, width = values.shape
+    stride, device = index.stride, values.device
+    pick = groups.nonzero().squeeze(-1)
+    compact = torch.cumsum(groups.to(torch.int64), 0) - 1
+    group = torch.arange(n_rows, device=device) // index.n_pix
+    rows = ((index.width > 0) & groups[group]).nonzero().squeeze(-1)
+    key = compact[group[rows]] * stride + index.start[rows]
+    size = pick.numel() * stride
+    first = torch.full((size,), n_rows, dtype=torch.int64, device=device)
+    first = first.scatter_reduce(0, key, rows, reduce="amin")
+    last = torch.full((size,), -1, dtype=torch.int64, device=device)
+    last = last.scatter_reduce(0, key, rows, reduce="amax")
+    r_lo = _window_reduce(first.view(-1, stride), width, torch.minimum, n_rows)
+    r_hi = _window_reduce(last.view(-1, stride), width, torch.maximum, -1)
+    local = (r_hi.reshape(-1) >= 0).nonzero().squeeze(-1)
+    lo, hi = r_lo.reshape(-1)[local], r_hi.reshape(-1)[local]
+    column = local % stride
+    target = pick[local // stride] * stride + column
+    acc = rhs.new_zeros(local.numel(), rhs.shape[1])
+    if local.numel() == 0:
+        return target, acc
+    flat = values.reshape(-1)
+    for i in range(int((hi - lo).max()) + 1):
+        row = torch.minimum(lo + i, hi)
+        offset = column - index.start[row]
+        ok = (lo + i <= hi) & (offset >= 0) & (offset < width)
+        picked = flat[row * width + offset.clamp(0, width - 1)].to(rhs.dtype)
+        picked = torch.where(ok, picked, torch.zeros_like(picked))
+        acc.addcmul_(picked.unsqueeze(-1), rhs.index_select(0, row))
+    return target, acc
+
+
+def _band_adjoint(
+    values: Tensor, rhs: Tensor, index: _BandIndex, method: str
+) -> Tensor:
+    """Per-group ``Wᵀ y``: ``[R, k] → [G · stride, k]`` by ``method``."""
+    n_out = index.n_groups * index.stride
+    if values.shape[1] == 0:
+        return rhs.new_zeros(n_out, rhs.shape[1])
+    if method == "scatter":
+        offsets = torch.arange(values.shape[1], device=values.device)
+        target = (index.base.unsqueeze(-1) + offsets).reshape(-1)
+        terms = values.to(rhs.dtype).unsqueeze(-1) * rhs.unsqueeze(1)
+        out = rhs.new_zeros(n_out, rhs.shape[1])
+        return out.index_add_(0, target, terms.reshape(-1, rhs.shape[1]))
+    if method == "jloop":
+        return _band_adjoint_jloop(values, rhs, index)
+    increasing = index.increasing.reshape(-1)
+    if method == "gather":
+        groups = torch.ones_like(increasing)
+    else:  # auto: j-loop where the flag holds, gather elsewhere
+        if bool(increasing.all()):
+            return _band_adjoint_jloop(values, rhs, index)
+        groups = ~increasing
+    if bool(groups.all()):
+        out = rhs.new_zeros(n_out, rhs.shape[1])
+    else:
+        # Rows of gathered groups add exact zeros in the j-loop.
+        row_group = torch.arange(values.shape[0], device=values.device) // index.n_pix
+        keep = (~groups[row_group]).unsqueeze(-1)
+        out = _band_adjoint_jloop(
+            values, torch.where(keep, rhs, torch.zeros_like(rhs)), index
+        )
+    target, acc = _band_adjoint_gather(values, rhs, index, groups)
+    out[target] = acc
+    return out
+
+
+def _resolve_method(method: str, device: torch.device) -> str:
+    """``auto`` is the j-loop on CPU, whose ``index_add_`` runs in index order
+    and so is deterministic on every spectrum; atomics elsewhere need the flag.
+    """
+    return "jloop" if method == "auto" and device.type == "cpu" else method
+
+
+class _BandApply(torch.autograd.Function):
+    """``W c`` with padded ``c``: ``[stride, k]`` (shared) or ``[G · stride, k]``."""
+
+    @staticmethod
+    def forward(ctx, values, coefficients, index, shared):  # type: ignore[override]
+        ctx.save_for_backward(values, coefficients)
+        ctx.index, ctx.shared = index, shared
+        base = index.start if shared else index.base
+        return _band_gather(values, coefficients, base)
+
+    @staticmethod
+    def backward(ctx, grad):  # type: ignore[override]
+        values, coefficients = ctx.saved_tensors
+        index, shared = ctx.index, ctx.shared
+        g_values = g_coeffs = None
+        if ctx.needs_input_grad[1]:
+            method = _resolve_method("auto", values.device)
+            g_coeffs = _BandAdjoint.apply(values, grad, index, shared, method)
+        if ctx.needs_input_grad[0]:
+            base = index.start if shared else index.base
+            g_values = _band_outer(grad, coefficients, base, values.shape[1])
+            g_values = g_values.to(values.dtype)
+        return g_values, g_coeffs, None, None
+
+
+class _BandAdjoint(torch.autograd.Function):
+    """Padded ``Wᵀ y`` with ``y [R, k]``: ``[stride, k]`` (shared) or per group."""
+
+    @staticmethod
+    def forward(ctx, values, rhs, index, shared, method):  # type: ignore[override]
+        ctx.save_for_backward(values, rhs)
+        ctx.index, ctx.shared = index, shared
+        out = _band_adjoint(values, rhs, index, method)
+        if shared:
+            out = out.view(index.n_groups, index.stride, -1).sum(0)
+        return out
+
+    @staticmethod
+    def backward(ctx, grad):  # type: ignore[override]
+        values, rhs = ctx.saved_tensors
+        index, shared = ctx.index, ctx.shared
+        g_values = g_rhs = None
+        if ctx.needs_input_grad[1]:
+            g_rhs = _BandApply.apply(values, grad, index, shared)
+        if ctx.needs_input_grad[0]:
+            base = index.start if shared else index.base
+            g_values = _band_outer(rhs, grad, base, values.shape[1])
+            g_values = g_values.to(values.dtype)
+        return g_values, g_rhs, None, None, None
+
+
+@dataclass(frozen=True)
+class BandOperator:
+    """Banded ``m = W c``: row ``r`` holds columns ``start[r] … start[r] + w − 1``.
+
+    The same operator as :class:`NativeOperator` (``native_operator(...,
+    layout="band")``), stored densely per row: ``W[r, start[r] + j] =
+    values[r, j]``, zero elsewhere. ``w`` is the widest row of the build, so
+    memory is ``R · w`` values plus two int32 per row, and no transpose is
+    kept: the adjoint runs on the band.
+
+    Attributes:
+        values: ``[R, w]`` with ``R = prod(batch_shape) · n_pixels``, float64
+            from the build (cast with :meth:`to`). Row ``r`` holds its
+            ``width[r]`` entries first, in column order, then zeros; entry for
+            entry the values of the COO layout.
+        start: int32 ``[R]``, each row's first column (0 for rows without
+            entries). A window may run past ``N_c``; those slots are zero.
+        width: int32 ``[R]``, entries per row (the COO row length); at most
+            ``w`` and :func:`band_width_bound`.
+        covered: as :class:`NativeOperator`.
+        batch_shape, n_pixels, n_coefficients: as :class:`NativeOperator`.
+        row_offsets: int64 ``[G + 1]``; rows ``row_offsets[g] …
+            row_offsets[g + 1] − 1`` belong to spectrum ``g`` of the flattened
+            batch (``G = prod(batch_shape)``).
+        strictly_increasing: bool ``[*batch_shape]``; True where the starts of
+            a spectrum's nonempty rows strictly increase, so the j-loop adjoint
+            is deterministic on it.
+        zeta_values: ``∂values/∂ζ`` on the same layout
+            (``return_derivative=True``), else None.
+
+    ``apply`` and ``adjoint`` are differentiable in their input and in the
+    values, deterministic except ``adjoint(method="scatter")``, and run in
+    the input dtype, so a float32 band built on CPU runs on MPS. Padding
+    slots multiply finite neighbours by zero; non-finite inputs propagate
+    there, unlike the COO layout.
+    """
+
+    values: Tensor
+    start: Tensor
+    width: Tensor
+    covered: Tensor
+    batch_shape: torch.Size
+    n_pixels: int
+    n_coefficients: int
+    row_offsets: Tensor
+    strictly_increasing: Tensor
+    zeta_values: Tensor | None = None
+
+    @property
+    def band_width(self) -> int:
+        """``w``, the stored columns per row."""
+        return int(self.values.shape[-1])
+
+    @property
+    def nbytes(self) -> int:
+        """Bytes of ``values``, ``zeta_values``, ``start`` and ``width``."""
+        parts = (self.values, self.zeta_values, self.start, self.width)
+        return sum(t.numel() * t.element_size() for t in parts if t is not None)
+
+    def _index(self) -> _BandIndex:
+        start = self.start.to(torch.int64)
+        stride = self.n_coefficients + self.band_width
+        group = torch.arange(start.numel(), device=start.device) // self.n_pixels
+        return _BandIndex(
+            start=start,
+            width=self.width,
+            base=group * stride + start,
+            n_pix=self.n_pixels,
+            stride=stride,
+            n_groups=math.prod(self.batch_shape),
+            increasing=self.strictly_increasing,
+        )
+
+    def apply(self, coefficients: Tensor) -> Tensor:
+        """``[..., N_c] → [..., P]``; batch dimensions broadcast as in ``NativeOperator``.
+
+        Coefficients shared by every spectrum (no operator batch dimension)
+        are gathered in place, without a per-spectrum copy.
+        """
+        return self._apply(coefficients, self.values)
+
+    def apply_zeta_derivative(self, coefficients: Tensor) -> Tensor:
+        """``∂(W c)/∂ζ`` ``[..., P]`` (needs ``return_derivative=True``)."""
+        if self.zeta_values is None:
+            raise ValueError("build the operator with return_derivative=True")
+        return self._apply(coefficients, self.zeta_values)
+
+    def _apply(self, coefficients: Tensor, values: Tensor) -> Tensor:
+        coeffs = torch.as_tensor(coefficients)
+        if not coeffs.is_floating_point():
+            raise TypeError("coefficients must be a floating-point tensor")
+        n_c, n_pix, pad = self.n_coefficients, self.n_pixels, self.band_width
+        if coeffs.ndim < 1 or coeffs.shape[-1] != n_c:
+            raise ValueError(
+                f"coefficients need a trailing axis of {n_c}, "
+                f"got shape {tuple(coeffs.shape)}"
+            )
+        batch, order, copies = _group_by_response(
+            coeffs.shape[:-1], self.batch_shape, values.device
+        )
+        index = self._index()
+        n_op = len(self.batch_shape)
+        if n_op == 0 or all(size == 1 for size in coeffs.shape[:-1][-n_op:]):
+            # Shared coefficients: c [N_c + w, L], gathered at start + j.
+            shared = torch.nn.functional.pad(coeffs.reshape(-1, n_c), (0, pad))
+            out = _BandApply.apply(values, shared.T.contiguous(), index, True)
+            lead = batch[: len(batch) - n_op]
+            return out.T.reshape(*lead, *self.batch_shape, n_pix)
+        n_resp = index.n_groups
+        grouped = coeffs.expand(*batch, n_c).reshape(-1, n_c)[order]
+        grouped = torch.nn.functional.pad(grouped, (0, pad))
+        grouped = grouped.reshape(n_resp, copies, n_c + pad).transpose(1, 2)
+        out = _BandApply.apply(values, grouped.reshape(-1, copies), index, False)
+        out = out.reshape(n_resp, n_pix, copies).transpose(1, 2).reshape(-1, n_pix)
+        result = torch.empty_like(out)
+        result[order] = out
+        return result.reshape(*batch, n_pix)
+
+    def adjoint(
+        self,
+        values: Tensor,
+        *,
+        per_group: bool = False,
+        method: AdjointMethod = "auto",
+    ) -> Tensor:
+        """Transpose ``[..., P] → [..., N_c]``; ``<W c, y> = <c, Wᵀ y>``.
+
+        Args:
+            values: ``[..., P]``; batch dimensions broadcast with the
+                operator's.
+            per_group: keep one output per spectrum, ``[*batch, N_c]`` as
+                ``NativeOperator.adjoint``. By default the per-spectrum
+                outputs are summed over the operator's batch dimensions (the
+                trailing ``len(batch_shape)`` of the broadcast batch), in a
+                fixed order: ``[*lead, N_c]``.
+            method: ``"jloop"`` (one ``index_add_`` per band column, order-free
+                on spectra flagged ``strictly_increasing``), ``"gather"`` (each
+                output sums its row range; deterministic everywhere),
+                ``"scatter"`` (one flat ``index_add_``, the reference; atomic
+                and not deterministic on CUDA), or ``"auto"`` (the j-loop on
+                flagged spectra and gather on the rest; the j-loop throughout
+                on CPU, where ``index_add_`` runs in index order).
+        """
+        if method not in _ADJOINT_METHODS:
+            raise ValueError(
+                f"method must be one of {_ADJOINT_METHODS}, got {method!r}"
+            )
+        vals = torch.as_tensor(values)
+        if not vals.is_floating_point():
+            raise TypeError("values must be a floating-point tensor")
+        n_c, n_pix = self.n_coefficients, self.n_pixels
+        if vals.ndim < 1 or vals.shape[-1] != n_pix:
+            raise ValueError(
+                f"values need a trailing axis of {n_pix}, got shape {tuple(vals.shape)}"
+            )
+        batch, order, copies = _group_by_response(
+            vals.shape[:-1], self.batch_shape, self.values.device
+        )
+        index = self._index()
+        n_resp, stride = index.n_groups, index.stride
+        grouped = vals.expand(*batch, n_pix).reshape(-1, n_pix)[order]
+        rhs = grouped.reshape(n_resp, copies, n_pix).transpose(1, 2).reshape(-1, copies)
+        resolved = _resolve_method(method, self.values.device)
+        out = _BandAdjoint.apply(self.values, rhs, index, False, resolved)
+        out = out.reshape(n_resp, stride, copies)[:, :n_c].transpose(1, 2)
+        out = out.reshape(-1, n_c)
+        result = torch.empty_like(out)
+        result[order] = out
+        result = result.reshape(*batch, n_c)
+        if per_group:
+            return result
+        lead = batch[: len(batch) - len(self.batch_shape)]
+        return result.reshape(*lead, -1, n_c).sum(dim=-2)
+
+    def keep_rows(self, keep: Tensor) -> BandOperator:
+        """Drop the rows where ``keep`` (bool ``[*batch_shape, P]``) is False.
+
+        Their values become zero and their width 0, as a caller that models
+        only some pixels would drop them from the COO entries; ``covered`` is
+        unchanged. ``strictly_increasing`` is recomputed over the rows kept,
+        so dropping attenuated pixels at a domain end, whose clipped supports
+        share a start, restores the j-loop there.
+        """
+        keep_t = torch.as_tensor(keep, device=self.values.device)
+        if keep_t.dtype != torch.bool:
+            raise TypeError(f"keep must be bool, got {keep_t.dtype}")
+        shape = (*self.batch_shape, self.n_pixels)
+        if tuple(keep_t.shape) != shape:
+            raise ValueError(f"keep must have shape {shape}, got {tuple(keep_t.shape)}")
+        rows = keep_t.reshape(-1)
+        width = torch.where(rows, self.width, 0)
+        zeta = self.zeta_values
+        return replace(
+            self,
+            values=torch.where(rows.unsqueeze(-1), self.values, 0.0),
+            zeta_values=None
+            if zeta is None
+            else torch.where(rows.unsqueeze(-1), zeta, 0.0),
+            width=width,
+            strictly_increasing=_strictly_increasing(
+                self.start, width, math.prod(self.batch_shape), self.n_pixels
+            ).reshape(self.batch_shape),
+        )
+
+    def abs_row_sums(self) -> Tensor:
+        """``Σ_j |W_rj|`` per pixel, ``[*batch_shape, P]``."""
+        return self.values.abs().sum(-1).reshape(*self.batch_shape, self.n_pixels)
+
+    def to_csr(
+        self, dtype: torch.dtype | None = None, *, padded: bool = False
+    ) -> Tensor:
+        """CSR ``[R, N_c]`` of the operator, values cast to ``dtype``.
+
+        By default each row stores its ``width`` entries, so the CSR is the
+        one of the COO layout (same ``crow``, columns and values) and every
+        product with it is bitwise that of the COO path. ``padded=True``
+        keeps ``w`` entries per row (trailing explicit zeros; windows that
+        run past ``N_c`` are cut there) and, when no window is cut and
+        ``dtype`` is unchanged, shares the band's values. Its products agree
+        to rounding: an explicit zero adds an exact zero, but the CPU kernel
+        may group a row's terms by its stored length.
+        """
+        n_rows, width = self.values.shape
+        device = self.values.device
+        index_dtype = torch.int32 if n_rows * width < _INT32_COLUMNS else torch.int64
+        start = self.start.to(index_dtype)
+        offsets = torch.arange(width, device=device, dtype=index_dtype)
+        vals = self.values if dtype is None else self.values.to(dtype)
+        stored = self.width.to(index_dtype)
+        if padded:
+            stored = (self.n_coefficients - start).clamp(max=width)
+        if padded and not bool((stored < width).any()):
+            crow = torch.arange(n_rows + 1, device=device) * width
+            col = (start.unsqueeze(-1) + offsets).reshape(-1)
+            flat = vals.reshape(-1)
+        else:
+            keep = offsets < stored.unsqueeze(-1)
+            crow = torch.zeros(n_rows + 1, dtype=torch.int64, device=device)
+            crow[1:] = stored.cumsum(0, dtype=torch.int64)
+            col = (start.unsqueeze(-1) + offsets)[keep]
+            flat = vals[keep]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)  # "CSR support is in beta"
+            return torch.sparse_csr_tensor(
+                crow.to(index_dtype),
+                col.to(index_dtype),
+                flat,
+                size=(n_rows, self.n_coefficients),
+            )
+
+    def to(
+        self, device: torch.device | str | None = None, dtype: torch.dtype | None = None
+    ) -> BandOperator:
+        """Move to ``device``; ``dtype`` casts ``values`` and ``zeta_values``."""
+        if dtype is not None and not dtype.is_floating_point:
+            raise TypeError(f"dtype must be floating point, got {dtype}")
+
+        def move(t: Tensor, floating: bool = False) -> Tensor:
+            return t.to(device=device, dtype=dtype if floating else None)
+
+        zeta = self.zeta_values
+        return replace(
+            self,
+            values=move(self.values, True),
+            zeta_values=None if zeta is None else move(zeta, True),
+            start=move(self.start),
+            width=move(self.width),
+            covered=move(self.covered),
+            row_offsets=move(self.row_offsets),
+            strictly_increasing=move(self.strictly_increasing),
+        )
+
+
 def _operator_rows(
     a: Tensor,
     b: Tensor,
@@ -931,11 +1475,14 @@ def _operator_rows(
     power_offset: int,
     degree: int,
     derivative: bool = False,
+    as_band: bool = False,
 ) -> tuple[Tensor, ...]:
     """Coalesced ``(row, column, weight)`` for flat rows; ``a, b`` in the rest frame.
 
     With ``derivative`` a fourth tensor holds ``∂weight/∂ζ`` on the same
-    entries (see :func:`native_operator`).
+    entries (see :func:`native_operator`). With ``as_band`` the first two are
+    each row's first column and entry count instead (``[n_rows]``; 0 and 0
+    for rows without entries); the weights are the same, row by row.
 
     Each row's support ``[a − nσ, b + nσ]``, clipped to the domain, is cut at
     ``a``, ``b`` and every breakpoint into pieces that each lie in one knot
@@ -962,7 +1509,11 @@ def _operator_rows(
     )
     empty_i = torch.empty(0, dtype=torch.int64, device=device)
     if n_bound_total == 0:
-        empty = (empty_i, empty_i, a.new_empty(0))
+        if as_band:
+            none = torch.zeros(n_rows, dtype=torch.int64, device=device)
+            empty = (none, none, a.new_empty(0))
+        else:
+            empty = (empty_i, empty_i, a.new_empty(0))
         return (*empty, a.new_empty(0)) if derivative else empty
     rows = torch.arange(n_rows, device=device)
     offset = n_bounds.cumsum(0) - n_bounds
@@ -1068,12 +1619,45 @@ def _operator_rows(
         + torch.arange(p + 1, device=device)
     ).reshape(-1)
     values = weight.new_zeros(nnz).index_add(0, target, weight.reshape(-1))
-    out_row = torch.repeat_interleave(rows, band, output_size=nnz)
-    out_col = band_lo[out_row] + torch.arange(nnz, device=device) - band_off[out_row]
+    if as_band:
+        out_row, out_col = torch.where(has_pieces, band_lo, 0), band
+    else:
+        out_row = torch.repeat_interleave(rows, band, output_size=nnz)
+        out_col = (
+            band_lo[out_row] + torch.arange(nnz, device=device) - band_off[out_row]
+        )
     if d_weight is None:
         return out_row, out_col, values
     d_values = d_weight.new_zeros(nnz).index_add(0, target, d_weight.reshape(-1))
     return out_row, out_col, values, d_values
+
+
+@overload
+def native_operator(
+    knots: Tensor,
+    response: PixelResponse,
+    zeta_total: Tensor | float,
+    *,
+    degree: int = ...,
+    outside: OutsidePolicy = ...,
+    return_derivative: bool = ...,
+    layout: Literal["coo"] = ...,
+    max_width: None = ...,
+) -> NativeOperator: ...
+
+
+@overload
+def native_operator(
+    knots: Tensor,
+    response: PixelResponse,
+    zeta_total: Tensor | float,
+    *,
+    degree: int = ...,
+    outside: OutsidePolicy = ...,
+    return_derivative: bool = ...,
+    layout: Literal["band"],
+    max_width: int | None = ...,
+) -> BandOperator: ...
 
 
 def native_operator(
@@ -1084,7 +1668,9 @@ def native_operator(
     degree: int = 3,
     outside: OutsidePolicy = "raise",
     return_derivative: bool = False,
-) -> NativeOperator:
+    layout: OperatorLayout = "coo",
+    max_width: int | None = None,
+) -> NativeOperator | BandOperator:
     """Exact sparse operator ``m_p = ∫ K_p(u) S(u − ζ) du = Σ_j W_pj c_j``.
 
     Args:
@@ -1104,6 +1690,12 @@ def native_operator(
             a second build on the derivative spline. Exact for covered pixels;
             an attenuated (uncovered) pixel's domain clipping is not
             differentiated.
+        layout: ``"coo"`` returns a :class:`NativeOperator`; ``"band"`` a
+            :class:`BandOperator` with the same values, ``w`` columns per row
+            for the widest row of the call. The band needs ``N_c < 2**31``.
+        max_width: with ``layout="band"``, refuse (``ValueError``) a call
+            whose widest row needs more columns; the LSF is never clipped to
+            fit. :func:`band_width_bound` sizes it before building.
 
     Each entry integrates the truncated, renormalised kernel against one
     B-spline span by span: in closed form (erf and exp terms) on spans at
@@ -1123,6 +1715,25 @@ def native_operator(
     _require_outside(outside)
     if not isinstance(response, PixelResponse):
         raise TypeError("response must be a PixelResponse")
+    if layout not in ("coo", "band"):
+        raise ValueError(f"layout must be 'coo' or 'band', got {layout!r}")
+    if max_width is not None:
+        if layout != "band":
+            raise ValueError("max_width needs layout='band'")
+        if (
+            isinstance(max_width, bool)
+            or not isinstance(max_width, int)
+            or max_width < 1
+        ):
+            raise ValueError(f"max_width must be an integer >= 1, got {max_width!r}")
+    if layout == "band":
+        n_columns = torch.as_tensor(knots).numel() - degree - 1
+        if n_columns >= _INT32_COLUMNS:
+            raise ValueError(
+                f"the band layout stores int32 columns; {n_columns} coefficients "
+                "need N_c < 2**31"
+            )
+    band = layout == "band"
     lower = response.lower
     device = lower.device
     knots_t = _validate_knots(knots, degree).to(device)
@@ -1210,6 +1821,7 @@ def native_operator(
             brk_lo,
             degree,
             return_derivative,
+            band,
         )
         if differentiable:
             # Recompute each chunk in backward instead of keeping its graph:
@@ -1218,11 +1830,23 @@ def native_operator(
         else:
             built = _operator_rows(*args)
         row, col, val = built[:3]
-        rows_out.append(row + r0)
+        rows_out.append(row if band else row + r0)
         cols_out.append(col)
         vals_out.append(val)
         if return_derivative:
             d_out.append(built[3])
+    if band:
+        return _assemble_band(
+            rows_out,
+            cols_out,
+            vals_out,
+            d_out if return_derivative else None,
+            covered=covered,
+            batch_shape=torch.Size(batch),
+            n_pixels=n_pix,
+            n_coefficients=n_basis,
+            max_width=max_width,
+        )
     return NativeOperator(
         row=torch.cat(rows_out),
         column=torch.cat(cols_out),
@@ -1233,6 +1857,129 @@ def native_operator(
         n_coefficients=n_basis,
         zeta_derivative=torch.cat(d_out) if return_derivative else None,
     )
+
+
+def _assemble_band(
+    starts: list[Tensor],
+    widths: list[Tensor],
+    chunks: list[Tensor],
+    d_chunks: list[Tensor] | None,
+    *,
+    covered: Tensor,
+    batch_shape: torch.Size,
+    n_pixels: int,
+    n_coefficients: int,
+    max_width: int | None,
+) -> BandOperator:
+    """Place each chunk's row-major entries into ``[R, w]`` (one sync for ``w``)."""
+    width = torch.cat(widths)
+    n_rows = width.numel()
+    device = width.device
+    w = int(width.max()) if n_rows else 0
+    if max_width is not None and w > max_width:
+        n_over = int((width > max_width).sum())
+        raise ValueError(
+            f"{n_over} row(s) need more than max_width={max_width} columns "
+            f"(widest: {w}); the band layout never clips the LSF"
+        )
+    start = torch.cat(starts)
+    values = chunks[0].new_zeros(n_rows * w)
+    d_values = None if d_chunks is None else chunks[0].new_zeros(n_rows * w)
+    r0 = 0
+    for i, chunk in enumerate(chunks):
+        r1 = r0 + widths[i].numel()
+        count = width[r0:r1]
+        local = torch.repeat_interleave(
+            torch.arange(r1 - r0, device=device), count, output_size=chunk.numel()
+        )
+        within = (
+            torch.arange(chunk.numel(), device=device)
+            - (count.cumsum(0) - count)[local]
+        )
+        target = (local + r0) * w + within
+        values.index_put_((target,), chunk)
+        if d_values is not None and d_chunks is not None:
+            d_values.index_put_((target,), d_chunks[i])
+        r0 = r1
+    n_groups = math.prod(batch_shape)
+    increasing = _strictly_increasing(start, width, n_groups, n_pixels)
+    return BandOperator(
+        values=values.reshape(n_rows, w),
+        start=start.to(torch.int32),
+        width=width.to(torch.int32),
+        covered=covered,
+        batch_shape=batch_shape,
+        n_pixels=n_pixels,
+        n_coefficients=n_coefficients,
+        row_offsets=torch.arange(n_groups + 1, device=device) * n_pixels,
+        strictly_increasing=increasing.reshape(batch_shape),
+        zeta_values=None if d_values is None else d_values.reshape(n_rows, w),
+    )
+
+
+def band_width_bound(
+    knots: Tensor,
+    response: PixelResponse,
+    zeta_total: Tensor | float | None = None,
+    *,
+    degree: int = 3,
+) -> Tensor:
+    """Upper bound on each row's entry count: ``⌊(Δ_p + 2 n σ_p)/h⌋ + p + 2``.
+
+    Args:
+        knots: float64 knot vector, as in :func:`native_operator`.
+        response: the kernel, from :func:`pixel_response`.
+        zeta_total: optional rapidity, as in :func:`native_operator`. With it
+            ``h`` is the shortest knot span the row's support touches at that
+            ``ζ``; without it, the shortest span of the knot vector, so the
+            bound holds for every ``ζ``.
+        degree: spline degree ``p``.
+
+    Returns:
+        int64 ``[*batch, P]``, capped at ``N_c``; 0 on masked pixels.
+
+    A support of length ``L = Δ + 2 n σ`` holds ``k`` breakpoints strictly
+    inside it only if the ``k − 1`` spans between them, each at least ``h``
+    long, fit in it: ``k ≤ ⌊L/h⌋ + 1``. It then touches ``k + 1`` spans and
+    ``k + 1 + p`` basis functions. The bound is evaluated in float64 and
+    allocates nothing per entry, so callers can size ``max_width`` (or check
+    a fixed one) before building.
+    """
+    degree = _require_degree(degree)
+    if not isinstance(response, PixelResponse):
+        raise TypeError("response must be a PixelResponse")
+    device = response.lower.device
+    knots_t = _validate_knots(knots, degree).to(device)
+    n_basis = knots_t.numel() - degree - 1
+    breaks = torch.unique_consecutive(knots_t[degree : n_basis + 1])
+    spans = breaks[1:] - breaks[:-1]
+    reach = response.n_sigma * response.sigma
+    length = response.upper - response.lower + 2.0 * reach
+    if zeta_total is None:
+        h = spans.min().expand_as(length)
+    else:
+        zeta = _as_coordinate("zeta_total", zeta_total).to(device).unsqueeze(-1)
+        last = spans.numel() - 1
+        lo = (response.lower - zeta - reach).clamp(breaks[0], breaks[-1])
+        hi = (response.upper - zeta + reach).clamp(breaks[0], breaks[-1])
+        i0 = (torch.searchsorted(breaks, lo.contiguous(), right=True) - 1).clamp(
+            0, last
+        )
+        i1 = (torch.searchsorted(breaks, hi.contiguous()) - 1).clamp(0, last)
+        i1 = torch.maximum(i0, i1)
+        # Range minimum over spans i0..i1 from a sparse table.
+        levels = [spans]
+        while 2 ** len(levels) <= int((i1 - i0).max()) + 1:
+            prev, half = levels[-1], 2 ** (len(levels) - 1)
+            levels.append(torch.minimum(prev[:-half], prev[half:]))
+        k = torch.floor(torch.log2((i1 - i0 + 1).to(torch.float64))).to(torch.int64)
+        k = k.clamp(max=len(levels) - 1)
+        table = torch.stack(
+            [torch.nn.functional.pad(t, (0, spans.numel() - t.numel())) for t in levels]
+        )
+        h = torch.minimum(table[k, i0], table[k, i1 - (1 << k) + 1])
+    bound = torch.floor(length / h).to(torch.int64) + degree + 2
+    return torch.where(response.mask, bound.clamp(max=n_basis), 0)
 
 
 def native_model(
@@ -1266,10 +2013,12 @@ def native_model(
 
 
 __all__ = [
+    "BandOperator",
     "KernelQuadrature",
     "NativeOperator",
     "PixelResponse",
     "apply_response",
+    "band_width_bound",
     "bspline_basis",
     "evaluate_spline",
     "kernel_quadrature",

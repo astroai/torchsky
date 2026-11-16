@@ -62,9 +62,9 @@ reference pages carry the contracts.
 | `torchsky.map.operators.pixel_calibration` | experimental | 1 | [reference](map-operators-pixel-calibration.md) |
 | `torchsky.map.query` | experimental | 2 | [reference](map-query.md) |
 | `torchsky.map.solvers` | experimental | 18 | [reference](map-solvers.md) |
-| `torchsky.redshift_scan` | experimental | 6 | [reference](redshift-scan.md) |
+| `torchsky.redshift_scan` | experimental | 7 | [reference](redshift-scan.md) |
 | `torchsky.scene` | experimental | 36 | [reference](scene.md) |
-| `torchsky.spectral_operator` | experimental | 13 | [reference](spectral-operator.md) |
+| `torchsky.spectral_operator` | experimental | 15 | [reference](spectral-operator.md) |
 | `torchsky.viz` | experimental | 10 | [reference](viz.md) |
 
 ## Public modules
