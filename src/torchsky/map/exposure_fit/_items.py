@@ -399,17 +399,21 @@ class PyramidPlan:
             self.org.append(self.x0 - E * pl)
         self.L = len(self.pl) - 1  # number of coarse levels (0 = pyramid not used)
 
-    def assign(self, wid):
-        """Level of each item (detached widths (n, 2)): coarsest l with T_min >= thr_l, else 0."""
+    def assign(self, wid, cell=True):
+        """Level of each item (detached widths (n, 2)): coarsest l with T_min >= thr_l, else 0. cell=False: T = Sigma (point sampling)."""
         if self.L == 0:
             return torch.zeros(wid.shape[0], dtype=torch.long, device=wid.device)
-        tmin = wid.detach().amin(1).double() ** 2 + self.p**2 / 12.0
+        tmin = wid.detach().amin(1).double() ** 2 + (self.p**2 / 12.0 if cell else 0.0)
         thr = torch.tensor(self.thr[1:], dtype=torch.float64, device=wid.device)
         return torch.searchsorted(thr, tmin, right=True)  # number of thresholds <= tmin
 
-    def level_grid(self, lvl, K):
+    def level_grid(self, lvl, K, cell=True):
         return _ShearGrid(
-            self.org[lvl], self.pl[lvl], self.n[lvl], K, self.p**2 / 12.0 - self.S2[lvl]
+            self.org[lvl],
+            self.pl[lvl],
+            self.n[lvl],
+            K,
+            (self.p**2 / 12.0 if cell else 0.0) - self.S2[lvl],
         )
 
     def kernel(self, lvl, dtype, device):
@@ -573,6 +577,18 @@ class ItemSky(nn.Module):
         )[0, :, 0]
         return out.view(A.shape[0], *shp)
 
+    def sample_coeffs_cubic(self, C, X, Y):
+        """Cubic B-spline interpolation at positions X, Y (any equal shape) of a coefficient grid given by its B-spline coefficients C =
+        bspline_prefilter(A), (K, N, N) -> (K, *shape). Zero outside. Fourth order in pitch / width, against second order for the tent of
+        sample_coeffs: the interpolant of the direct path for the extended items."""
+        from ._render import bspline_read
+
+        shp = X.shape
+        out = bspline_read(
+            C[None], (self.x0, self.x0), self.pitch, X.reshape(1, -1), Y.reshape(1, -1)
+        )
+        return out[0].view(C.shape[0], *shp)
+
     def pooled(self, A, m):
         """Box average of the coefficient grid over m x m blocks (level grids, F3). Returns (K, Nm, Nm) and the coordinate of pooled node 0."""
         if m == 1:
@@ -611,11 +627,14 @@ class ItemSky(nn.Module):
             )
         return self._plan
 
-    def raster(self, v):
+    def raster(self, v, sel=None, cell=True):
         """Items of view v rasterised on the coefficient grid: (K, N, N). Items whose smaller principal variance of T is below the level-1
         threshold are rasterised on the fine grid; the others on the coarsest level l they qualify for (detached widths), with covariance
         T - S_l^2 I, and the levels are combined coarse to fine by the fixed upsample-and-blur cascade (ordinary autograd on dense grids).
-        Per-level scatters use _ItemRaster (recompute-in-chunks backward), always with the sheared patch (_ShearGrid), level 0 included."""
+        Per-level scatters use _ItemRaster (recompute-in-chunks backward), always with the sheared patch (_ShearGrid), level 0 included.
+        sel: index tensor of the items to rasterise (None = all of them, the reference path). cell=False: the items are point-sampled at
+        the nodes (covariance Sigma, no cell average), which is accurate for items at least ~0.7 pitch wide and leaves the choice of
+        interpolant to the reader (sample_coeffs_cubic)."""
         N, K = self.N, self.K
         pl = self.plan()
         pos, wid, ang, c = (
@@ -624,12 +643,14 @@ class ItemSky(nn.Module):
             self.ang[v],
             torch.exp(self.lc[v]),
         )
-        lev = pl.assign(wid)
+        if sel is not None:
+            pos, wid, ang, c = pos[sel], wid[sel], ang[sel], c[sel]
+        lev = pl.assign(wid, cell)
         G = None
         for lvl in range(int(lev.max()) if lev.numel() else 0, 0, -1):
             idx = torch.nonzero(lev == lvl).squeeze(1)
             if idx.numel():
-                lg = pl.level_grid(lvl, K)
+                lg = pl.level_grid(lvl, K, cell)
                 R = _ItemRaster.apply(pos[idx], wid[idx], ang[idx], c[idx], lg)[
                     : lg.N * lg.N
                 ].T.reshape(K, lg.N, lg.N)
@@ -638,7 +659,7 @@ class ItemSky(nn.Module):
                 G = pl.up(G, lvl)
         idx = torch.nonzero(lev == 0).squeeze(1)
         if idx.numel():
-            lg = pl.level_grid(0, K)
+            lg = pl.level_grid(0, K, cell)
             R = _ItemRaster.apply(pos[idx], wid[idx], ang[idx], c[idx], lg)[
                 : N * N
             ].T.reshape(K, N, N)
@@ -648,6 +669,76 @@ class ItemSky(nn.Module):
                 pos.sum() + wid.sum() + ang.sum() + c.sum()
             )
         return G
+
+    # ------------------------------------------------------------------ compact items read at a kernel level's own scale
+    def coeffs_split(self, width, view=None):
+        """The coefficient grid in two parts, for the direct path of the renderer: (A_wide, A_compact, idx). idx lists the COMPACT items,
+        those whose larger width is below `width` [arcsec] (detached widths, as the pyramid's level assignment). A_compact is their
+        raster as in coeffs() (cell average); the fine kernel levels read them through window() instead. A_wide holds the other items
+        POINT-SAMPLED at the nodes (exact Gaussians, no cell average), to be read by sample_coeffs_cubic: `width` must be at least ~0.7
+        pitch for that. One view only."""
+        if self.n_views != 1 and view is None:
+            raise NotImplementedError("coeffs_split: one view only")
+        v = 0 if view is None else view
+        live = torch.is_grad_enabled() and any(
+            t.requires_grad for t in self.parameters()
+        )
+        key = None
+        if not live:
+            key = (float(width),) + self._key(v)
+            hit = getattr(self, "_cache_split", None)
+            if hit is not None and hit[0] == key:
+                return hit[1]
+        compact = self.widths(v).detach().amax(1) < float(width)
+        idx = torch.nonzero(compact).squeeze(1)
+        out = (
+            self.raster(v, torch.nonzero(~compact).squeeze(1), cell=False),
+            self.raster(v, idx),
+            idx,
+        )
+        self._cache_split = (
+            (key, (out[0].detach(), out[1].detach(), idx)) if not live else None
+        )
+        return out
+
+    def window(self, v, idx, pitch, n, org, R=None, proj=None):
+        """The items idx of view v sampled on a square window of n x n nodes at `pitch` [arcsec]: (K, n, n), with out[k, i, j] the
+        surface brightness of coefficient k at the node of grid coordinates org + (j, i) pitch (x along columns). The grid frame is the
+        sky frame turned by R (a node at grid coordinates g sits at sky position R g; R orthogonal, None = the sky frame itself).
+
+        This is the sky read at a kernel level's own scale: every item is an exact Gaussian evaluated at the nodes (no cell average, no
+        interpolation), normalised to its flux on its patch (the items' flux is exact; nodes outside the window are dropped). The node
+        sum of the renderer is then a quadrature of kernel x item, accurate when the item's smaller width is at least ~0.7 pitch
+        (aliasing of a sampled Gaussian: 2 exp(-2 pi^2 sigma^2 / pitch^2) = 1.3e-4 at 0.7). Items farther than PYR_R of their larger
+        width from the window are skipped. Gradients flow to positions, widths, angles and coefficients (first order).
+        proj (Q, K): the items' coefficients are projected first (c @ proj^T) and the result is (Q, n, n): the caller's wavelength
+        nodes instead of the K spectral coefficients, which is cheaper when Q < K."""
+        pos, wid = self.pos[v][idx], self.widths(v)[idx]
+        ang, c = self.ang[v][idx], torch.exp(self.lc[v][idx])
+        if proj is not None:
+            c = c @ proj.to(c.dtype).T
+        nk = c.shape[1]
+        if R is not None:
+            R = R.to(pos.dtype)
+            cs, sn = torch.cos(ang), torch.sin(ang)
+            pos = pos @ R  # grid coordinates g = R^T x
+            ang = torch.atan2(
+                cs * R[0, 1] + sn * R[1, 1], cs * R[0, 0] + sn * R[1, 0]
+            )  # direction R^T (cos, sin) of the first principal axis
+        pos = pos - org.to(pos.dtype)
+        reach = PYR_R * wid.detach().amax(1) + pitch
+        span = (n - 1) * pitch
+        near = (
+            (pos.detach() > -reach[:, None]) & (pos.detach() < span + reach[:, None])
+        ).all(1)
+        keep = torch.nonzero(near).squeeze(1)
+        if keep.numel() == 0:
+            return torch.zeros(nk, n, n, device=pos.device, dtype=pos.dtype) + 0.0 * (
+                pos.sum() + wid.sum() + ang.sum() + c.sum()
+            )
+        grid = _ShearGrid(0.0, pitch, n, nk, 0.0)
+        out = _ItemRaster.apply(pos[keep], wid[keep], ang[keep], c[keep], grid)
+        return out[: n * n].T.reshape(nk, n, n)
 
     def coeffs(self, view=None):
         live = torch.is_grad_enabled() and any(

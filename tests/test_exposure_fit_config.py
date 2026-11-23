@@ -38,6 +38,9 @@ INTERNAL_DEFAULTS = {
     "amplitude": "structured",
     "blur_floor": 1.0,
     "ckpt_kernel": 0,
+    "direct_compact": 0,
+    "direct_width": 2.0,
+    "freeze_sky": 0,
     "clip": 10.0,
     "coarse_reg": "off",
     "coarse_reg_block": 0.6,
@@ -46,6 +49,7 @@ INTERNAL_DEFAULTS = {
     "coarse_reg_min_ratio": 1.5,
     "coarse_reg_radius": 1.0,
     "coarse_reg_smooth": 0.1,
+    "coarse_reg_reference": "instrument",
     "dh": 16,
     "dilation_stop": 0.0,
     "em_damp": 0.5,
@@ -124,7 +128,9 @@ def test_public_defaults_pinned():
 
 def test_internal_defaults_pinned():
     assert dict(_INTERNAL_SETTINGS) == INTERNAL_DEFAULTS
-    assert len(INTERNAL_DEFAULTS) == 81
+    assert (
+        len(INTERNAL_DEFAULTS) == 85
+    )  # 81 from the prototype's parser + two direct-path settings + the given-sky switch + the coarse-registration reference
     with pytest.raises(TypeError):
         _INTERNAL_SETTINGS["loss"] = "gauss"  # a read-only mapping
 

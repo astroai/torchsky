@@ -4,6 +4,9 @@ Bookkeeping cards read from ``observation.header`` (all written by ``load_exposu
 
 * ``TSINST`` instrument name (``NIRCAM``, ``WFC3_IR``, ``ACS_WFC``), ``DETECTOR`` detector name;
 * ``TSNAME`` unique exposure name; ``TSSPLIT`` ``"train"`` (default) or ``"held"``; ``TSGROUP`` dither group (optional);
+  ``TSVISIT`` visit (optional: exposures that share the telescope's pointing error; default the dither group);
+* ``TSSHIFTX``, ``TSSHIFTY`` (optional, default 0) a known correction [arcsec, tangent plane, X west and Y north] added to the header
+  positions before anything is fitted, e.g. the translation an earlier fit found for this exposure;
 * ``TSBOXRA``, ``TSBOXDE``, ``TSBOXHS`` centre [deg] and half side [arcsec] of the sky box the cut was made for;
 * ``TSDETNX``, ``TSDETNY`` size of the whole detector chip [pixel] (the cut's own size is the image shape).
 
@@ -134,7 +137,10 @@ def observation_to_record(
         R=rotation_of(J),
         split=str(_card(obs, "TSSPLIT", "train")),
         group=str(_card(obs, "TSGROUP", "x")) if "TSGROUP" in obs.header else "",
-        shift0=(0.0, 0.0),
+        shift0=(
+            float(_card(obs, "TSSHIFTX", 0.0)),
+            float(_card(obs, "TSSHIFTY", 0.0)),
+        ),
         stripes="stripes" in desc.detector_terms,
         bkg0=float(np.median(img.numpy()[vn])),
         extra={
@@ -143,6 +149,11 @@ def observation_to_record(
             "filter": str(obs.band_name),
             "diameter_m": desc.diameter_m,
             "instrument": desc.name,
+            **(
+                {"visit_key": str(obs.header["TSVISIT"])}
+                if "TSVISIT" in obs.header
+                else {}
+            ),
         },
         bandpass=bandpass,
         inst_name=desc.name,

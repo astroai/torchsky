@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `torchsky.map.exposure_fit` (experimental): `ProductSolver`, passed as
+  `SkyFit.product(..., solver=)`, selects how the normal equations of the sky
+  product are solved. `ProductSolver.for_real_data()` holds the settings that
+  converged on real multi-filter fields: a Fourier preconditioner per filter,
+  double-precision solver vectors and background blocks, an orthonormal
+  background basis, optional restriction of the solve to band images on a
+  coarser grid, operator checks, and a convergence test. `SkyProduct` gains
+  `converged` and `change_sigma`; a Gauss-Newton step that does not converge
+  is no longer applied when the solver has an acceptance tolerance. The
+  default solver and its numbers are unchanged.
+- `split_halves` divides the training exposures into two halves with equal
+  numbers per filter for the half test, and `half_difference` now also
+  reports the pulls in empty sky and on sources and fits what two fits
+  disagree on in common (flux scale, shift, width), with the calibration term
+  that the source-to-source spread implies.
+- `torchsky.map.exposure_fit.experimental` (experimental, not re-exported
+  and without a deprecation period): `fit_response_to_sky`,
+  `fit_sky_with_kernel_start`, `compress_items`, `response_summary` and
+  `internal_settings`, for the cross-instrument test, a kernel started from
+  point-source images, and a compression of the item description, all under
+  test on real data. The public names of the package are unchanged.
+
 ### Changed
 
 - numpy 2.0 is the minimum (`numpy>=2.0`). The old `numpy>=1.20` floor was

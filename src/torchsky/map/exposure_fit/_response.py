@@ -32,6 +32,8 @@ from ._kernel import (
 )
 from ._render import (
     Levels,
+    bspline_prefilter,
+    direct_levels,
     kernel_level_values,
     kernel_level_values_grouped,
     pooled_level,
@@ -497,7 +499,11 @@ class FieldOperator(nn.Module):
         if d is not None:
             P["dil"] = d
         if self.amp == "structured":
-            P["m"] = self.gauge_mean(P)  # (nf, Q)
+            if getattr(self.cfg, "freeze_sky", 0):
+                # response-only fit: the sky is given, so it carries the flux scale; the throughput keeps its mean (no convention is needed)
+                P["m"] = torch.zeros(len(self.fset), self.fset.Q, device=self.dev)
+            else:
+                P["m"] = self.gauge_mean(P)  # (nf, Q)
         return P
 
     def gbar_at(self, lam, f_idx, inst_idx):
@@ -664,9 +670,20 @@ class FieldOperator(nn.Module):
     ):
         """Batched overlap-add FFT render of several patches: items = list of (eid, pix). Patches are grouped by channel (same level grids);
         one fixed window per level and group, one grouped kernel evaluation, one batched FFT per level. Returns a list of dicts S, m."""
-        A = self.sky.coeffs(view)
-        if detach_sky:
-            A = A.detach()
+        split = None
+        if getattr(self.cfg, "direct_compact", 0):
+            # direct path (off by default): compact items are read by the fine kernel levels at exact positions, not through the sky grid
+            A_wide, A_comp, idx = self.sky.coeffs_split(
+                float(self.cfg.direct_width) * self.sky.pitch, view
+            )
+            if detach_sky:
+                A_wide, A_comp = A_wide.detach(), A_comp.detach()
+            A = A_wide + A_comp
+            split = (bspline_prefilter(A_wide), A_comp, idx)
+        else:
+            A = self.sky.coeffs(view)
+            if detach_sky:
+                A = A.detach()
         region = region_px or self.cfg.region_px
         outs: list[dict[str, torch.Tensor] | None] = [None] * len(items)
         groups = {}
@@ -752,6 +769,16 @@ class FieldOperator(nn.Module):
                 shift0=sh,
                 Rs=Rb,
                 det_frame=det_frame,
+                direct=None
+                if split is None
+                else {
+                    "levels": direct_levels(lv, self.sky.pitch, self.sky.floor),
+                    "C_wide": split[0],
+                    "A_comp": split[1],
+                    "idx": split[2],
+                    "view": 0 if view is None else view,
+                    "detach": detach_sky,
+                },
             )
             for b, k in enumerate(ks):
                 e, pix = items[k]

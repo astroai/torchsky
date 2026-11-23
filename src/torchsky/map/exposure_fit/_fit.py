@@ -221,12 +221,46 @@ def batch_loss(
 
 
 # ----------------------------------------------------------------------------- warm start of the kernel field (physics only as a start)
-def warm_kernel(model, cfg, filt_info, log=print):
-    """Fit the kernel field (and hbar) so that, with the per-exposure code at zero, l(v; h) matches a generic start profile per filter node:
-    log[(1 - f_w) N(r; sigma) + f_w Moffat(r; 2 sigma, beta = 1.5)], sigma^2 = (0.42 lambda / D)^2 + p^2 / 12 (diffraction width of the
-    aperture and the pixel box: inputs only). No PSF model, no library. The target is radial; rotations play no role."""
+def _start_target(stamp, pitch, us, generic):
+    """Log-density target from a given image of a point source. stamp (N, N) positive, first axis = detector rows, sampled every ``pitch``
+    arcsec and centred on the array; us (n, 2) kernel offsets in the detector frame [arcsec]; generic (n,) the generic log target at us.
+    The kernel weights the sky at offset +v, and light from there lands at -v of its source, so k(v) = image(-v). Inside 0.95 of the
+    stamp's half width the target is the log of the image (bilinear, unit integral per arcsec^2); outside, the generic profile shifted to
+    meet the image's mean on that circle (the stamp says nothing there)."""
+    n = stamp.shape[-1]
+    half = 0.5 * (n - 1) * pitch
+    r_s = 0.95 * half
+    img = (stamp / (stamp.sum() * pitch**2)).clamp(min=1e-30).log()[None, None]
+    r = us.norm(dim=-1)
+
+    def read(v):
+        g = (-v / half).clamp(
+            -1.0, 1.0
+        )  # grid_sample: x = columns, y = rows, in [-1, 1] across the array
+        return F.grid_sample(img, g[None, None], mode="bilinear", align_corners=True)[
+            0, 0, 0
+        ]
+
+    th = torch.arange(256, device=us.device, dtype=us.dtype) * (2 * math.pi / 256)
+    ring = read(r_s * torch.stack([torch.cos(th), torch.sin(th)], -1)).mean()
+    near = (
+        (r - r_s).abs().argmin()
+    )  # the generic profile at the circle: radial, so the sample nearest to it gives it
+    inside = r < r_s
+    return torch.where(inside, read(us), generic + (ring - generic[near])), inside
+
+
+def warm_kernel(model, cfg, filt_info, log=print, starts=None):
+    """Fit the kernel field (and hbar) so that, with the per-exposure code at zero, l(v; h) matches a start profile per filter node. Default:
+    the generic log[(1 - f_w) N(r; sigma) + f_w Moffat(r; 2 sigma, beta = 1.5)], sigma^2 = (0.42 lambda / D)^2 + p^2 / 12 (diffraction width
+    of the aperture and the pixel box: inputs only), radial, no PSF model, no library.
+
+    starts: optional ``{filter index: (stamp, pitch_arcsec)}``, an image of a point source per filter in the detector frame (an
+    instrument team's model, or an earlier fit's kernel). It replaces the generic profile for that filter where the stamp reaches
+    (``_start_target``), for every wavelength node alike. It is a start only: nothing holds the kernel there afterwards."""
     if cfg.warm_kernel_steps <= 0:
         return {}
+    starts = starts or {}
     lv = model.levels
     gen = torch.Generator(device="cpu").manual_seed(cfg.seed + 11)
     params = (
@@ -241,6 +275,7 @@ def warm_kernel(model, cfg, filt_info, log=print):
     )
     opt = torch.optim.Adam(params, lr=3e-3)
     fl = sorted(filt_info)
+    mse_in = {}
     t0 = time.perf_counter()
     for it in range(cfg.warm_kernel_steps):
         # continuous offsets: log-uniform radius from 0.1 render pitch to the extent, uniform angle (the field is a continuous function)
@@ -268,11 +303,17 @@ def warm_kernel(model, cfg, filt_info, log=print):
             )
             mo = 0.5 / (math.pi * rw**2) * (1 + (r[None] / rw) ** 2) ** -1.5
             tgt = torch.log(0.85 * g + 0.15 * mo + 1e-12)
+            if f in starts:
+                stamp, pitch = starts[f]
+                t1, ins = _start_target(stamp.to(us), float(pitch), us, tgt.mean(0))
+                tgt = t1[None].expand_as(tgt)
             fq = torch.full((lam.numel(),), f, device=model.dev, dtype=torch.long)
             iq = torch.full_like(fq, int(inf["inst"]))
             h = model.codes.hbar_at(model.piv[f].expand(lam.numel()), fq, iq)
             lg = model.net(feats, h)
             loss = loss + ((lg - tgt) ** 2).mean()
+            if f in starts and it == cfg.warm_kernel_steps - 1:
+                mse_in[f] = float(((lg - tgt) ** 2)[:, ins].mean().detach())
         # filt_info has one entry per filter of a non-empty exposure list, so the sum above has at least one tensor term
         assert isinstance(loss, torch.Tensor)
         opt.zero_grad()
@@ -281,7 +322,14 @@ def warm_kernel(model, cfg, filt_info, log=print):
     log(
         f"kernel warm start: {cfg.warm_kernel_steps} steps, final log-density mse {float(loss.detach()) / len(fl):.4f} ({time.perf_counter() - t0:.1f} s)"
     )
-    return {"steps": cfg.warm_kernel_steps, "mse": float(loss.detach()) / len(fl)}
+    out = {"steps": cfg.warm_kernel_steps, "mse": float(loss.detach()) / len(fl)}
+    if starts:
+        log(
+            "kernel warm start from given stamps, log-density mse inside each stamp: "
+            + ", ".join(f"filter {f}: {v:.4f}" for f, v in sorted(mse_in.items()))
+        )
+        out["from_stamps"] = {str(f): v for f, v in sorted(mse_in.items())}
+    return out
 
 
 # ----------------------------------------------------------------------------- registration pre-pass (catalogue-free coarse registration)
@@ -346,15 +394,17 @@ def register_prepass(model, exps, cfg, log=print, ts=None):
                     )
                     if cfg.pedestal_gauge:
                         model.project_gauges(ped)
+        frozen = bool(getattr(cfg, "freeze_sky", 0))
         with torch.no_grad():
             idt = torch.as_tensor(gids, device=model.dev)
-            for g in ts.shift_groups:
-                model.project_shift(g)
+            if not frozen:
+                for g in ts.shift_groups:
+                    model.project_shift(g)
             t = model.affine[idt, 4:6] * model.aff_scale[4:6]
             shifts = {i: (float(t[k, 0]), float(t[k, 1])) for k, i in enumerate(gids)}
             for k in ts.keys:
                 tr = [exps[c] for c in ts.cut_ids(k, ("train",))]
-                if not tr:
+                if not tr or frozen:
                     continue
                 if ts.multi:
                     ts.activate(k)
@@ -384,7 +434,8 @@ def register_prepass(model, exps, cfg, log=print, ts=None):
         )
         log(
             f"registration pre-pass {it}: {cfg.reg_prepass_steps} steps x {sum(1 for k in ts.keys if pools[k].N)} tile(s), translation rms {rms:.1f} mas "
-            f"({time.perf_counter() - t0:.1f} s); sky warm start rebuilt"
+            f"({time.perf_counter() - t0:.1f} s); "
+            + ("the given sky is unchanged" if frozen else "sky warm start rebuilt")
         )
     return {"iters": out}
 
@@ -525,6 +576,9 @@ def fit(model, exps, cfg, log=print, history=None, ts=None):
     dev = model.dev
     ts = ts or TileSet.single(model, exps, cfg, log)
     kc_on = bool(getattr(model, "kc_on", False))
+    frozen = bool(
+        getattr(cfg, "freeze_sky", 0)
+    )  # response-only fit: the sky is given (no sky step, no common-shift projection)
     if kc_on and ts.multi:
         raise SystemExit(
             "the kernel-centroid gauge (kernel_centroid_gauge = 1) is implemented for one tile only (the sky shift that keeps the projection function-preserving "
@@ -597,7 +651,7 @@ def fit(model, exps, cfg, log=print, history=None, ts=None):
         ts.stats[k]["steps"] += 1
         pool, opt_sky = pools[k], ts.opt_sky[k]
         set_lr([opt_op, opt_nuis, opt_sky], lr_factor(prog))
-        skyp = list(model.sky.parameters())
+        skyp = [] if frozen else list(model.sky.parameters())
         params = op + list(nuis.values()) + skyp
         # the operator tables P do not depend on the sky: one evaluation per step serves the sky inner steps (detached copy) and the joint step
         with only_grad(model, params):
@@ -629,7 +683,7 @@ def fit(model, exps, cfg, log=print, history=None, ts=None):
                 )
                 break
         # (a) sky inner steps: sky only, operator fixed
-        for _ in range(cfg.inner_sky):
+        for _ in range(0 if frozen else cfg.inner_sky):
             with only_grad(model, skyp):
                 items = pool.draw(cfg.batch_patches, rng)
                 loss, _, _ = batch_loss(model, exps, items, P_sky, cfg, pool.mean_valid)
@@ -662,9 +716,12 @@ def fit(model, exps, cfg, log=print, history=None, ts=None):
                     model.hs.clamp_(-hs_max, hs_max)
             step_rows(opt_nuis, list(nuis.values()), eids, rows=rows_nuis)
             model.project_gauges(tr_by_f if cfg.pedestal_gauge else None, eids)
-            for g in ts.shift_groups:
-                model.project_shift(g)
-            opt_sky.step()
+            if (
+                not frozen
+            ):  # a given sky fixes the frame: the translations keep their mean
+                for g in ts.shift_groups:
+                    model.project_shift(g)
+                opt_sky.step()
         if kc_on:  # kernel-centroid gauge (F43): after the whole joint step, function-preserving
             model.project_kernel_centroid()
         if (
@@ -1242,6 +1299,72 @@ def apply_sky_module_options(cfg):
         _sky.ITEM_CHUNK = int(cfg.item_chunk)
 
 
+def _band_noise(img, wt, unseen, nf):
+    """Robust noise of each band of the inverse-variance coadd on the sky grid: MAD over the covered nodes only, floored."""
+    sb = []
+    for b in range(img.shape[0]):
+        v = img[b][wt[b] > 0]
+        v = v if v.numel() > 100 else img[b].flatten()
+        s_ = 1.4826 * (v - v.median()).abs().median()
+        sb.append(torch.maximum(s_, 1e-4 * v.abs().max().clamp(min=1e-12)))
+    sb = torch.stack(sb)
+    if unseen:  # an empty band has no noise estimate: use the median of the bands that have data
+        sb[unseen] = sb[[b for b in range(nf) if b not in unseen]].median()
+    return sb
+
+
+def adopt_sky(src, exps, fset, cfg, half, dev):
+    """The sky of an earlier fit (its ``ItemSky`` ``src``), copied for a response-only fit of other exposures: same items, same grid, same
+    spectral basis. Only the band-noise buffer (used to pick bright patches) is recomputed, for the filters of the new exposures.
+
+    Raises ValueError when the grid or the spectral basis of the new fit would differ from the earlier one."""
+    from ._exposures import splat_coadd, untrained_filters
+    from ._items import ItemSky, RBFBasis
+
+    N = int(math.ceil(2 * half / cfg.sky_pitch)) + 1
+    if (
+        N != src.N
+        or abs(float(cfg.sky_pitch) - src.pitch) > 1e-12
+        or int(cfg.spec_k) != src.K
+        or int(cfg.item_count) != src.n_items
+    ):
+        raise ValueError(
+            f"the given sky has {src.n_items} items on {src.N} nodes at {src.pitch} arcsec with {src.K} spectral coefficients; this fit asks for "
+            f"{cfg.item_count} items on {N} nodes at {cfg.sky_pitch} arcsec with {cfg.spec_k}: use the earlier fit's configuration and sky box"
+        )
+    basis = RBFBasis(cfg.spec_k).to(dev)
+    sky = ItemSky(
+        torch.zeros(src.K, N, N, device=dev),
+        cfg.sky_pitch,
+        basis,
+        cfg.item_count,
+        floor=cfg.item_floor,
+        max_width=cfg.item_max_width,
+        n_levels=cfg.item_levels,
+        n_views=src.n_views,
+        seed=cfg.seed,
+    )
+    if abs(sky.floor - src.floor) > 1e-12 or abs(sky.max_width - src.max_width) > 1e-12:
+        raise ValueError(
+            f"the given sky was fitted with item widths in [{src.floor}, {src.max_width}] arcsec; this fit asks for [{sky.floor}, {sky.max_width}]"
+        )
+    state = {k: v.to(dev) for k, v in src.state_dict().items() if k != "sig_b"}
+    missing, unexpected = sky.load_state_dict(state, strict=False)
+    if unexpected or [m for m in missing if m != "sig_b"]:
+        raise ValueError(
+            f"the given sky does not match this version's item sky (missing {missing}, unexpected {unexpected})"
+        )
+    img, wt = splat_coadd(
+        [e for e in exps if e.split == "train"], len(fset), N, cfg.sky_pitch, dev
+    )
+    sky.register_buffer(
+        "sig_b", _band_noise(img, wt, untrained_filters(exps, len(fset)), len(fset))
+    )
+    for p in sky.parameters():
+        p.requires_grad_(False)
+    return sky, N
+
+
 def make_sky(exps, fset, cfg, half, dev, basis=None):
     from ._exposures import splat_coadd, untrained_filters
     from ._items import ItemSky, RBFBasis, spectral_init
@@ -1258,17 +1381,7 @@ def make_sky(exps, fset, cfg, half, dev, basis=None):
     )  # filters with no training exposure: their coadd band is empty (zeros), not a measurement
     bands = [b for b in range(len(fset)) if b not in unseen] if unseen else None
     A0 = spectral_init(img, Phi_band, bands=bands)
-    sb = []
-    for b in range(
-        img.shape[0]
-    ):  # band noise: MAD over the covered nodes only, floored
-        v = img[b][wt[b] > 0]
-        v = v if v.numel() > 100 else img[b].flatten()
-        s_ = 1.4826 * (v - v.median()).abs().median()
-        sb.append(torch.maximum(s_, 1e-4 * v.abs().max().clamp(min=1e-12)))
-    sb = torch.stack(sb)
-    if unseen:  # an empty band has no noise estimate: use the median of the bands that have data
-        sb[unseen] = sb[[b for b in range(len(fset)) if b not in unseen]].median()
+    sb = _band_noise(img, wt, unseen, len(fset))
     sky = ItemSky(
         A0,
         cfg.sky_pitch,

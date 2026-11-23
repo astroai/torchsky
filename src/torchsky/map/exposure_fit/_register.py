@@ -298,6 +298,83 @@ def coarse_shift(
 
 
 # ----------------------------------------------------------------------------- in the fit
+def _visit(e):
+    return str(e.extra.get("visit_key", e.group))
+
+
+@torch.no_grad()
+def coarse_register_to_sky(model, exps, cfg, log=print):
+    """Response-only fit: starting translation of EVERY exposure (training and held out) from the cross-correlation of its pixels with the
+    GIVEN sky, which is not changed. The sky's coefficient grid, integrated through the exposure's own filter (``model.Phi_band``), is
+    resampled bilinearly at the exposure's header positions; then ``coarse_shift`` as in :func:`coarse_register`. No translation is
+    re-centred: the given sky fixes the frame. Approximations as there (translation only; the sky image is not blurred to the response).
+    One tile only."""
+    t_start = time.perf_counter()
+    sk = model.sky
+    A = sk.coeffs()  # (K, N, N)
+    img = torch.einsum("bk,kyx->byx", model.Phi_band.to(A.dtype), A)
+    x0 = -(sk.N - 1) / 2 * sk.pitch
+    sc = model.aff_scale[4:6]
+    out, n_ok = {}, 0
+    for e in exps:
+        gx, gy = (
+            (e.X + e.shift0[0] - x0) / sk.pitch,
+            (e.Y + e.shift0[1] - x0) / sk.pitch,
+        )
+        grid = torch.stack([2 * gx / (sk.N - 1) - 1, 2 * gy / (sk.N - 1) - 1], -1)[
+            None
+        ].to(img.dtype)
+        S = F.grid_sample(
+            img[e.filt][None, None],
+            grid,
+            mode="bilinear",
+            padding_mode="zeros",
+            align_corners=True,
+        )[0, 0]
+        vm = (grid.abs() <= 1).all(-1)[0]
+        r: dict = coarse_shift(
+            e.d.cpu(),
+            (e.valid & torch.isfinite(e.d)).cpu(),
+            S.cpu(),
+            vm.cpu(),
+            e.extra["J"],
+            cfg.coarse_reg_radius,
+            cfg.coarse_reg_block,
+            cfg.coarse_reg_smooth,
+            cfg.coarse_reg_min_peak,
+            cfg.coarse_reg_min_ratio,
+        )
+        if r["ok"]:
+            n_ok += 1
+            model.affine.data[e.eid, 4:6] = (
+                torch.tensor(
+                    [r["tX"], r["tY"]], dtype=model.affine.dtype, device=model.dev
+                )
+                / sc
+            )
+            log(
+                f"coarse registration to the given sky {e.name}: shift ({r['tX'] * 1e3:+.1f}, {r['tY'] * 1e3:+.1f}) mas, peak {r['peak']:.3f}, "
+                f"ratio {r['ratio']:.2f}"
+            )
+        else:
+            log(
+                f"coarse registration to the given sky {e.name}: REFUSED ({r['reason']}); peak {r['peak']:.3f}, ratio {r['ratio']:.2f}; translation left at 0"
+            )
+        out[e.name] = {
+            k: (float(v) if isinstance(v, (float, np.floating)) else v)
+            for k, v in r.items()
+        }
+    log(
+        f"coarse registration to the given sky: {n_ok} of {len(exps)} exposures moved ({time.perf_counter() - t_start:.1f} s)"
+    )
+    return {
+        "to_given_sky": True,
+        "exposures": out,
+        "n_refused": len(exps) - n_ok,
+        "seconds": time.perf_counter() - t_start,
+    }
+
+
 def _select(exps, cfg, inst_names):
     """Instrument indices to register: --coarse-reg-instruments ('' = every instrument except the reference one of --gauge-ref-inst; 'all'; or a
     comma list of instrument names or indices)."""
@@ -336,22 +413,56 @@ def coarse_register(model, exps, cfg, log=print, ts=None, inst_names=None):
     if getattr(cfg, "coarse_reg", "off") == "off":
         return {}
     t_start = time.perf_counter()
-    sel, ref = _select(exps, cfg, inst_names)
-    if not sel:
-        log(
-            "coarse registration: no instrument to register (one instrument, or the reference instrument only); nothing done"
-        )
-        return {"selected": []}
+    by_visit = str(getattr(cfg, "coarse_reg_reference", "instrument")) == "visit"
+    if by_visit:
+        # one visit is the reference: the one with the most training exposures (ties: first in sorted order). Exposures of one visit share
+        # the guide-star error to first order, so its coadd is sharp; every exposure of the other visits is registered against it.
+        count: dict[str, int] = {}
+        for e in exps:
+            if e.split == "train":
+                v = _visit(e)
+                count[v] = count.get(v, 0) + 1
+        ref_visit = min(count, key=lambda v: (-count[v], v))
+        if len(count) < 2:
+            log("coarse registration: one visit only; nothing done")
+            return {"selected": []}
+        sel = sorted({e.inst for e in exps})
+        refs = sel
+
+        def is_ref(e):
+            return _visit(e) == ref_visit
+
+        def is_sel(e):
+            return _visit(e) != ref_visit
+    else:
+        sel, ref = _select(exps, cfg, inst_names)
+        if not sel:
+            log(
+                "coarse registration: no instrument to register (one instrument, or the reference instrument only); nothing done"
+            )
+            return {"selected": []}
+        refs = [i for i in sorted({e.inst for e in exps}) if ref < 0 or i == ref]
+
+        def is_ref(e):
+            return e.inst in refs
+
+        def is_sel(e):
+            return e.inst in sel
+
     ts = ts or TileSet.single(model, exps, cfg, log)
-    refs = [i for i in sorted({e.inst for e in exps}) if ref < 0 or i == ref]
-    if not any(e.inst in refs and e.split == "train" for e in exps):
+    if not any(is_ref(e) and e.split == "train" for e in exps):
         raise SystemExit(
             "--coarse-reg: no training exposure of the reference instrument to build the starting sky from"
         )
     nf = len(model.fset)
-    have = sorted({e.filt for e in exps if e.inst in refs and e.split == "train"})
+    have = sorted({e.filt for e in exps if is_ref(e) and e.split == "train"})
     log(
-        f"coarse registration (xcorr): instruments {sel} against a sky built from instrument(s) {refs} (filters {have}), radius {cfg.coarse_reg_radius} arcsec, "
+        (
+            f"coarse registration (xcorr): every exposure outside visit {ref_visit} against a sky built from that visit's {count[ref_visit]} training exposures "
+            if by_visit
+            else f"coarse registration (xcorr): instruments {sel} against a sky built from instrument(s) {refs} "
+        )
+        + f"(filters {have}), radius {cfg.coarse_reg_radius} arcsec, "
         f"min peak {cfg.coarse_reg_min_peak}, min second-peak ratio {cfg.coarse_reg_min_ratio}"
     )
     sc = model.aff_scale[4:6]
@@ -360,9 +471,7 @@ def coarse_register(model, exps, cfg, log=print, ts=None, inst_names=None):
     best = {}
     for k in ts.keys:
         ts.activate(k)
-        ref_cuts = [
-            e for e in exps if e.tile == k and e.split == "train" and e.inst in refs
-        ]
+        ref_cuts = [e for e in exps if e.tile == k and e.split == "train" and is_ref(e)]
         if not ref_cuts:
             continue
         sk = ts.skies[k]
@@ -371,7 +480,7 @@ def coarse_register(model, exps, cfg, log=print, ts=None, inst_names=None):
         )  # starting sky: reference instrument only
         x0 = -(sk.N - 1) / 2 * sk.pitch
         for e in exps:
-            if e.tile != k or e.inst not in sel:
+            if e.tile != k or not is_sel(e):
                 continue
             # CHOICE: no rendering through a kernel and no colour model. The starting image of the nearest reference band (by pivot wavelength, in
             # ln wavelength) is resampled (bilinear) at the header positions of the exposure's pixels (translation zero); valid where that band's

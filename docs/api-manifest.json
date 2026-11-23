@@ -271,6 +271,7 @@
   ],
   "torchsky.map.exposure_fit": [
     "ExposurePrediction",
+    "ProductSolver",
     "ReferenceCatalogue",
     "SkyFit",
     "SkyFitConfig",
@@ -278,7 +279,8 @@
     "fit_sky",
     "half_difference",
     "load_exposures",
-    "predict_exposure"
+    "predict_exposure",
+    "split_halves"
   ],
   "torchsky.map.field.chromatic": [
     "ChromaticPSFField",

@@ -51,6 +51,9 @@ _INTERNAL_SETTINGS: Mapping[str, Any] = MappingProxyType(
         "warm_kernel_steps": 400,  # steps of the kernel warm start
         "render_frame": "detector",  # frame of the fine level grids: 'detector' or 'sky'
         "ckpt_kernel": 0,  # activation checkpointing of the kernel field (GPU memory; 1 = on)
+        "direct_compact": 0,  # 1 = the fine kernel levels read compact items at exact positions instead of the sky grid (not in the prototype; off = the reference path)
+        "direct_width": 2.0,  # direct path: an item is compact when its larger width is below this many sky pitches
+        "freeze_sky": 0,  # 1 = the sky is given and held fixed; only the response and the per-exposure terms are fitted (set by the response-only fit, not by hand)
         # --- variability scales
         "tau_mode": "learned",  # scales of the per-exposure effects: 'learned' (EM) or 'fixed'
         "tau0_code": 0.3,  # starting scale of the per-exposure kernel code
@@ -72,6 +75,7 @@ _INTERNAL_SETTINGS: Mapping[str, Any] = MappingProxyType(
         "coarse_reg_min_ratio": 1.5,  # refuse an exposure whose peak is less than this times the second peak
         "coarse_reg_block": 0.6,  # background block [arcsec] of the high-pass
         "coarse_reg_smooth": 0.1,  # Gaussian width [arcsec] smoothing the high-passed images
+        "coarse_reg_reference": "instrument",  # starting sky of the coarse registration: the reference 'instrument', or the 'visit' with the most training exposures
         "affine_prior": 0.01,  # scale of the prior on the per-exposure affine matrix
         "nuisance_steps": "exposure",  # 'exposure': Adam step of background and stripes scaled by each exposure's own median sigma; 'mean': by the mean sigma
         "stripes": 1,  # row / column stripes for instruments that have them (1 = on)
