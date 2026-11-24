@@ -70,6 +70,10 @@ def test_latents_reproduce_the_warm_start_and_keep_every_amplitude():
     assert torch.allclose(
         torch.logsumexp(dec, 1), torch.logsumexp(free, 1), atol=1e-5
     )  # amplitude: exact
+    pick = torch.tensor([3, 3, 150, 0])
+    assert torch.allclose(
+        sky.log_coeffs(0, pick), dec[pick], atol=1e-6
+    )  # decoding a selection is decoding the table and selecting
     rep = sky.latent_report
     assert (
         rep["latents"] == 3 and rep["rms_log_main_coefficients"] < 0.05

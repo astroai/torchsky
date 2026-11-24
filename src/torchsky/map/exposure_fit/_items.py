@@ -583,11 +583,17 @@ class ItemSky(nn.Module):
             self.fit_latents()
         return self
 
-    def log_coeffs(self, v):
-        """Log spectral coefficients of the items of view v: (n_items, K)."""
+    def log_coeffs(self, v, idx=None):
+        """Log spectral coefficients of the items of view v, (n_items, K), or of the items `idx` only (the decoder is then run on those
+        items alone: the same numbers, without decoding the whole table)."""
         if self.latent_d:
-            return self.la[v][:, None] + self.dec(self.z[v], self.basis.c)
-        return self.lc[v]
+            la, z = (
+                (self.la[v], self.z[v])
+                if idx is None
+                else (self.la[v][idx], self.z[v][idx])
+            )
+            return la[:, None] + self.dec(z, self.basis.c)
+        return self.lc[v] if idx is None else self.lc[v][idx]
 
     def fit_latents(self):
         """Fit amplitude, latents and decoder to the free coefficients `lc` (the warm start). The amplitude is exact (log of the summed
@@ -880,7 +886,7 @@ class ItemSky(nn.Module):
         proj (Q, K): the items' coefficients are projected first (c @ proj^T) and the result is (Q, n, n): the caller's wavelength
         nodes instead of the K spectral coefficients, which is cheaper when Q < K."""
         pos, wid = self.pos[v][idx], self.widths(v)[idx]
-        ang, c = self.ang[v][idx], torch.exp(self.log_coeffs(v)[idx])
+        ang, c = self.ang[v][idx], torch.exp(self.log_coeffs(v, idx))
         if proj is not None:
             c = c @ proj.to(c.dtype).T
         nk = c.shape[1]
