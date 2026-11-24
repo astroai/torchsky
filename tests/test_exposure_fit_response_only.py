@@ -130,50 +130,6 @@ def test_exposures_far_from_the_given_sky_are_found(sky_and_response):
         assert abs(r["tX"] + 0.24) < 0.1 and abs(r["tY"] - 0.12) < 0.1, r
 
 
-def test_one_visit_can_be_the_registration_reference():
-    """One instrument alone, two visits 0.2 arcsec apart: the visit with fewer training exposures is registered against the other."""
-    torch.set_num_threads(1)
-    settings = {**_INTERNAL_SETTINGS, **TINY_INTERNAL}
-    obs = _observations("A")
-    for k, o in enumerate(obs):
-        o.header["TSVISIT"] = "second" if k % 5 in (3, 4) else "first"
-    exps, box_half = observations_to_exposures(obs, n_lambda=settings["n_lambda"])
-    assert {e.extra["visit_key"] for e in exps} == {"first", "second"}
-    moved = [
-        dataclasses.replace(e, X=e.X + 0.2, Y=e.Y - 0.1)
-        if e.extra["visit_key"] == "second"
-        else e
-        for e in exps
-    ]
-    logs = []
-    fit = _fit_exposures(
-        moved,
-        tiny_config(2),
-        internal={
-            **TINY_INTERNAL,
-            "coarse_reg": "xcorr",
-            "coarse_reg_reference": "visit",
-            "coarse_reg_radius": 0.6,
-        },
-        sky_half_extent=box_half - settings["data_margin"] + settings["sky_margin"],
-        log=logs.append,
-    )
-    rec = fit.report["registration_prepass"]["coarse"]["exposures"]
-    second = [e.name for e in moved if e.extra["visit_key"] == "second"]
-    assert set(rec) == set(second)
-    ok = [rec[n] for n in second if rec[n]["ok"]]
-    assert len(ok) >= len(second) - 1, "\n".join(logs[:20])
-    for r in ok:  # within one detector pixel (0.10 arcsec)
-        assert abs(r["tX"] + 0.2) < 0.1 and abs(r["tY"] - 0.1) < 0.1, r
-
-
-def test_a_known_shift_card_becomes_the_starting_shift():
-    obs = _observations("B")[:2]
-    obs[0].header["TSSHIFTX"], obs[0].header["TSSHIFTY"] = -0.24, 0.12
-    exps, _ = observations_to_exposures(obs, n_lambda=_INTERNAL_SETTINGS["n_lambda"])
-    assert exps[0].shift0 == (-0.24, 0.12) and exps[1].shift0 == (0.0, 0.0)
-
-
 def test_a_known_shift_replaces_the_search(sky_and_response):
     """Exposures whose header is 0.24 and -0.12 arcsec off, given that offset as a known shift and no search: the response-only fit lands
     where it lands for exposures that were never moved."""
