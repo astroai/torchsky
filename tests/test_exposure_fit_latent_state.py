@@ -128,6 +128,10 @@ def test_conventions_of_the_state_fields():
         assert (
             float(d.abs().max()) > 1e-5 and float(d.mean((0, 1)).abs().max()) < 1e-6
         )  # no mean displacement per exposure
+        raw = op.state.decode("s_d", op._state(e, LATTICE, lam)[0])
+        det_frame = float(op.tau("s_d")) * (raw - raw.mean((0, 1)))
+        # the pattern is fixed on the detector: on the sky it turns with the exposure's R_e
+        assert torch.allclose(d @ op.e_R[e], det_frame, atol=1e-7)
         tr = [i for i in range(op.E) if op.train_mask[i]]
         before = {k: float(op.tau(k)) * v for k, v in op.state_fields(tr).items()}
         em_update(op, tr, op.cfg)

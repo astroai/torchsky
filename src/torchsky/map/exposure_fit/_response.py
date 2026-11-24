@@ -595,13 +595,15 @@ class FieldOperator(nn.Module):
         )
 
     def state_shift(self, e, xi, lam):
-        """Displacement [arcsec] decoded from the state at positions xi (M, 2) and wavelengths lam (Q,) of exposure e, minus its mean over
-        the exposure's lattice and wavelength nodes (the translation of an exposure stays in its own six numbers): (Q, M, 2)."""
+        """Displacement [arcsec, sky frame] decoded from the state at positions xi (M, 2) and wavelengths lam (Q,) of exposure e: (Q, M, 2).
+        The state gives it in the detector-aligned frame (a pattern fixed on a detector turns on the sky with the roll angle) and it is
+        turned to the sky frame by the exposure's R_e, as the kernel's offsets are. Its mean over the exposure's lattice and wavelength
+        nodes is removed: the translation of an exposure stays in its own six numbers."""
         d = self.state.decode("s_d", self._state(e, xi, lam)[0])
         d0 = self.state.decode(
             "s_d", self._state(e, LATTICE.to(self.dev), lam)[0]
         ).mean((0, 1))
-        return self.tau("s_d") * (d - d0)
+        return self.tau("s_d") * ((d - d0) @ self.e_R[e].T)
 
     def state_fields(self, eids):
         """The decoded fields, before their amplitudes, on the 3 x 3 lattice and the wavelength nodes of each of the exposures eids:
