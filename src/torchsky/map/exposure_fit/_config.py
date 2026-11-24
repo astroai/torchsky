@@ -27,6 +27,20 @@ _INTERNAL_SETTINGS: Mapping[str, Any] = MappingProxyType(
         "spectral_domain": "union",  # 'union': reference domain 0.70-5.30 um widened to cover every filter; 'fixed': the reference domain
         "item_levels": 3,  # coarse-to-fine seeding lattices of the items
         "item_chunk": 0,  # elements (items x patch nodes x K) per rasterisation chunk; 0 = the module default (4 million)
+        # --- one latent sky rendered through each exposure's environment (onesky 2.11); all off by default
+        "item_latents": 0,  # latents per item: the spectral coefficients are decoded from them by one shared network (0 = free coefficients)
+        "item_latent_templates": 16,  # spectral templates of the decoder (continuous functions of wavelength)
+        "item_latent_hidden": 64,  # width of the decoder's two networks
+        "item_latent_fit_steps": 400,  # steps fitting latents and decoder to the warm start
+        "item_lr_latent": 0.02,  # Adam step of the item latents
+        "item_lr_decoder": 0.001,  # Adam step of the spectrum decoder
+        "state_dim": 0,  # size of the instrument state over (detector, position, wavelength, time); 0 = no state
+        "state_hidden": 64,  # width of the state's networks
+        "tau0_state_k": 0.3,  # starting amplitude of the state's kernel-code field
+        "tau0_state_g": 0.02,  # starting amplitude of the state's log-throughput field
+        "tau0_state_d": 0.005,  # starting amplitude of the state's displacement field [arcsec]
+        "state_prior": 1.0,  # weight of the unit Gaussian prior on the fields decoded from the state
+        "noise_poisson": 0,  # 1 = photon noise of the source from the model's signal, for exposures that carry card TSKAPPA
         "item_lr_pos": 0.05,  # Adam step of item positions [sky pitches]
         "item_lr_width": 0.03,  # Adam step of item log widths
         "item_lr_angle": 0.05,  # Adam step of item angles [rad]

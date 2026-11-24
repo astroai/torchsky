@@ -90,6 +90,8 @@ class FieldOperator(nn.Module):
     blur_r2: torch.Tensor
     blur_logw: torch.Tensor
     kc_off: torch.Tensor  # only with the kernel-centroid gauge
+    e_time: torch.Tensor  # only with the instrument state: scaled time of each exposure
+    e_kappa: torch.Tensor  # only with the model-based photon noise: variance per unit signal of each exposure
 
     def __init__(self, cfg, fset, meta, sky, dev):
         """meta: dict of per-exposure lists/arrays: filt, inst, chan, det, train(bool), R (E,2,2), sigbar, det_shape (E,2), shift0 (E,2),
@@ -293,6 +295,42 @@ class FieldOperator(nn.Module):
         self.kc_on = bool(int(getattr(cfg, "kernel_centroid_gauge", 0) or 0))
         if self.kc_on:
             self._init_kernel_centroid(meta, fpix, fdiam)
+        # ---- state of the instrument over (detector, position, wavelength, time) (onesky 2.11): nothing is made when it is off. Made last
+        # and with the global random state put back, so that a fit with the state starts from the same kernel network, codes and items as
+        # the fit without it.
+        self.state_on = int(getattr(cfg, "state_dim", 0) or 0) > 0
+        if self.state_on:
+            from ._state import InstrumentState
+
+            rng = torch.get_rng_state()
+            torch.manual_seed(int(getattr(cfg, "seed", 0)) + 7919)
+            self.state = InstrumentState(
+                n_det,
+                n_inst,
+                m=int(cfg.state_dim),
+                hidden=int(cfg.state_hidden),
+                dh=cfg.dh,
+            )
+            torch.set_rng_state(rng)
+            mjd = np.asarray(meta.get("mjd") or [0.0] * E, np.float64)
+            ref = meta.get("mjd_ref")
+            if (
+                ref is None
+            ):  # the centre and half span of the exposures of the fit, kept with the fit: later exposures use the same scaling
+                lo, hi = float(mjd.min()), float(mjd.max())
+                ref = meta["mjd_ref"] = [0.5 * (lo + hi), max(0.5 * (hi - lo), 1e-3)]
+            self.register_buffer(
+                "e_time", t(np.clip((mjd - ref[0]) / ref[1], -1.5, 1.5), torch.float32)
+            )
+        # ---- photon noise from the model's own signal (onesky 2.5 level N2): variance += kappa_e exp(hp) max(S, 0); off when no exposure
+        # carries a kappa (variance per unit signal, in data units)
+        kap = np.asarray(meta.get("kappa") or [0.0] * E, np.float64)
+        self.pois_on = bool(int(getattr(cfg, "noise_poisson", 0) or 0)) and bool(
+            (kap > 0).any()
+        )
+        if self.pois_on:
+            self.register_buffer("e_kappa", t(kap, torch.float32))
+            self.hp = nn.Parameter(torch.zeros(n_det, len(fset), device=dev))
 
     # ------------------------------------------------------------------ setup helpers
     @staticmethod
@@ -305,6 +343,13 @@ class FieldOperator(nn.Module):
         spec = {"k_exp": (km(cfg.k_exp), cfg.tau0_code)}
         if cfg.amplitude == "structured":
             spec["g_exp"] = (glob, cfg.tau0_g)
+        if (
+            int(getattr(cfg, "state_dim", 0) or 0) > 0
+        ):  # amplitudes of the three fields decoded from the instrument state
+            spec["s_k"] = (glob, float(cfg.tau0_state_k))
+            if cfg.amplitude == "structured":
+                spec["s_g"] = (glob, float(cfg.tau0_state_g))
+            spec["s_d"] = (glob, float(cfg.tau0_state_d))
         return spec
 
     def g_filt(self, f_idx):
@@ -525,7 +570,51 @@ class FieldOperator(nn.Module):
         tg = self.tau("g_exp")
         if tg is not None:
             g = g + tg * self.u[e][:, None]
+        ts = self.tau("s_g") if self.state_on else None
+        if (
+            ts is not None
+        ):  # the state's throughput field, averaged over the lattice: the convention m(lambda) then covers it too
+            g = g + ts * self.state.decode(
+                "s_g", self._state(e, LATTICE.to(self.dev), lamf)
+            )[..., 0].mean(-1)
         return g
+
+    # ------------------------------------------------------------------ the state of the instrument (onesky 2.11)
+    def _state(self, e, xi, lam):
+        """State at the normalised detector positions xi (M, 2) and the wavelengths lam ((L,) shared, or (n, L)) of the exposures e (an
+        index, or (n,) indices): (n, L, M, m)."""
+        e = torch.as_tensor(e, device=self.dev).reshape(-1)
+        n = e.numel()
+        lam = lam[None].expand(n, -1) if lam.dim() == 1 else lam
+        return self.state(
+            self.e_det[e],
+            self.e_inst[e],
+            self.e_time[e],
+            xi[None].expand(n, -1, -1),
+            lam,
+        )
+
+    def state_shift(self, e, xi, lam):
+        """Displacement [arcsec] decoded from the state at positions xi (M, 2) and wavelengths lam (Q,) of exposure e, minus its mean over
+        the exposure's lattice and wavelength nodes (the translation of an exposure stays in its own six numbers): (Q, M, 2)."""
+        d = self.state.decode("s_d", self._state(e, xi, lam)[0])
+        d0 = self.state.decode(
+            "s_d", self._state(e, LATTICE.to(self.dev), lam)[0]
+        ).mean((0, 1))
+        return self.tau("s_d") * (d - d0)
+
+    def state_fields(self, eids):
+        """The decoded fields, before their amplitudes, on the 3 x 3 lattice and the wavelength nodes of each of the exposures eids:
+        {'s_k': (n, Q, 9, dh), 's_g': (n, Q, 9), 's_d': (n, Q, 9, 2) with zero mean per exposure}. What the priors and the update of the
+        amplitudes see."""
+        eids = torch.as_tensor(eids, device=self.dev).reshape(-1)
+        s = self._state(eids, LATTICE.to(self.dev), self.lam[self.e_filt[eids]])
+        out = {"s_k": self.state.decode("s_k", s)}
+        if "s_g" in self.tau.mode:
+            out["s_g"] = self.state.decode("s_g", s)[..., 0]
+        d = self.state.decode("s_d", s)
+        out["s_d"] = d - d.mean((1, 2), keepdim=True)
+        return out
 
     def gauge_mean(self, P):
         """m(lambda) = T-weighted mean of gamma_raw over the reference set at each Lambda node (F17): subtracting it makes the mean
@@ -571,6 +660,11 @@ class FieldOperator(nn.Module):
         tk = self.tau("k_exp")
         if tk is not None:
             h = h + tk * self.codes.z[e][None, None]
+        ts = self.tau("s_k") if self.state_on else None
+        if (
+            ts is not None
+        ):  # the kernel code follows the state: detector, position on it, wavelength inside the band, time
+            h = h + ts * self.state.decode("s_k", self._state(e, xi, self.lam[f])[0])
         return h
 
     def gamma_at(self, e, xi, P):
@@ -584,6 +678,9 @@ class FieldOperator(nn.Module):
         tg = self.tau("g_exp")
         if tg is not None:
             g = g + tg * self.u[e]
+        ts = self.tau("s_g") if self.state_on else None
+        if ts is not None:
+            g = g + ts * self.state.decode("s_g", self._state(e, xi, lam)[0])[..., 0]
         return g - P["m"][f][:, None]
 
     def positions(self, e, X, Y, xi, P, c0=None):
@@ -608,7 +705,10 @@ class FieldOperator(nn.Module):
             ],
             -1,
         )
-        return x + Mx + a[4:6]
+        out = x + Mx + a[4:6]
+        if self.state_on and self.tau("s_d") is not None:
+            out = out + self.state_shift(e, xi, self.lam[self.e_filt[e]])
+        return out
 
     def et(self, e):
         """Device scalar index tensor of exposure e (an int), made once: no host-to-device copy per patch and step."""
@@ -633,7 +733,11 @@ class FieldOperator(nn.Module):
     def sigma(self, e, S, sig_pipe):
         h = 3 * torch.tanh(self.hs[self.e_det[e], self.e_filt[e]] / 3)
         fl = F.softplus(self.floor_raw[self.e_chan[e]])
-        return torch.sqrt((sig_pipe * torch.exp(h)) ** 2 + (fl * S) ** 2)
+        var = (sig_pipe * torch.exp(h)) ** 2 + (fl * S) ** 2
+        if self.pois_on:  # photon noise of the source from the model's own signal, never from the data
+            hp = 3 * torch.tanh(self.hp[self.e_det[e], self.e_filt[e]] / 3)
+            var = var + self.e_kappa[e] * torch.exp(hp) * S.clamp(min=0)
+        return torch.sqrt(var)
 
     def levels_of(self, e):
         return self.levels_ch[
@@ -827,7 +931,15 @@ class FieldOperator(nn.Module):
             / (self.e_sigbar[eids].mean() ** 2)
             * self.cfg.stripe_l2
         )
-        return z + u + aff + st
+        out = z + u + aff + st
+        if self.state_on:  # unit Gaussian prior on the decoded fields (before their amplitudes), at the lattice of these exposures
+            w = float(getattr(self.cfg, "state_prior", 1.0))
+            for name, f in self.state_fields(eids).items():
+                if self.tau(name) is not None:
+                    out = out + w * 0.5 * (
+                        f.pow(2).sum(-1).mean() if f.dim() == 4 else f.pow(2).mean()
+                    )
+        return out
 
     def shift_gauge(self, P):
         """Common shift: mean LEARNED displacement (Omega - X_wcs - shift0) over the training exposures at the 3x3 lattice, all lambda nodes [arcsec]

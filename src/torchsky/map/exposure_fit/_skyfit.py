@@ -438,6 +438,13 @@ class SkyFit(nn.Module):
                 n_views=1,
                 seed=cfg.seed,
             ).to(dev)
+            if int(getattr(cfg, "item_latents", 0) or 0) > 0:
+                sky.enable_latents(
+                    cfg.item_latents,
+                    cfg.item_latent_templates,
+                    cfg.item_latent_hidden,
+                    fit=False,
+                )
             sky.register_buffer("sig_b", torch.zeros(len(fset)).to(dev))
             op = FieldOperator(cfg, fset, meta, sky, dev).to(dev)
             op.load_state_dict(state["operator"], strict=True)

@@ -476,6 +476,23 @@ def em_update(model, tr, cfg):
         new = max(tau * r, 1e-6)
         model.tau.raw[ax].data.fill_(float(torch.log(torch.expm1(torch.tensor(new)))))
         tens.data.mul_(tau / new)
+    if getattr(model, "state_on", False):
+        # the same update for the fields decoded from the instrument state: the root-mean-square of each field over the lattice of the
+        # training exposures goes into its amplitude, and the decoder is divided by it (the product is unchanged)
+        fields = model.state_fields(tr)
+        for ax, f in fields.items():
+            if ax not in model.tau.raw:
+                continue
+            rms = float(f.pow(2).mean().sqrt())
+            if not math.isfinite(rms) or rms <= 0:
+                continue
+            r = max(min(rms, 2.0), 0.5) ** cfg.em_damp
+            tau = float(F.softplus(model.tau.raw[ax]))
+            new = max(tau * r, 1e-6)
+            model.tau.raw[ax].data.fill_(
+                float(torch.log(torch.expm1(torch.tensor(new))))
+            )
+            model.state.rescale(ax, tau / new)
 
 
 def step_rows(opt, tensors, eids, rows=None):
@@ -523,12 +540,15 @@ def sky_optimizer(sky, cfg):
 def make_optimizers(model, cfg):
     op, nuis, taus, skyp = model.param_groups()
     sb = float(model.e_sigbar.mean())
-    noise_ids = {id(model.hs), id(model.floor_raw)}
+    noise = [model.hs, model.floor_raw] + (
+        [model.hp] if getattr(model, "pois_on", False) else []
+    )
+    noise_ids = {id(p) for p in noise}
     op_main = [p for p in op if id(p) not in noise_ids]
     opt_op = torch.optim.Adam(
         [
             {"params": op_main, "lr": cfg.lr_op, "base": cfg.lr_op},
-            {"params": [model.hs, model.floor_raw], "lr": 1e-2, "base": 1e-2},
+            {"params": noise, "lr": 1e-2, "base": 1e-2},
         ]
     )
     opt_nuis = torch.optim.Adam(
@@ -615,6 +635,15 @@ def fit(model, exps, cfg, log=print, history=None, ts=None):
             else ""
         )
     )
+    if getattr(model.sky, "latent_report", None):
+        log(
+            f"latent sky: {model.sky.latent_report} (fit of latents and decoder to the warm-start spectra)"
+        )
+    if getattr(model, "state_on", False) or getattr(model, "pois_on", False):
+        log(
+            f"instrument state: {'on, ' + str(model.state.m) + ' numbers' if model.state_on else 'off'}; photon noise from the model: "
+            f"{'on' if model.pois_on else 'off'}"
+        )
     rec: dict[str, Any] = {"steps": [], "tau": []}
     tr_by_f = {f: v.to(dev) for f, v in ts.pedestal_groups.items()}
     set_prior_pixels(cfg, exps, log)
@@ -1348,6 +1377,8 @@ def adopt_sky(src, exps, fset, cfg, half, dev):
         raise ValueError(
             f"the given sky was fitted with item widths in [{src.floor}, {src.max_width}] arcsec; this fit asks for [{sky.floor}, {sky.max_width}]"
         )
+    if getattr(src, "latent_d", 0):
+        sky.enable_latents(src.latent_d, src.dec.H, src.dec.hidden, fit=False)
     state = {k: v.to(dev) for k, v in src.state_dict().items() if k != "sig_b"}
     missing, unexpected = sky.load_state_dict(state, strict=False)
     if unexpected or [m for m in missing if m != "sig_b"]:
@@ -1393,6 +1424,17 @@ def make_sky(exps, fset, cfg, half, dev, basis=None):
         n_views=1,
         seed=cfg.seed,
     )
+    if int(getattr(cfg, "item_latents", 0) or 0) > 0:
+        # made with the global random state put back: the rest of the model starts as it does without latents
+        rng = torch.get_rng_state()
+        torch.manual_seed(int(cfg.seed) + 104729)
+        sky.enable_latents(
+            cfg.item_latents,
+            cfg.item_latent_templates,
+            cfg.item_latent_hidden,
+            cfg.item_latent_fit_steps,
+        )
+        torch.set_rng_state(rng)
     sky.register_buffer("sig_b", sb)
     return sky, N
 
