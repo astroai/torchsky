@@ -16,10 +16,16 @@ METHOD (per exposure cut)
  4. Peak = highest correlation inside the radius; second peak = highest other local maximum (5 x 5 pixel neighbourhood) farther than 0.1 arcsec
     (at least 3 pixels) from the peak; ratio = peak / second. Sub-pixel position: parabola through the three correlation values along each axis
     around the peak (vertex clipped to +-0.5 pixel).
- 5. An exposure is REFUSED (translation left at its start value, a line in the log) if the peak is below --coarse-reg-min-peak (0.05), the
-    ratio is below --coarse-reg-min-ratio (1.5), or the peak lies within one pixel of the search boundary. Both thresholds are those of the older
+ 5. An exposure is REFUSED (a line in the log) if the peak is below --coarse-reg-min-peak (0.05), the ratio is below --coarse-reg-min-ratio
+    (1.5), or the peak lies within one pixel of the search boundary. Both thresholds are those of the older
     stand-alone pairwise tool (ref_xcorr/register_xcorr.py), whose masking, high-pass, overlap rule and peak finding this follows (re-implemented
     here in torch; the sub-pixel step there is an upsampled Fourier transform, here the parabola asked for).
+ 6. A refused exposure has no known position, and a training exposure at a wrong position puts every source on the sky twice (LMC field,
+    23 Nov 2026: 70 of 220 exposures left at their header position, held-out chi2/N 460). What happens to it is cfg.coarse_reg_refused
+    (settle_refused): 'error' (default) stops the fit and names the exposures; 'visit' gives an exposure whose correlation could not decide
+    (weak or ambiguous peak) the median shift of the accepted exposures of its visit, and still stops the fit for a peak at the search
+    boundary (the shift is then outside the radius: widen it) or for a visit with no accepted exposure; 'keep' leaves the translation at its
+    start value (the behaviour before 24 Nov 2026).
 
 CONVENTIONS (the same as the pre-pass translations, model.affine[:, 4:6] x 0.01 arcsec)
  * Positions are tangent-plane arcsec of the field frame: X toward the WEST, Y toward the NORTH (sky.py / data.py convention); pixel x = column,
@@ -232,7 +238,7 @@ def xcorr_peak(
     elif ratio < min_ratio:
         reason = "ambiguous (second-peak ratio)"
     elif math.hypot(ly, lx) >= radius_px - 1.0:
-        reason = "peak at the search boundary"
+        reason = _BOUNDARY
     return dict(
         ok=reason is None,
         reason=reason,
@@ -298,6 +304,62 @@ def coarse_shift(
 
 
 # ----------------------------------------------------------------------------- in the fit
+_BOUNDARY = "peak at the search boundary"
+
+
+def _visit(e):
+    return str(e.extra.get("visit_key", e.group))
+
+
+def settle_refused(results, policy, radius_arcsec, log=print):
+    """What becomes of the exposures the cross-correlation refused (module docstring, point 6). ``results``: the dicts of coarse_shift with
+    ``name`` and ``visit`` added. Returns {name: (tX, tY) [arcsec]} for the refused exposures that take the median shift of the accepted
+    exposures of their visit (policy 'visit'); raises ValueError when an exposure is left without a position (policies 'error' and 'visit').
+    Exposures of one visit share the guide-star error to first order, but not always: one LMC exposure sits 2.7 arcsec from the rest of its
+    visit, which is why a peak at the search boundary never takes the visit's shift."""
+    policy = str(policy)
+    if policy not in ("error", "visit", "keep"):
+        raise ValueError(
+            f"coarse_reg_refused must be 'error', 'visit' or 'keep', not {policy!r}"
+        )
+    refused = [r for r in results if not r["ok"]]
+    if not refused or policy == "keep":
+        return {}
+    accepted: dict[str, list] = {}
+    for r in results:
+        if r["ok"]:
+            accepted.setdefault(r["visit"], []).append((r["tX"], r["tY"]))
+    taken, fatal = {}, []
+    for r in refused:
+        acc = accepted.get(r["visit"])
+        if policy == "visit" and acc and r["reason"] != _BOUNDARY:
+            t = np.median(np.asarray(acc, np.float64), axis=0)
+            taken[r["name"]] = (float(t[0]), float(t[1]))
+            log(
+                f"coarse registration {r['name']}: takes the median shift ({t[0] * 1e3:+.1f}, {t[1] * 1e3:+.1f}) mas of the "
+                f"{len(acc)} accepted exposure(s) of its visit {r['visit']}"
+            )
+        else:
+            fatal.append(r)
+    if fatal:
+        hint = (
+            f" A peak at the search boundary means the shift is outside the radius of {radius_arcsec} arcsec: widen coarse_reg_radius."
+            if any(r["reason"] == _BOUNDARY for r in fatal)
+            else ""
+        )
+        raise ValueError(
+            f"coarse registration could not place {len(fatal)} exposure(s), and an exposure at a wrong position corrupts the sky: "
+            + ", ".join(
+                f"{r['name']} ({r['reason']}; peak {r['peak']:.3f}, ratio {r['ratio']:.2f})"
+                for r in fatal
+            )
+            + "."
+            + hint
+            + " Remove them, or set coarse_reg_refused to 'visit' or 'keep'."
+        )
+    return taken
+
+
 def _select(exps, cfg, inst_names):
     """Instrument indices to register: --coarse-reg-instruments ('' = every instrument except the reference one of --gauge-ref-inst; 'all'; or a
     comma list of instrument names or indices)."""
@@ -336,22 +398,56 @@ def coarse_register(model, exps, cfg, log=print, ts=None, inst_names=None):
     if getattr(cfg, "coarse_reg", "off") == "off":
         return {}
     t_start = time.perf_counter()
-    sel, ref = _select(exps, cfg, inst_names)
-    if not sel:
-        log(
-            "coarse registration: no instrument to register (one instrument, or the reference instrument only); nothing done"
-        )
-        return {"selected": []}
+    by_visit = str(getattr(cfg, "coarse_reg_reference", "instrument")) == "visit"
+    if by_visit:
+        # one visit is the reference: the one with the most training exposures (ties: first in sorted order). Exposures of one visit share
+        # the guide-star error to first order, so its coadd is sharp; every exposure of the other visits is registered against it.
+        count: dict[str, int] = {}
+        for e in exps:
+            if e.split == "train":
+                v = _visit(e)
+                count[v] = count.get(v, 0) + 1
+        ref_visit = min(count, key=lambda v: (-count[v], v))
+        if len(count) < 2:
+            log("coarse registration: one visit only; nothing done")
+            return {"selected": []}
+        sel = sorted({e.inst for e in exps})
+        refs = sel
+
+        def is_ref(e):
+            return _visit(e) == ref_visit
+
+        def is_sel(e):
+            return _visit(e) != ref_visit
+    else:
+        sel, ref = _select(exps, cfg, inst_names)
+        if not sel:
+            log(
+                "coarse registration: no instrument to register (one instrument, or the reference instrument only); nothing done"
+            )
+            return {"selected": []}
+        refs = [i for i in sorted({e.inst for e in exps}) if ref < 0 or i == ref]
+
+        def is_ref(e):
+            return e.inst in refs
+
+        def is_sel(e):
+            return e.inst in sel
+
     ts = ts or TileSet.single(model, exps, cfg, log)
-    refs = [i for i in sorted({e.inst for e in exps}) if ref < 0 or i == ref]
-    if not any(e.inst in refs and e.split == "train" for e in exps):
+    if not any(is_ref(e) and e.split == "train" for e in exps):
         raise SystemExit(
             "--coarse-reg: no training exposure of the reference instrument to build the starting sky from"
         )
     nf = len(model.fset)
-    have = sorted({e.filt for e in exps if e.inst in refs and e.split == "train"})
+    have = sorted({e.filt for e in exps if is_ref(e) and e.split == "train"})
     log(
-        f"coarse registration (xcorr): instruments {sel} against a sky built from instrument(s) {refs} (filters {have}), radius {cfg.coarse_reg_radius} arcsec, "
+        (
+            f"coarse registration (xcorr): every exposure outside visit {ref_visit} against a sky built from that visit's {count[ref_visit]} training exposures "
+            if by_visit
+            else f"coarse registration (xcorr): instruments {sel} against a sky built from instrument(s) {refs} "
+        )
+        + f"(filters {have}), radius {cfg.coarse_reg_radius} arcsec, "
         f"min peak {cfg.coarse_reg_min_peak}, min second-peak ratio {cfg.coarse_reg_min_ratio}"
     )
     sc = model.aff_scale[4:6]
@@ -360,9 +456,7 @@ def coarse_register(model, exps, cfg, log=print, ts=None, inst_names=None):
     best = {}
     for k in ts.keys:
         ts.activate(k)
-        ref_cuts = [
-            e for e in exps if e.tile == k and e.split == "train" and e.inst in refs
-        ]
+        ref_cuts = [e for e in exps if e.tile == k and e.split == "train" and is_ref(e)]
         if not ref_cuts:
             continue
         sk = ts.skies[k]
@@ -371,7 +465,7 @@ def coarse_register(model, exps, cfg, log=print, ts=None, inst_names=None):
         )  # starting sky: reference instrument only
         x0 = -(sk.N - 1) / 2 * sk.pitch
         for e in exps:
-            if e.tile != k or e.inst not in sel:
+            if e.tile != k or not is_sel(e):
                 continue
             # CHOICE: no rendering through a kernel and no colour model. The starting image of the nearest reference band (by pivot wavelength, in
             # ln wavelength) is resampled (bilinear) at the header positions of the exposure's pixels (translation zero); valid where that band's
@@ -430,7 +524,21 @@ def coarse_register(model, exps, cfg, log=print, ts=None, inst_names=None):
                 )
             ):
                 best[e.eid] = r
+    taken = settle_refused(
+        list(best.values()),
+        getattr(cfg, "coarse_reg_refused", "error"),
+        cfg.coarse_reg_radius,
+        log,
+    )
     for eid, r in sorted(best.items()):
+        if r["name"] in taken:
+            r["from_visit"] = list(taken[r["name"]])
+            model.affine.data[eid, 4:6] = (
+                torch.tensor(
+                    taken[r["name"]], dtype=model.affine.dtype, device=model.dev
+                )
+                / sc
+            )
         if r["ok"]:
             model.affine.data[eid, 4:6] = (
                 torch.tensor(
@@ -444,7 +552,7 @@ def coarse_register(model, exps, cfg, log=print, ts=None, inst_names=None):
             )
         else:
             log(
-                f"coarse registration {r['name']}: REFUSED ({r['reason']}); peak {r['peak']:.3f}, ratio {r['ratio']:.2f}; translation left at 0"
+                f"coarse registration {r['name']}: REFUSED ({r['reason']}); peak {r['peak']:.3f}, ratio {r['ratio']:.2f}"
             )
         out[r["name"]] = {
             k: (float(v) if isinstance(v, (float, np.floating)) else v)
@@ -507,7 +615,7 @@ def coarse_register(model, exps, cfg, log=print, ts=None, inst_names=None):
         log(
             "WARNING: coarse registration refused "
             + str(nref)
-            + " exposure(s), translation left at its starting value (weak or ambiguous correlation peak: peak < "
+            + f" exposure(s) ({len(taken)} given the shift of their visit, the others left at their starting value; weak or ambiguous correlation peak: peak < "
             f"{cfg.coarse_reg_min_peak} or peak / second peak < {cfg.coarse_reg_min_ratio}, or peak at the search boundary): "
             + ", ".join(
                 f"{r['name']} (peak {r['peak']:.3f}, ratio {r['ratio']:.2f})"

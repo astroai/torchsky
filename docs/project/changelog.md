@@ -7,8 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `torchsky.map.exposure_fit` (experimental): `ProductSolver`, passed as
+  `SkyFit.product(..., solver=)`, selects how the normal equations of the sky
+  product are solved. `ProductSolver.for_real_data()` holds the settings that
+  converged on real multi-filter fields: a Fourier preconditioner per filter,
+  double-precision solver vectors and background blocks, an orthonormal
+  background basis, optional restriction of the solve to band images on a
+  coarser grid, operator checks, and a convergence test. `SkyProduct` gains
+  `converged` and `change_sigma`; a Gauss-Newton step that does not converge
+  is no longer applied when the solver has an acceptance tolerance. The
+  default solver and its numbers are unchanged.
+- `split_halves` divides the training exposures into two halves with equal
+  numbers per filter for the half test, and `half_difference` now also
+  reports the pulls in empty sky and on sources and fits what two fits
+  disagree on in common (flux scale, shift, width), with the calibration term
+  that the source-to-source spread implies.
+- `torchsky.map.exposure_fit`: the coarse registration can take one visit as
+  its reference (private setting `coarse_reg_reference="visit"`), for a field
+  of one instrument observed in several visits whose header positions differ.
+  Two optional header cards are read: `TSVISIT` (exposures that share a
+  pointing error) and `TSSHIFTX`, `TSSHIFTY` (a known correction in arcsec
+  added to the header positions before anything is fitted).
+
 ### Changed
 
+- `torchsky.map.exposure_fit`: an exposure that the coarse registration
+  cannot place now stops the fit with an error that names it (private setting
+  `coarse_reg_refused="error"`, the default). It used to stay in the fit at
+  its header position, which puts every source on the sky twice. `"visit"`
+  gives an exposure whose correlation could not decide the median shift of
+  its visit, and still stops for a peak at the search boundary; `"keep"` is
+  the earlier behaviour.
 - numpy 2.0 is the minimum (`numpy>=2.0`). The old `numpy>=1.20` floor was
   wrong: the bandpass integration calls `np.trapezoid`, which numpy 1.x lacks,
   and numpy 1.x has no Python 3.12 wheels before 1.26.
