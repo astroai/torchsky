@@ -238,9 +238,10 @@ def _row_shift_of_a_missed_bright_pixel(fit):
 
 def test_held_out_stripes_are_weighted_by_the_models_noise_when_it_is_on():
     """With the photon noise of the model on, the input noise is the blank-sky level: a mean weighted by it gives the misfit of a bright
-    pixel full weight in its row. The stripes then use the model's noise, which is larger where the model has signal."""
+    pixel full weight in its row. The stripes then use the model's noise, which is larger where the model has signal, and the fit's own
+    Huber loss, which bounds what one pixel missed by 1000 sigma can do."""
     got, flat = _row_shift_of_a_missed_bright_pixel(_fit(1, noise_poisson=1))
-    assert 0 < got < 0.7 * flat
+    assert 0 <= got < 0.05 * flat
     got, flat = _row_shift_of_a_missed_bright_pixel(
         _fit(1)
     )  # off: the stripes are weighted by the input noise, as before

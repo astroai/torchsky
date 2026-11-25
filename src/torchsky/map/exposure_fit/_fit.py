@@ -1204,6 +1204,15 @@ def predict_exposure(model, e, P, cfg, tile=None, fit_half=None):
         for _ in range(3):
             rows = ((r - cols[None]) * iv).sum(1) / iv.sum(1).clamp(min=1e-30)
             cols = ((r - rows[:, None]) * iv).sum(0) / iv.sum(0).clamp(min=1e-30)
+        if model.pois_on and cfg.loss == "huber":
+            # The fit's loss is Huber, and the pipeline error (large where the data are bright) no longer shields the means from a pixel
+            # the model misses by far (an unflagged cosmic ray: 2000 sigma of blank sky). The stripes are then the minimum of the fit's own
+            # loss: the same alternation, each pixel reweighted by min(1, delta / |pull|).
+            for _ in range(8):
+                z = (r - rows[:, None] - cols[None]).abs() * iv.sqrt()
+                w = iv * (cfg.huber_delta / z.clamp(min=cfg.huber_delta))
+                rows = ((r - cols[None]) * w).sum(1) / w.sum(1).clamp(min=1e-30)
+                cols = ((r - rows[:, None]) * w).sum(0) / w.sum(0).clamp(min=1e-30)
         m = m + rows[:, None] + cols[None]
         # size of the closed-form stripes (they absorb any row / column structure of the residual, source misfit included): reported only
         sbar = float(e.sig[v].median()) if bool(v.any()) else float("nan")
