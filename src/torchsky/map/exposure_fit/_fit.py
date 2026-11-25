@@ -1194,7 +1194,10 @@ def predict_exposure(model, e, P, cfg, tile=None, fit_half=None):
         v = e.valid & pv
         if fit_half is not None:
             v = v & (half_map(e) == fit_half)
-        iv = torch.where(v, 1.0 / e.sig**2, torch.zeros_like(e.sig))
+        # weights of the row / column means: the noise the fit itself used. With the model's photon noise on, the input noise is the
+        # blank-sky level alone, and weighting by it would give the misfit of a bright star full weight in its whole row and column.
+        sw = model.sigma(model.et(e.eid), S, e.sig) if model.pois_on else e.sig
+        iv = torch.where(v, 1.0 / sw**2, torch.zeros_like(e.sig))
         r = torch.where(v, e.d - m, torch.zeros_like(m))
         rows = torch.zeros(ny, device=m.device)
         cols = torch.zeros(nx, device=m.device)

@@ -5,17 +5,19 @@ position, wavelength and time, and the photon noise of the source taken from the
 Checked: the latents reproduce the warm-start spectra and keep every item's amplitude exactly; a fit with the state on starts as the fit
 without it; the conventions hold (the state's displacement has zero mean per exposure, the update of an amplitude leaves its field
 unchanged); a fit with everything on runs, improves, and survives a save and a load; the noise term adds variance where the model has
-signal and nowhere else.
+signal and nowhere else; the row and column stripes of a held-out exposure are weighted by the model's noise when it is on.
 """
+
+import dataclasses
 
 import torch
 
 from torchsky.map.exposure_fit import SkyFit
-from torchsky.map.exposure_fit._fit import em_update
+from torchsky.map.exposure_fit._fit import em_update, predict_exposure
 from torchsky.map.exposure_fit._items import ItemSky, RBFBasis
 from torchsky.map.exposure_fit._predict import _predict_record
 from torchsky.map.exposure_fit._response import LATTICE
-from torchsky.map.exposure_fit._skyfit import _fit_exposures
+from torchsky.map.exposure_fit._skyfit import _fit_exposures, _module_state
 
 from _exposure_fit_common import TINY_INTERNAL, tiny_config, tiny_field
 
@@ -201,3 +203,45 @@ def test_photon_noise_follows_the_model_signal_only():
     assert not _fit(
         1
     ).operator.pois_on  # off by default, even with the constants on the exposures
+
+
+def _row_shift_of_a_missed_bright_pixel(fit):
+    """Stripes solved on data equal to the model plus one bright pixel missed by far: the offset its row receives, and the offset it would
+    receive from a mean weighted by the input noise alone."""
+    op, cfg = fit.operator, fit.operator.cfg
+    ex = _held(fit, _field())[0]
+    eid = fit.exposure_names.index(ex.name)
+    with (
+        _module_state(domain=fit._domain(), item_chunk=cfg.item_chunk),
+        torch.no_grad(),
+    ):
+        P = {k: v.detach() for k, v in op.prepare().items()}
+        e0 = dataclasses.replace(
+            ex, eid=eid, cid=eid, extra=dict(ex.extra), stripes=False
+        )
+        m0, pv, S = predict_exposure(op, e0, P, cfg)
+        ok = e0.valid & pv
+        y, x = divmod(
+            int(torch.where(ok, S, torch.full_like(S, -1e30)).argmax()), S.shape[1]
+        )
+        miss = 1000.0 * float(e0.sig[y, x])
+        d = torch.where(ok, m0, e0.d)
+        d[y, x] += miss
+        m1, _, _ = predict_exposure(
+            op, dataclasses.replace(e0, d=d, stripes=True), P, cfg
+        )
+        others = ok[y].clone()
+        others[x] = False
+        iv = torch.where(ok, 1.0 / e0.sig**2, torch.zeros_like(e0.sig))
+        return float((m1 - m0)[y][others].mean()), miss * float(iv[y, x] / iv[y].sum())
+
+
+def test_held_out_stripes_are_weighted_by_the_models_noise_when_it_is_on():
+    """With the photon noise of the model on, the input noise is the blank-sky level: a mean weighted by it gives the misfit of a bright
+    pixel full weight in its row. The stripes then use the model's noise, which is larger where the model has signal."""
+    got, flat = _row_shift_of_a_missed_bright_pixel(_fit(1, noise_poisson=1))
+    assert 0 < got < 0.7 * flat
+    got, flat = _row_shift_of_a_missed_bright_pixel(
+        _fit(1)
+    )  # off: the stripes are weighted by the input noise, as before
+    assert 0.9 * flat < got < 1.1 * flat
