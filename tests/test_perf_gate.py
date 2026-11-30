@@ -216,3 +216,45 @@ def test_gate_match_nearest_on_concentrated_catalogue() -> None:
 
     max_s = float(os.environ.get("TORCHSKY_PERF_GATE_KNN_S", "5.0"))
     assert _median_seconds(run, iters=1) < max_s
+
+
+def test_gate_native_spectral_operator_scales_with_knots_under_support() -> None:
+    """Eight BOSS-like spectra on the planned v2 knot vector (63k coefficients).
+
+    The operator holds one entry per pixel and basis function under the LSF
+    support, so a finely knotted window (RVS, 7 km/s) costs only its pixels.
+    """
+    import math
+
+    from torchsky.spectral_operator import (
+        knot_vector,
+        native_operator,
+        pixel_response,
+        sigma_u_from_wdisp,
+    )
+
+    knots = knot_vector(
+        [(450.0, 10400.0, 20.0), (8450.0, 8720.0, 7.0), (15100.0, 17000.0, 3.7)],
+        u_min=math.log(450.0),
+        u_max=math.log(17000.0),
+    )
+    n_spec, n_pix = 8, 4600
+    edges = math.log(3600.0) + torch.arange(n_pix + 1, dtype=torch.float64) * (
+        1e-4 * math.log(10.0)
+    )
+    response = pixel_response(
+        edges.expand(n_spec, -1),
+        sigma_u_from_wdisp(torch.ones(n_spec, n_pix, dtype=torch.float64)),
+    )
+    zeta = torch.full((n_spec,), 1e-4, dtype=torch.float64)
+    op = native_operator(knots, response, zeta)
+    # 69 km/s pixels, ±6σ, 20 km/s knots: about 45 + 4 entries; 7 km/s: ~130.
+    per_pixel = torch.bincount(op.row, minlength=n_spec * n_pix)
+    assert float(per_pixel.float().mean()) < 60.0
+    assert int(per_pixel.max()) < 160
+
+    def run() -> None:
+        native_operator(knots, response, zeta)
+
+    max_s = float(os.environ.get("TORCHSKY_PERF_GATE_NATIVE_OPERATOR_S", "4.0"))
+    assert _median_seconds(run) < max_s

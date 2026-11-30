@@ -322,6 +322,18 @@ tier = "core"
 related = ["spectra/spectral-axes.md"]
 
 [[namespace]]
+name = "torchsky.spectral_operator"
+slug = "spectral-operator"
+tier = "experimental"
+related = ["spectra/spectral-axes.md"]
+
+[[namespace]]
+name = "torchsky.redshift_scan"
+slug = "redshift-scan"
+tier = "experimental"
+related = ["spectra/kinematics.md"]
+
+[[namespace]]
 name = "torchsky.encoders"
 slug = "encoders"
 tier = "experimental"
