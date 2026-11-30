@@ -876,7 +876,15 @@ def test_native_operator_adjoint_and_broadcasting() -> None:
         assert wc.shape == y_shape
         lhs = (wc * y).sum()
         rhs = (c.expand(*y_shape[:-1], n_c) * wty).sum()
-        torch.testing.assert_close(lhs, rhs, rtol=1e-12, atol=0)
+        # Both sides sum the same n products w_pj c_j y_p in different orders, so
+        # each is within gamma_n = n u / (1 - n u) of sum |w_pj c_j y_p| of the exact
+        # value (Higham, Accuracy and Stability of Numerical Algorithms, sec. 3.1).
+        # A relative tolerance on lhs alone fails when the sum cancels (macOS arm64:
+        # 6.7e-16 absolute, 1.9e-12 relative).
+        n = op.weight.numel() * (y.numel() // (math.prod(op.batch_shape) * op.n_pixels))
+        u = torch.finfo(F64).eps / 2
+        scale = (replace(op, weight=op.weight.abs()).apply(c.abs()) * y.abs()).sum()
+        assert float((lhs - rhs).abs()) <= 2 * n * u / (1 - n * u) * float(scale)
     # The dense matrix from the identity matches the per-spectrum rows.
     dense = single.apply(torch.eye(n_c, dtype=F64)).T
     c = torch.randn(n_c, generator=gen, dtype=F64)
@@ -1205,6 +1213,10 @@ def _band_case(
     if outside == "zero":
         # The last spectrum runs off the right end of the domain.
         edges[2] = _pixel_grid(40, u0=math.log(8770.0))
+    if torch.device(device).type == "mps":
+        # The operator's coordinates are float64, which MPS does not have; the module
+        # documents MPS as unsupported.
+        pytest.skip("spectral_operator needs float64; MPS has none")
     response = pixel_response(edges.to(device), sigma.to(device), mask=mask.to(device))
     return knots.to(device), response, zeta.to(device)
 
