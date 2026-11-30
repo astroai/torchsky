@@ -12,6 +12,7 @@ import warnings
 
 from .tpv import TPV
 from .sip import SIP
+from .spectral import _SPECTRAL_HEADER_KEYS
 from .legacy import (
     extract_zpx_params,
 )
@@ -94,11 +95,9 @@ class _HeaderParseMixin:
 
     def _infer_wcs_naxis(self, header: Dict[str, Any]) -> int:
         key = self._alt_key("WCSAXES")
-        if key in header:
-            return int(header[key])
-        if "WCSAXES" in header and not self.wcs_key:
-            return int(header["WCSAXES"])
-        return int(header.get("NAXIS", 2))
+        return max(
+            int(header.get("NAXIS", 0)), int(header.get(key, header.get("NAXIS", 2)))
+        )
 
     def _infer_pixel_shape(self, header: Dict[str, Any]) -> tuple[int, ...] | None:
         naxis = int(header.get("NAXIS", self.naxis))
@@ -127,10 +126,12 @@ class _HeaderParseMixin:
             self.wcs_params[f"CDELT{i}"] = float(
                 self._header_get(header, f"CDELT{i}", 1.0)
             )
-            if self._header_has(header, f"CUNIT{i}"):
-                self.wcs_params[f"CUNIT{i}"] = str(
-                    self._header_get(header, f"CUNIT{i}", "")
-                )
+            for prefix in ("CUNIT", "CNAME"):
+                key = f"{prefix}{i}"
+                if self._header_has(header, key):
+                    self.wcs_params[key] = str(
+                        self._header_get(header, key, "")
+                    ).strip()
 
     def _supported_celestial_codes(self) -> frozenset[str]:
         # TAB: celestial axes backed by -TAB lookup tables.
@@ -365,6 +366,7 @@ class _HeaderParseMixin:
         self._parse_wat(header)
         self._parse_sip(header)
         self._parse_spectral_metadata(header)
+        self._parse_tabular_metadata(header)
         self._parse_temporal_metadata(header)
         self._parse_celestial_metadata(header)
         for key in (
@@ -380,17 +382,24 @@ class _HeaderParseMixin:
                 self.wcs_params[key] = header[key]
 
     def _parse_spectral_metadata(self, header: Dict[str, Any]) -> None:
-        for key in (
-            "RESTFRQ",
-            "RESTFREQ",
-            "RESTWAV",
-            "SPECSYS",
-            "SSYSOBS",
-            "SSYSSRC",
-            "VELREF",
-        ):
+        for key in _SPECTRAL_HEADER_KEYS:
             if self._header_has(header, key):
                 self.wcs_params[key] = self._header_get(header, key)
+
+    def _parse_tabular_metadata(self, header: Dict[str, Any]) -> None:
+        for axis in range(1, self.naxis + 1):
+            if (
+                not str(self.wcs_params.get(f"CTYPE{axis}", ""))
+                .strip()
+                .upper()
+                .endswith("-TAB")
+            ):
+                continue
+            for prefix, start, stop in (("PS", 0, 4), ("PV", 1, 4)):
+                for number in range(start, stop):
+                    key = f"{prefix}{axis}_{number}"
+                    if self._header_has(header, key):
+                        self.wcs_params[key] = self._header_get(header, key)
 
     def _parse_celestial_metadata(self, header: Dict[str, Any]) -> None:
         for key in ("RADESYS", "RADECSYS", "EQUINOX", "EPOCH"):
@@ -411,9 +420,11 @@ class _HeaderParseMixin:
             "DATE-OBS",
             "DATE-BEG",
             "DATE-END",
+            "DATE-AVG",
             "MJD-OBS",
             "MJD-BEG",
             "MJD-END",
+            "MJD-AVG",
             "EXPOSURE",
             "TELAPSE",
             "OBSGEO-X",
@@ -423,5 +434,8 @@ class _HeaderParseMixin:
             "OBSGEO-B",
             "OBSGEO-H",
         ):
-            if self._header_has(header, key):
+            if key.startswith("OBSGEO-") or key in {"MJD-AVG", "DATE-AVG"}:
+                if key in header:
+                    self.wcs_params[key] = header[key]
+            elif self._header_has(header, key):
                 self.wcs_params[key] = self._header_get(header, key)

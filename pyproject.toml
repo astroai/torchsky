@@ -111,6 +111,12 @@ tle = [
 gwcs = [
     "gwcs>=0.18",
 ]
+spectral_fit = [
+    "torchregress>=0.3.0",
+]
+gaia_xp = [
+    "torchgaiaxp>=0.3.0",
+]
 
 # Configuration for the scikit-build-core build system.
 [tool.scikit-build]
