@@ -262,6 +262,36 @@ tier = "core"
 related = ["spectra/spectral-axes.md"]
 
 [[namespace]]
+name = "torchsky.spectral_response"
+slug = "spectral-response"
+tier = "core"
+related = ["spectra/responses.md", "spectra/spectral-axes.md"]
+
+[[namespace]]
+name = "torchsky.spectral_measure"
+slug = "spectral-measure"
+tier = "core"
+related = ["spectra/responses.md", "maps/cubes.md"]
+
+[[namespace]]
+name = "torchsky.spectral_fit"
+slug = "spectral-fit"
+tier = "core"
+related = ["spectra/responses.md"]
+
+[[namespace]]
+name = "torchsky.spectral_batch"
+slug = "spectral-batch"
+tier = "core"
+related = ["spectra/survey-spectra.md"]
+
+[[namespace]]
+name = "torchsky.spectral_survey"
+slug = "spectral-survey"
+tier = "core"
+related = ["spectra/survey-spectra.md"]
+
+[[namespace]]
 name = "torchsky.spectrophotometry"
 slug = "spectrophotometry"
 tier = "core"

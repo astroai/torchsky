@@ -621,12 +621,18 @@ class CubeResult:
         return self.spectral_axis.to_wavelength()
 
     def to_data_cube(self) -> DataCube:
+        """Expose the cube with its measurement quality and covariance."""
         return DataCube(
             data=self.data,
             spectral_axis=self.spectral_axis,
             spatial_wcs=self.spatial_wcs,
+            ivar=self.inverse_variance,
+            mask=self.usability_mask,
             header=self.header,
             spectral_axis_index=0,
+            dq=self.dq,
+            covariance=self.covariance,
+            value_unit=self.header.get("BUNIT"),
         )
 
     @property
