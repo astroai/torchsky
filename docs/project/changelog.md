@@ -123,6 +123,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   slower than a cached transpose (1.6 / 8 / 24 ms) but needs no 0.15 / 0.8 /
   1.9 s transpose build, so the transpose pays off only after about 10–13
   adjoints per build; with 16 columns it pays off at once.
+- `render_gaussian_items` and `GaussianItemScene` (experimental) accept
+  `pixel_integration="quadrature"`: each fine-grid pixel's cell integral is
+  evaluated with 4x4 Gauss-Legendre nodes instead of the 1/12 pixel^2
+  covariance term, within 2e-4 of the peak down to a width of 0.35 pixels and
+  5e-6 at 0.5 pixels, where the covariance term is off by about 2%. Items on
+  coarser pyramid levels keep the covariance term. `True`/`"variance"` stays
+  the default and `False`/`"none"` point-samples.
 
 ### Changed
 
