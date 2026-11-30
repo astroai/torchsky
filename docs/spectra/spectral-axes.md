@@ -5,9 +5,10 @@ electromagnetic spectrum. The same axis can be written as wavelength
 \(\lambda\), frequency \(\nu = c/\lambda\), photon energy \(E = h\nu\),
 wavenumber \(1/\lambda\), or, relative to a rest frequency, as a velocity.
 [`SpectralAxis`](../reference/spectral.md#torchsky.spectral.SpectralAxis) holds
-the sample values as a tensor together with a FITS-style type (`WAVE`, `AWAV`
-for air wavelength, `FREQ`, `ENER`, `WAVN`, `VRAD`, `VOPT`, `VELO`) and a unit,
-and converts between them on the tensor's device.
+the sample values as a tensor together with a FITS spectral type and unit.
+It handles `WAVE`, `AWAV` for air wavelength, `FREQ`, `ENER`, `WAVN`,
+`VRAD`, `VOPT`, `VELO`, `ZOPT`, and `BETA`. The axis retains the declared
+rest coordinate and spectral reference system.
 
 Use this page to hold spectra and cubes in memory, convert axis types, and move
 a spectrum onto another grid without losing flux. Shifting a spectrum by a
@@ -48,8 +49,9 @@ instead, so pass `bin_edges` for them.
 
 ## Assumptions and Accuracy
 
-- Values are flux *densities* (per Angstrom, per Hz, ...), not counts per pixel.
-  To rebin counts, divide by the bin widths first and multiply back afterwards.
+- `flux_conserving_rebin` takes densities per unit of the integration coordinate.
+  Use `input_kind="integral"` with a [spectral response plan](responses.md) for
+  per-channel counts or other bin-integrated quantities.
 - Within a bin the density is assumed constant. Rebinning to coarser bins is
   exact under that assumption; rebinning to finer bins cannot recover structure
   that the input bins averaged away.
@@ -145,8 +147,10 @@ rebins in a single call.
 
 [`spectral_axis_from_header`](../reference/spectral.md#torchsky.spectral.spectral_axis_from_header)
 finds the spectral `CTYPEn` and returns the axis with the tensor dimension it
-belongs to; [`spectral_bin_edges_from_header`](../reference/spectral.md#torchsky.spectral.spectral_bin_edges_from_header)
-returns edges by the midpoint rule.
+belongs to. [`spectral_bin_edges_from_header`](../reference/spectral.md#torchsky.spectral.spectral_bin_edges_from_header)
+evaluates the calibrated WCS at channel boundaries. Sampled coordinates
+without an explicit edge transform use midpoint estimates. Select an
+alternate header with `key` or disambiguate a one-based FITS `fits_axis`.
 
 <!-- docs: run -->
 ```python
@@ -165,6 +169,18 @@ assert edges[0].item() == 4999.0 and edges[-1].item() == 5009.0
 Tabular (`-TAB`) and non-linear spectral axes are decoded by the
 [WCS](../coordinates/index.md#spectral-and-temporal-axes); pass the decoded
 `tables` through the same functions.
+
+Use the full WCS for coupled spatial and spectral coordinates. With
+FITS vector-image or pixel-list WCS keywords, `WCS.from_table_header` accepts
+the selected column numbers and already-decoded coordinate cells. A vector
+image can supply its row-varying Greenbank values with the same named row
+mapping. WCS cross-reference labels resolve within that table and row.
+Read the header and table with TorchFITS. Axis frame conversions use explicit
+FITS metadata or a supplied observer/source velocity and line of sight.
+
+`SpectralReader.read_spectrum_1d` accepts scalar sample rows or a single
+vector-valued spectrum row. Specify the coordinate and flux column names.
+For a standard-deviation column use `error_col` to produce inverse variance.
 
 ### Spectra and Cubes in Memory
 

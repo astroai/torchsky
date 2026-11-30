@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Torch-native spectral response plans for conservative rebinning, point
+  interpolation, and banded line-spread functions, with adjoints, support,
+  flags, and matrix-free covariance. Spectrum and cube methods use these
+  plans to preserve coverage and uncertainty through physical regridding.
+- Spectral window measurements, radio moments and brightness conversion,
+  Stokes and restoring-beam metadata, detector extraction and weighted
+  spectral fitting, and byte-bounded dense and ragged survey batches.
+- Chunked native template search and bounded Gaussian line and tied multiplet
+  refinement with response folding and TorchRegress objectives.
+- TorchFITS-backed SPHEREx exposure and Gaia spectral adapters. The Gaia
+  coefficient adapter uses release-specific TorchGaiaXP calibrations. Robust
+  fitting is available through the TorchRegress fitting extra.
+- Sparse SPHEREx point-source observation operators combine a calibrated
+  spectral response with native ePSF sampling and use the same quadrature
+  operator as continuous sky models.
+- Spectral WCS discovery preserves FITS velocity conventions, alternate
+  axes, declared rest coordinates and reference frames. Calibrated channel
+  edges use the pixel boundary transform, including tabular grids.
+
 - `torchsky.map.exposure_fit` (experimental): `ProductSolver`, passed as
   `SkyFit.product(..., solver=)`, selects how the normal equations of the sky
   product are solved. `ProductSolver.for_real_data()` holds the settings that

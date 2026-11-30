@@ -1417,3 +1417,390 @@ def test_tabular_tables_accept_torchfits_hdu_list() -> None:
         assert torch.allclose(
             world, torch.tensor([100.0, 200.0, 300.0], dtype=torch.float64)
         )
+
+
+def test_spherex_style_alternate_packed_fits_lookup(tmp_path) -> None:
+    from torchfits.hdu import HDUList, Header, TableHDU, TensorHDU
+
+    header = Header(
+        {
+            "CTYPE1": "RA---TAN",
+            "CTYPE2": "DEC--TAN",
+            "WCSAXESW": 2,
+            "CTYPE1W": "WAVE-TAB",
+            "CTYPE2W": "WAVE-TAB",
+            "CNAME1W": "Wavelength",
+            "CNAME2W": "Bandwidth",
+            "CUNIT1W": "um",
+            "CUNIT2W": "um",
+            "CRPIX1W": 1,
+            "CRPIX2W": 1,
+            "CRVAL1W": 1,
+            "CRVAL2W": 1,
+            "PV1_3W": 1,
+            "PS2_3W": 2,
+            "PS1_0W": "WCS-WAVE",
+            "PS2_0W": "WCS-WAVE",
+            "PS1_1W": "VALUES",
+            "PS2_1W": "VALUES",
+            "PS1_2W": "X",
+            "PS2_2W": "Y",
+        }
+    )
+    x = torch.tensor([1.0, 4.0, 10.0], dtype=torch.float64)
+    y = torch.tensor([1.0, 7.0], dtype=torch.float64)
+    xx, yy = torch.meshgrid(x, y, indexing="xy")
+    values = torch.stack((10.0 + xx + yy / 3, 20.0 + yy + xx / 5), dim=-1)
+    table = TableHDU(
+        {"X": x[None, :], "Y": y[None, :], "VALUES": values.reshape(1, -1)},
+        header=Header({"EXTNAME": "WCS-WAVE", "TDIM3": "(2,3,2)"}),
+    )
+    path = tmp_path / "spherex-style.fits"
+    HDUList([TensorHDU(torch.zeros(7, 10), header=header), table]).write(str(path))
+    wcs = _wcs_from_fits(path, key="W")
+    assert wcs.world_axis_names == ("Wavelength", "Bandwidth")
+    assert wcs.to_header()["PS1_1W"] == "VALUES"
+    pixels = torch.tensor([[-0.5, 1.0], [2.2, 2.7], [5.0, 6.1]], dtype=torch.float64)
+    fits_x, fits_y = (pixels + 1).unbind(-1)
+    expected = torch.stack((10 + fits_x + fits_y / 3, 20 + fits_y + fits_x / 5), dim=-1)
+    torch.testing.assert_close(wcs.pixel_to_world(pixels), expected)
+    separate = wcs.pixel_to_world(*pixels.unbind(-1))
+    torch.testing.assert_close(torch.stack(separate, dim=-1), expected)
+    torch.testing.assert_close(wcs.world_to_pixel(expected), pixels, atol=1e-8, rtol=0)
+
+
+@pytest.mark.parametrize("virtual_axis_offset", [0.0, 0.25])
+def test_fits_packed_three_pixel_four_world_axes(tmp_path, virtual_axis_offset) -> None:
+    from torchfits.hdu import HDUList, Header, TableHDU, TensorHDU
+    from torchsky.spectral import spectral_axis_from_header
+
+    header = Header(
+        {
+            "WCSAXES": 4,
+            "CTYPE1": "RA---TAN",
+            "CTYPE2": "DEC--TAN",
+            "CRPIX1": 1,
+            "CRPIX2": 1,
+            "CRVAL1": 30,
+            "CRVAL2": 15,
+            "CDELT1": -0.01,
+            "CDELT2": 0.01,
+            "CTYPE3": "WAVE-TAB",
+            "CTYPE4": "WAVE-TAB",
+            "CUNIT3": "um",
+            "CUNIT4": "um",
+            "CNAME3": "Wavelength",
+            "CNAME4": "Bandwidth",
+            "CRPIX3": 1,
+            "CRPIX4": 1 + virtual_axis_offset,
+            "CRVAL3": 1,
+            "CRVAL4": 1,
+            "PC3_4": 1,
+            "PV3_3": 1,
+            "PV4_3": 2,
+            "PS3_0": "WCS-WAVE",
+            "PS4_0": "WCS-WAVE",
+            "PS3_1": "VALUES",
+            "PS4_1": "VALUES",
+            "PS3_2": "CHANNEL",
+        }
+    )
+    coords = torch.tensor([[1.0, 0.1], [1.2, 0.15], [1.6, 0.12]], dtype=torch.float64)
+    table = TableHDU(
+        {
+            "VALUES": coords.reshape(1, -1),
+            "CHANNEL": coords.new_tensor([[1.0, 2.0, 3.0]]) - virtual_axis_offset,
+        },
+        header=Header({"EXTNAME": "WCS-WAVE", "TDIM1": "(2,3,1)"}),
+    )
+    path = tmp_path / "spectral-cube.fits"
+    HDUList([TensorHDU(torch.zeros(3, 3, 2), header=header), table]).write(str(path))
+
+    with torchfits.open(str(path)) as hdul:
+        cards = dict(hdul[0].header)
+        wcs = WCS(cards, tables=hdul)
+        axis, index = spectral_axis_from_header(cards, tables=hdul)
+    assert (wcs.pixel_n_dim, wcs.world_n_dim, index) == (3, 4, 0)
+    assert wcs.axis_correlation_matrix.tolist() == [
+        [True, True, False],
+        [True, True, False],
+        [False, False, True],
+        [False, False, True],
+    ]
+    torch.testing.assert_close(axis.values, coords[:, 0])
+    torch.testing.assert_close(axis.edges(), coords.new_tensor([0.9, 1.1, 1.4, 1.8]))
+    pixels = torch.tensor([[0.0, 0.0, 0.8], [0.5, 1.5, 1.6]], dtype=torch.float64)
+    world = wcs.pixel_to_world(pixels)
+    torch.testing.assert_close(wcs.pixel_to_world_differentiable(pixels), world)
+    assert wcs.pixel_to_world_jacobian(pixels).shape == (2, 4, 3)
+    torch.testing.assert_close(wcs.world_to_pixel(world), pixels, atol=1e-8, rtol=0.0)
+
+
+def test_fits_tabular_discontinuities_and_half_index_extrapolation() -> None:
+    header = {"NAXIS": 1, "CTYPE1": "WAVE-TAB", "PS1_1": "WAVE", "PS1_2": "INDEX"}
+    tables = {"WAVE": [10.0, 20.0, 50.0, 40.0], "INDEX": [1.0, 2.0, 2.0, 3.0]}
+    axis = tabular_axes_from_fits(header, tables)[1]
+    indices = torch.tensor([0.4, 0.5, 1.5, 2.0, 2.5, 3.5, 3.6])
+    expected = torch.tensor([torch.nan, 5.0, 15.0, torch.nan, 45.0, 35.0, torch.nan])
+    torch.testing.assert_close(axis.pixel_to_world(indices), expected, equal_nan=True)
+    inverse = axis.world_to_pixel(expected)
+    torch.testing.assert_close(
+        inverse,
+        torch.where(torch.isfinite(expected), indices, torch.nan),
+        equal_nan=True,
+    )
+
+
+def test_fits_coupled_packed_lookup_repeated_index_forward_and_inverse() -> None:
+    x = torch.tensor([1.0, 2.0, 2.0, 4.0], dtype=torch.float64)
+    y = torch.tensor([1.0, 3.0], dtype=torch.float64)
+    xx, yy = torch.meshgrid(x, y, indexing="xy")
+    jump = torch.tensor([0.0, 0.0, 10.0, 10.0], dtype=torch.float64)
+    coords = torch.stack((4.0 + xx + 0.25 * yy + jump, yy + 0.1 * xx), dim=-1)
+    header = {
+        "NAXIS": 2,
+        "CTYPE1": "WAVE-TAB",
+        "CTYPE2": "TIME-TAB",
+        "PS1_0": "LOOKUP",
+        "PS2_0": "LOOKUP",
+        "PS1_1": "COORD",
+        "PS2_1": "COORD",
+        "PS1_2": "X",
+        "PS2_2": "Y",
+        "PV1_3": 1,
+        "PV2_3": 2,
+    }
+    table = _TabTable(
+        {"EXTNAME": "LOOKUP", "TFIELDS": 3, "TTYPE1": "COORD", "TDIM1": "(2,4,2)"},
+        {"COORD": coords.reshape(1, -1), "X": x.unsqueeze(0), "Y": y.unsqueeze(0)},
+    )
+    wcs = WCS(header, tables=[table])
+    pixels = torch.tensor(
+        [[0.5, 1.5], [1.5, 1.5], [2.0, 1.5], [3.0, 1.5]], dtype=torch.float64
+    )
+    expected = torch.tensor(
+        [[4.875, 1.55], [5.875, 1.65], [torch.nan, torch.nan], [17.375, 1.8]],
+        dtype=torch.float64,
+    )
+    actual = wcs.pixel_to_world(pixels, origin=1)
+    torch.testing.assert_close(actual, expected, equal_nan=True)
+    back = wcs.world_to_pixel(expected, origin=1)
+    inverse = pixels.clone()
+    inverse[2] = torch.nan
+    torch.testing.assert_close(back, inverse, rtol=0, atol=1e-8, equal_nan=True)
+
+
+def test_fits_coupled_inverse_rejects_overlap_with_ambiguous_region() -> None:
+    x = torch.tensor([1.0, 2.0, 3.0, 3.0, 4.0], dtype=torch.float64)
+    y = x.new_tensor([1.0, 2.0])
+    wavelengths = x.new_tensor([10.0, 12.0, 10.0, 10.0, 12.0])
+    yy = y[:, None].expand(-1, x.numel())
+    coords = torch.stack((wavelengths[None, :] + 0.1 * yy, yy), dim=-1)
+    header = {"NAXIS": 2}
+    for axis, kind, index in ((1, "WAVE", "X"), (2, "TIME", "Y")):
+        header.update(
+            {
+                f"CTYPE{axis}": f"{kind}-TAB",
+                f"PS{axis}_0": "LOOKUP",
+                f"PS{axis}_1": "COORD",
+                f"PS{axis}_2": index,
+                f"PV{axis}_3": axis,
+            }
+        )
+    table = _TabTable(
+        {"EXTNAME": "LOOKUP", "TFIELDS": 3, "TTYPE1": "COORD", "TDIM1": "(2,5,2)"},
+        {"COORD": coords.reshape(1, -1), "X": x[None], "Y": y[None]},
+    )
+    wcs = WCS(header, tables=[table])
+    pixels = x.new_tensor([[1.5, 1.5], [2.5, 1.5], [3.5, 1.5]])
+    targets = wcs.pixel_to_world(pixels, origin=1)
+    torch.testing.assert_close(targets, x.new_tensor([[11.15, 1.5]]).expand(3, -1))
+    assert torch.isnan(wcs.world_to_pixel(targets, origin=1)).all()
+
+
+def test_wcs_independent_coupled_fits_lookup_groups_share_extension() -> None:
+    coord = torch.arange(1.0, 3.0, dtype=torch.float64)
+    x, y = torch.meshgrid(coord, coord, indexing="xy")
+    a = torch.stack((10.0 + x + 0.5 * y, 20.0 + 0.25 * x + y), dim=-1)
+    b = torch.stack((100.0 + 2.0 * x - 0.5 * y, 200.0 + 0.2 * x + y), dim=-1)
+    header = {"NAXIS": 4, "PC3_1": 0.2}
+    for axis in range(1, 5):
+        header.update(
+            {
+                f"NAXIS{axis}": 2,
+                f"CTYPE{axis}": "WAVE-TAB" if axis % 2 else "TIME-TAB",
+                f"CRVAL{axis}": 1.0,
+                f"CRPIX{axis}": 1.0,
+                f"PS{axis}_0": "LOOKUP",
+                f"PS{axis}_1": "A" if axis <= 2 else "B",
+                f"PV{axis}_3": (axis - 1) % 2 + 1,
+            }
+        )
+    table = _TabTable(
+        {
+            "EXTNAME": "LOOKUP",
+            "TFIELDS": 2,
+            "TTYPE1": "A",
+            "TTYPE2": "B",
+            "TDIM1": "(2,2,2)",
+            "TDIM2": "(2,2,2)",
+        },
+        {"A": a.reshape(1, -1), "B": b.reshape(1, -1)},
+    )
+    wcs = WCS(header, tables=[table])
+    pixels = torch.tensor(
+        [[0.2, 0.5, 0.3, 0.1], [0.9, 0.7, 0.6, 0.2]], dtype=torch.float64
+    )
+    x, y, z, t = (pixels + 1).unbind(-1)
+    z = z + 0.2 * pixels[..., 0]
+    expected = torch.stack(
+        (10 + x + 0.5 * y, 20 + 0.25 * x + y, 100 + 2 * z - 0.5 * t, 200 + 0.2 * z + t),
+        dim=-1,
+    )
+    torch.testing.assert_close(wcs.pixel_to_world(pixels), expected)
+    torch.testing.assert_close(wcs.world_to_pixel(expected), pixels, rtol=0, atol=1e-8)
+    torch.testing.assert_close(
+        wcs.slice(slice(None)).to("cpu").pixel_to_world(pixels), expected
+    )
+    assert wcs.axis_correlation_matrix.tolist() == [
+        [True, True, False, False],
+        [True, True, False, False],
+        [True, False, True, True],
+        [True, False, True, True],
+    ]
+
+
+def _mixed_packed_groups(
+    *,
+    cross_group: bool = False,
+    dense_group: bool = False,
+    degenerate_constraints: bool = False,
+) -> WCS:
+    knots = torch.arange(1.0, 4.0, dtype=torch.float64)
+    x, y = torch.meshgrid(knots, knots, indexing="xy")
+    wavelength = 10 + 0.5 * y if degenerate_constraints else 10 + x + 0.5 * y
+    wavelength_time = torch.stack((wavelength, 20 + 0.25 * x + y), dim=-1)
+    frequency_time = torch.stack((100 + 2 * x - 0.5 * y, 200 + 0.2 * x + y), dim=-1)
+    cards = {"NAXIS": 4}
+    for axis, (pixel_axis, scale, reference, offset) in enumerate(
+        [
+            (3, -1.5, 1.5, 2.0),
+            (1, 2.0, 1.2, 1.1),
+            (4, 1.25, 2.0, 2.1),
+            (2, -0.75, 2.5, 2.0),
+        ],
+        1,
+    ):
+        cards.update(
+            {
+                f"CTYPE{axis}": "WAVE-TAB" if axis % 2 else "TIME-TAB",
+                f"CRVAL{axis}": offset,
+                f"CRPIX{axis}": reference,
+                f"CD{axis}_{pixel_axis}": scale,
+                f"PS{axis}_0": "LOOKUP",
+                f"PS{axis}_1": "A" if axis <= 2 else "B",
+                f"PV{axis}_3": (axis - 1) % 2 + 1,
+            }
+        )
+        if axis != pixel_axis:
+            cards[f"CD{axis}_{axis}"] = 0.0
+    if cross_group:
+        cards["CD3_1"] = 0.2
+    if dense_group:
+        cards["CD1_1"] = 0.2
+    table = _TabTable(
+        {
+            "EXTNAME": "LOOKUP",
+            "TFIELDS": 2,
+            "TTYPE1": "A",
+            "TTYPE2": "B",
+            "TDIM1": "(2,3,3)",
+            "TDIM2": "(2,3,3)",
+        },
+        {"A": wavelength_time.reshape(1, -1), "B": frequency_time.reshape(1, -1)},
+    )
+    return WCS(cards, tables=[table])
+
+
+@pytest.mark.parametrize("origin", [0, 1])
+def test_multiple_tabular_mixed_independent_partial_blocks(origin: int) -> None:
+    wcs = _mixed_packed_groups()
+    pixels = (
+        torch.tensor(
+            [[0.75, 1.75, 0.6, 1.4], [0.6, 1.4, 0.7, 1.25], [0.95, 1.9, 0.5, 1.45]],
+            dtype=torch.float64,
+        )
+        + origin
+    )
+    world = wcs.pixel_to_world(pixels, origin=origin)
+    p = torch.full_like(pixels, torch.nan)
+    w = torch.full_like(world, torch.nan)
+    p[0, 0:2] = pixels[0, 0:2]
+    w[0, 0] = world[0, 0]
+    w[0, 3] = world[0, 3]
+    p[1, [0, 2]] = pixels[1, [0, 2]]  # Group A comes from pixels.
+    w[1, 2:] = world[1, 2:]  # Group B comes from world coordinates.
+    p[2, [1, 3]] = pixels[2, [1, 3]]
+    w[2, :2] = world[2, :2]
+    actual_p, actual_w = wcs.mixed_pixel_world(pixel=p, world=w, origin=origin)
+    torch.testing.assert_close(actual_p, pixels, rtol=0, atol=1e-8)
+    torch.testing.assert_close(actual_w, world, rtol=0, atol=1e-9)
+
+
+@pytest.mark.parametrize("cross_group", [False, True])
+def test_multiple_tabular_mixed_complete_pixel_and_world_rows(
+    cross_group: bool,
+) -> None:
+    wcs = _mixed_packed_groups(cross_group=cross_group)
+    pixels = torch.tensor(
+        [[0.75, 1.75, 0.6, 1.4], [0.6, 1.4, 0.7, 1.25]], dtype=torch.float64
+    )
+    world = wcs.pixel_to_world(pixels)
+    p = torch.full_like(pixels, torch.nan)
+    w = torch.full_like(world, torch.nan)
+    p[0] = pixels[0]
+    w[1] = world[1]
+    actual_p, actual_w = wcs.mixed_pixel_world(
+        pixel=p[:, None], world=w[:, None].expand(-1, 2, -1)
+    )
+    torch.testing.assert_close(
+        actual_p, pixels[:, None].expand(2, 2, 4), rtol=0, atol=1e-8
+    )
+    torch.testing.assert_close(
+        actual_w, world[:, None].expand(2, 2, 4), rtol=0, atol=1e-9
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ("cross_group", "share physical pixel dependencies through PC/CD"),
+        ("dense_group", "one physical pixel per index row in PC/CD"),
+        ("missing_world", "insufficient coordinates"),
+        ("underdetermined_world", "do not determine all free coordinates locally"),
+        ("impossible_world", "did not converge"),
+    ],
+)
+def test_multiple_tabular_mixed_reports_unsupported_constraints(
+    change: str, message: str
+) -> None:
+    wcs = _mixed_packed_groups(
+        cross_group=change == "cross_group",
+        dense_group=change == "dense_group",
+        degenerate_constraints=change == "underdetermined_world",
+    )
+    pixels = torch.tensor([[0.75, 1.75, 0.6, 1.4]], dtype=torch.float64)
+    world = wcs.pixel_to_world(pixels)
+    partial_pixels = pixels.clone()
+    partial_pixels[:, 2:] = torch.nan
+    partial_world = world.clone()
+    partial_world[:, [1, 2]] = torch.nan
+    if change == "missing_world":
+        partial_world[:, 0] = torch.nan
+    elif change == "impossible_world":
+        partial_world[:, 0] = 1000
+    error = (
+        NotImplementedError if change in {"cross_group", "dense_group"} else ValueError
+    )
+    with pytest.raises(error, match=message):
+        wcs.mixed_pixel_world(pixel=partial_pixels, world=partial_world)

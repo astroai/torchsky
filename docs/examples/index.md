@@ -511,7 +511,25 @@ line peak at 5038 A (truth 5040); continuum 1.000 (truth 1.0); moment-0 centroid
 
 ## Spectra, photometry and cosmology (synthetic)
 
-From a rest-frame SED to observed magnitudes.
+Native detector responses, radio cube measurements, streamed survey spectra, and synthetic photometry.
+
+### Extract and fit an optical line on the native detector grid
+
+Recover a narrow optical line through detector extraction and the native LSF.
+
+Script: [`examples/native_spectroscopy.py`](https://github.com/astroai/torchsky/blob/main/examples/native_spectroscopy.py) · [site copy](../published-examples/native_spectroscopy.py)
+
+### Measure a radio line on a permuted FITS velocity axis
+
+Measure a masked radio line on a permuted FITS velocity axis.
+
+Script: [`examples/radio_spectral_cube.py`](https://github.com/astroai/torchsky/blob/main/examples/radio_spectral_cube.py) · [site copy](../published-examples/radio_spectral_cube.py)
+
+### Reduce bounded spectral batches and inspect SPHEREx data
+
+Reduce survey blocks with a bounded device buffer and shared response.
+
+Script: [`examples/stream_survey_spectra.py`](https://github.com/astroai/torchsky/blob/main/examples/stream_survey_spectra.py) · [site copy](../published-examples/stream_survey_spectra.py)
 
 ### Redshift, dust and synthetic photometry
 

@@ -10,10 +10,11 @@ import numpy as np
 import torch
 from torch import Tensor
 from ..device import _as_tensor
+from .spectral import _SPECTRAL_HEADER_KEYS
 
 if TYPE_CHECKING:
     from .sip import SIP
-    from .tabular import TabularAxis
+    from .tabular import _CoupledFitsLookup
 
 
 class _GeometryMixin:
@@ -28,9 +29,7 @@ class _GeometryMixin:
         _celestial_lon_axis: int
         _celestial_lat_axis: int
         _celestial_axes: tuple[int, ...]
-        tabular_axes: dict[int, TabularAxis]
-        coupled_tabular_axes: tuple[int, ...]
-        coupled_tabular_pixel_axes: tuple[int, ...]
+        _coupled_tabular_groups: tuple[_CoupledFitsLookup, ...]
 
         @property
         def pixel_n_dim(self) -> int: ...
@@ -50,7 +49,7 @@ class _GeometryMixin:
     def axis_correlation_matrix(self) -> np.ndarray:
         """Boolean matrix showing which world axes depend on which pixel axes."""
         matrix = np.zeros((self.world_n_dim, self.pixel_n_dim), dtype=bool)
-        cd_deps = torch.abs(self.cd_full).detach().cpu().numpy() > 1.0e-15
+        cd_deps = self.cd_full[:, : self.pixel_n_dim].detach().cpu().numpy() != 0
         if self._is_spatial and self.naxis >= 2:
             celestial_deps = np.logical_or(
                 cd_deps[self._celestial_lon_axis, :],
@@ -61,12 +60,8 @@ class _GeometryMixin:
             matrix[self._celestial_lat_axis, :] = celestial_deps
         else:
             matrix[:, :] = cd_deps
-        for axis in self.tabular_axes:
-            if 0 <= axis < self.naxis:
-                matrix[axis, axis] = True
-        for axis in self.coupled_tabular_axes:
-            matrix[axis, :] = False
-            matrix[axis, list(self.coupled_tabular_pixel_axes)] = True
+        for _, world_axes, pixel_axes in self._coupled_tabular_groups:
+            matrix[list(world_axes)] = np.any(cd_deps[list(pixel_axes)], axis=0)
         return matrix
 
     def in_image(self, pixels: Any, *, origin: int = 0) -> Tensor:
@@ -76,16 +71,16 @@ class _GeometryMixin:
         pix = _as_tensor(
             pixels, dtype=self._wcs_coord_dtype(self.device), device=self.device
         )
-        if pix.shape[-1] != self.naxis:
-            raise ValueError(f"pixels must have trailing dimension {self.naxis}")
+        if pix.shape[-1] != self.pixel_n_dim:
+            raise ValueError(f"pixels must have trailing dimension {self.pixel_n_dim}")
         lower = torch.full(
-            (self.naxis,),
+            (self.pixel_n_dim,),
             float(origin),
             dtype=self._wcs_coord_dtype(self.device),
             device=self.device,
         )
         upper = torch.tensor(
-            [float(n - 1 + origin) for n in self._pixel_shape[: self.naxis]],
+            [float(n - 1 + origin) for n in self._pixel_shape[: self.pixel_n_dim]],
             dtype=self._wcs_coord_dtype(self.device),
             device=self.device,
         )
@@ -328,6 +323,9 @@ class _HeaderIOMixin:
             cunit = self.wcs_params.get(f"CUNIT{i}")
             if cunit:
                 hdr[f"CUNIT{i}{sfx}"] = str(cunit)
+            cname = self.wcs_params.get(f"CNAME{i}")
+            if cname:
+                hdr[f"CNAME{i}{sfx}"] = str(cname)
 
         if self._is_tpv and self._tpv_uses_pixel_intermediate:
             pc_cpu = self.pc_full.detach().cpu().to(torch.float64).tolist()
@@ -359,21 +357,23 @@ class _HeaderIOMixin:
             "RADECSYS",
             "EQUINOX",
             "EPOCH",
-            "RESTFRQ",
-            "RESTFREQ",
-            "RESTWAV",
-            "SPECSYS",
-            "SSYSOBS",
-            "SSYSSRC",
-            "VELREF",
+            *_SPECTRAL_HEADER_KEYS,
             "MJD-OBS",
+            "MJD-AVG",
             "MJDREF",
             "MJDREFI",
             "MJDREFF",
             "DATE-OBS",
+            "DATE-AVG",
             "TIMESYS",
             "TIMEUNIT",
             "TIMEOFFS",
+            "OBSGEO-X",
+            "OBSGEO-Y",
+            "OBSGEO-Z",
+            "OBSGEO-L",
+            "OBSGEO-B",
+            "OBSGEO-H",
         ):
             if meta_key in self.wcs_params:
                 hdr[
@@ -384,9 +384,7 @@ class _HeaderIOMixin:
                         "LATPOLE",
                         "RADESYS",
                         "EQUINOX",
-                        "RESTFRQ",
-                        "RESTWAV",
-                        "SPECSYS",
+                        *_SPECTRAL_HEADER_KEYS,
                     }
                     else meta_key
                 ] = self.wcs_params[meta_key]

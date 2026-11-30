@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from collections.abc import Mapping
+from itertools import product
+from math import isclose, prod
 from typing import Any, Literal, overload
 
 import torch
@@ -12,11 +14,11 @@ TabularBoundsMode = Literal["nan", "clamp"]
 _MAX_PAIRWISE_ENTRIES = 1_000_000
 
 
-def _as_1d_floating_tensor(value: Any, name: str) -> Tensor:
+def _as_1d_floating_tensor(value: Any, name: str, *, minimum: int = 2) -> Tensor:
     tensor = torch.as_tensor(value)
     if tensor.ndim != 1:
         raise ValueError(f"{name} must be a one-dimensional table")
-    if tensor.shape[0] < 2:
+    if tensor.shape[0] < minimum:
         raise ValueError(f"{name} must contain at least two samples")
     if tensor.is_complex():
         raise ValueError(f"{name} must be real-valued")
@@ -37,6 +39,21 @@ def _strict_direction(values: Tensor, name: str) -> int:
     raise ValueError(f"{name} must be strictly monotonic")
 
 
+def _validate_fits_index(values: Tensor) -> None:
+    if values.numel() < 2:
+        return
+    delta = torch.diff(values)
+    repeated = delta == 0
+    monotonic = bool(torch.all(delta >= 0) or torch.all(delta <= 0))
+    invalid_repeats = bool(
+        repeated[0] or repeated[-1] or torch.any(repeated[:-1] & repeated[1:])
+    )
+    if not monotonic or invalid_repeats:
+        raise ValueError(
+            "FITS -TAB pixel indices must be monotonic with only isolated interior repeats"
+        )
+
+
 def _optional_int(value: Any, name: str) -> int | None:
     if value is None:
         return None
@@ -47,7 +64,12 @@ def _optional_int(value: Any, name: str) -> int | None:
 
 
 def _interp1d(
-    query: Tensor, xp: Tensor, fp: Tensor, *, bounds: TabularBoundsMode
+    query: Tensor,
+    xp: Tensor,
+    fp: Tensor,
+    *,
+    bounds: TabularBoundsMode,
+    fits_limits: bool = False,
 ) -> Tensor:
     if bounds not in {"nan", "clamp"}:
         raise ValueError("bounds must be 'nan' or 'clamp'")
@@ -64,15 +86,24 @@ def _interp1d(
         grid = torch.flip(grid_raw, dims=(0,))
         values = torch.flip(values_raw, dims=(0,))
 
-    below = x < grid[0]
-    above = x > grid[-1]
+    if grid.numel() == 1:
+        out = values[0].expand_as(query)
+        valid = torch.isfinite(x) & ((x - grid[0]).abs() <= 0.5)
+        return torch.where(valid, out, torch.nan) if bounds == "nan" else out
+
+    lower, upper = grid[0], grid[-1]
+    if fits_limits:
+        lower = lower - (grid[1] - grid[0]) / 2
+        upper = upper + (grid[-1] - grid[-2]) / 2
+    below = x < lower
+    above = x > upper
     if bounds == "clamp":
         x_eval = torch.clamp(x, min=grid[0], max=grid[-1])
     else:
         x_eval = x
 
-    hi = torch.searchsorted(grid.contiguous(), x_eval.contiguous(), right=False)
-    hi = torch.clamp(hi, min=1, max=grid.shape[0] - 1)
+    left = torch.searchsorted(grid.contiguous(), x_eval.contiguous(), right=False)
+    hi = torch.clamp(left, min=1, max=grid.shape[0] - 1)
     lo = hi - 1
 
     x0 = grid[lo]
@@ -81,6 +112,9 @@ def _interp1d(
     y1 = values[hi]
     t = (x_eval - x0) / (x1 - x0)
     out = y0 + t * (y1 - y0)
+    if fits_limits:
+        right = torch.searchsorted(grid.contiguous(), x_eval.contiguous(), right=True)
+        out = torch.where(right - left > 1, torch.nan, out)
     if bounds == "nan":
         out = torch.where(below | above, torch.full_like(out, torch.nan), out)
     return out
@@ -102,16 +136,26 @@ class TabularAxis:
     bounds: TabularBoundsMode = "nan"
 
     def __post_init__(self) -> None:
-        pixel = _as_1d_floating_tensor(self.pixel, "pixel")
-        world = _as_1d_floating_tensor(self.world, "world").to(device=pixel.device)
+        self._initialize(fits_limits=False)
+
+    def _initialize(self, *, fits_limits: bool) -> None:
+        minimum = 1 if fits_limits else 2
+        pixel = _as_1d_floating_tensor(self.pixel, "pixel", minimum=minimum)
+        world = _as_1d_floating_tensor(self.world, "world", minimum=minimum).to(
+            device=pixel.device
+        )
         if pixel.shape != world.shape:
             raise ValueError("pixel and world tables must have the same shape")
         if self.bounds not in {"nan", "clamp"}:
             raise ValueError("bounds must be 'nan' or 'clamp'")
-        _strict_direction(pixel, "pixel")
+        if fits_limits:
+            _validate_fits_index(pixel)
+        else:
+            _strict_direction(pixel, "pixel")
         object.__setattr__(self, "pixel", pixel)
         object.__setattr__(self, "world", world)
         object.__setattr__(self, "_world_direction", None)
+        object.__setattr__(self, "_fits_limits", fits_limits)
 
     @property
     def world_direction(self) -> int:
@@ -131,7 +175,7 @@ class TabularAxis:
         """Return a copy with tables moved to ``device`` and/or ``dtype``."""
         pixel = _to(self.pixel, device=device, dtype=dtype)
         world = _to(self.world, device=device, dtype=dtype)
-        return TabularAxis(
+        return type(self)(
             pixel, world, name=self.name, unit=self.unit, bounds=self.bounds
         )
 
@@ -142,7 +186,13 @@ class TabularAxis:
         query = torch.as_tensor(pixel)
         if not query.is_floating_point():
             query = query.to(dtype=self.pixel.dtype)
-        return _interp1d(query, self.pixel, self.world, bounds=bounds or self.bounds)
+        return _interp1d(
+            query,
+            self.pixel,
+            self.world,
+            bounds=bounds or self.bounds,
+            fits_limits=getattr(self, "_fits_limits", False),
+        )
 
     def world_to_pixel(
         self, world: Any, *, bounds: TabularBoundsMode | None = None
@@ -157,7 +207,84 @@ class TabularAxis:
         else:
             xp = torch.flip(self.world, dims=(0,))
             fp = torch.flip(self.pixel, dims=(0,))
-        return _interp1d(query, xp, fp, bounds=bounds or self.bounds)
+        return _interp1d(
+            query,
+            xp,
+            fp,
+            bounds=bounds or self.bounds,
+            fits_limits=getattr(self, "_fits_limits", False),
+        )
+
+
+class _FitsTabularAxis(TabularAxis):
+    def __post_init__(self) -> None:
+        self._initialize(fits_limits=True)
+        pixel_delta = torch.diff(self.pixel)
+        world_delta = torch.diff(self.world)
+        monotonic_world = bool(torch.all(world_delta > 0) or torch.all(world_delta < 0))
+        unique_pixel = bool(torch.all(pixel_delta != 0))
+        object.__setattr__(
+            self,
+            "_direct_inverse",
+            monotonic_world and unique_pixel and self.pixel.numel() > 1,
+        )
+
+    def world_to_pixel(
+        self, world: Any, *, bounds: TabularBoundsMode | None = None
+    ) -> Tensor:
+        # Reversed interpolation is valid only when both axes are strict.
+        bounds_mode = bounds or self.bounds
+        if bounds_mode not in {"nan", "clamp"}:
+            raise ValueError("bounds must be 'nan' or 'clamp'")
+        if getattr(self, "_direct_inverse"):
+            return super().world_to_pixel(world, bounds=bounds)
+        query = torch.as_tensor(world)
+        dtype = torch.promote_types(
+            query.dtype, torch.promote_types(self.pixel.dtype, self.world.dtype)
+        )
+        query = query.to(dtype=dtype)
+        pixel = self.pixel.to(query)
+        coord = self.world.to(query)
+        if bounds_mode == "clamp":
+            query = query.clamp(min=coord.min(), max=coord.max())
+        if pixel.numel() == 1:
+            return torch.where(query == coord[0], pixel[0], torch.nan)
+        return _invert_piecewise_fits_axis(query, pixel, coord)
+
+
+def _invert_piecewise_fits_axis(query: Tensor, pixel: Tensor, coord: Tensor) -> Tensor:
+    """Invert non-monotonic/discontinuous table segments with bounded workspace."""
+    pixel_step, coord_step = torch.diff(pixel), torch.diff(coord)
+    lower, upper = torch.zeros_like(coord_step), torch.ones_like(coord_step)
+    lower[0], upper[-1] = -0.5, 1.5
+    result = []
+    repeated = pixel_step == 0
+    left_repeated = torch.cat((repeated.new_zeros(1), repeated[:-1]))
+    right_repeated = torch.cat((repeated[1:], repeated.new_zeros(1)))
+    safe_coord_step = torch.where(coord_step == 0, 1, coord_step)
+    block = max(1, _MAX_PAIRWISE_ENTRIES // coord_step.numel())
+    for samples in query.reshape(-1).split(block):
+        fraction = (samples[:, None] - coord[:-1]) / safe_coord_step
+        valid = (
+            (pixel_step != 0)
+            & (coord_step != 0)
+            & (fraction >= lower)
+            & (fraction <= upper)
+        )
+        candidates = torch.where(
+            fraction == 1, pixel[1:], pixel[:-1] + fraction * pixel_step
+        )
+        # An exact lookup index on a discontinuity has no defined forward value.
+        at_jump = (left_repeated & (fraction == 0)) | (right_repeated & (fraction == 1))
+        valid &= ~at_jump
+        flat_match = (
+            (coord_step == 0) & (pixel_step != 0) & (samples[:, None] == coord[:-1])
+        ).any(dim=-1)
+        min_pixel = torch.where(valid, candidates, torch.inf).amin(dim=-1)
+        max_pixel = torch.where(valid, candidates, -torch.inf).amax(dim=-1)
+        unique = torch.isfinite(min_pixel) & (min_pixel == max_pixel) & ~flat_match
+        result.append(torch.where(unique, min_pixel, torch.nan))
+    return torch.cat(result).reshape_as(query)
 
 
 @dataclass(frozen=True)
@@ -259,7 +386,7 @@ class CoupledTabularLookupWCS:
         if bounds not in {"nan", "clamp"}:
             raise ValueError("bounds must be 'nan' or 'clamp'")
         for index, axis in enumerate(axis_tuple):
-            _strict_direction(axis, f"pixel_axes[{index}]")
+            self._validate_pixel_axis(axis, index)
 
         device = axis_tuple[0].device
         world_raw = torch.as_tensor(world)
@@ -309,6 +436,9 @@ class CoupledTabularLookupWCS:
         object.__setattr__(self, "units", unit_tuple)
         object.__setattr__(self, "bounds", bounds)
 
+    def _validate_pixel_axis(self, axis: Tensor, index: int) -> None:
+        _strict_direction(axis, f"pixel_axes[{index}]")
+
     @property
     def pixel_n_dim(self) -> int:
         return len(self.pixel_axes)
@@ -327,7 +457,7 @@ class CoupledTabularLookupWCS:
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> "CoupledTabularLookupWCS":
-        return CoupledTabularLookupWCS(
+        return type(self)(
             tuple(_to(axis, device=device, dtype=dtype) for axis in self.pixel_axes),
             _to(self.world, device=device, dtype=dtype),
             names=self.names,
@@ -352,7 +482,13 @@ class CoupledTabularLookupWCS:
         query = pts.to(dtype=dtype)
         axes = tuple(_to(axis, device=device, dtype=dtype) for axis in self.pixel_axes)
         values = _to(self.world, device=device, dtype=dtype)
-        return _interp_multilinear(query, axes, values, bounds=bounds_mode)
+        return _interp_multilinear(
+            query,
+            axes,
+            values,
+            bounds=bounds_mode,
+            discontinuous=getattr(self, "_has_discontinuities", False),
+        )
 
     def world_to_pixel(
         self,
@@ -362,6 +498,18 @@ class CoupledTabularLookupWCS:
         max_iter: int = 20,
         tol: float = 1.0e-10,
     ) -> Tensor:
+        pixels, _ = self._invert(world, bounds=bounds, max_iter=max_iter, tol=tol)
+        return pixels
+
+    def _invert(
+        self,
+        world: Any,
+        *,
+        bounds: TabularBoundsMode | None,
+        max_iter: int,
+        tol: float,
+        domain: CoupledTabularLookupWCS | None = None,
+    ) -> tuple[Tensor, Tensor]:
         pts = torch.as_tensor(world)
         if pts.shape[-1] != self.world_n_dim:
             raise ValueError(f"world last dimension must be {self.world_n_dim}")
@@ -376,10 +524,11 @@ class CoupledTabularLookupWCS:
         device = pts.device
         target = pts.to(dtype=dtype).reshape(-1, self.world_n_dim)
         axes = tuple(_to(axis, device=device, dtype=dtype) for axis in self.pixel_axes)
+        ambiguous = torch.zeros(target.shape[0], dtype=torch.bool, device=device)
         if target.shape[0] == 0:
             return torch.empty(
                 (*query_shape, self.pixel_n_dim), dtype=dtype, device=device
-            )
+            ), ambiguous.reshape(query_shape)
 
         use_global_2d = self.pixel_n_dim == 2 and self.world_n_dim >= 2
         if use_global_2d:
@@ -387,8 +536,10 @@ class CoupledTabularLookupWCS:
                 self,
                 target,
                 axes,
+                ambiguous,
                 max_iter=max_iter,
                 tol=tol,
+                domain=domain,
             )
         else:
             world_grid = _to(self.world, device=device, dtype=dtype)
@@ -410,7 +561,81 @@ class CoupledTabularLookupWCS:
                 for row_index in range(target.shape[0])
             ]
             out = torch.stack(solved, dim=0)
-        return out.reshape(*query_shape, self.pixel_n_dim)
+        return out.reshape(*query_shape, self.pixel_n_dim), ambiguous.reshape(
+            query_shape
+        )
+
+
+class _FitsCoupledTabularLookupWCS(CoupledTabularLookupWCS):
+    """FITS -TAB lookup with optional jumps at repeated indexing values."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        cuts = tuple(
+            (torch.nonzero(torch.diff(axis) == 0, as_tuple=True)[0] + 1).tolist()
+            for axis in self.pixel_axes
+        )
+        has_discontinuities = any(cuts)
+        regions = []
+        if has_discontinuities:
+            slices = []
+            for axis, breaks in zip(self.pixel_axes, cuts):
+                ends = [0, *breaks, axis.numel()]
+                slices.append(
+                    tuple(slice(start, end) for start, end in zip(ends, ends[1:]))
+                )
+            # Each disjoint region is strictly monotonic in index space and
+            # reuses a view of the full coordinate cell.
+            for region in product(*slices):
+                regions.append(
+                    CoupledTabularLookupWCS(
+                        tuple(
+                            axis[span] for axis, span in zip(self.pixel_axes, region)
+                        ),
+                        self.world[region],
+                        bounds=self.bounds,
+                    )
+                )
+        object.__setattr__(self, "_has_discontinuities", has_discontinuities)
+        object.__setattr__(self, "_continuous_regions", tuple(regions))
+
+    def _validate_pixel_axis(self, axis: Tensor, index: int) -> None:
+        _validate_fits_index(axis)
+
+    def world_to_pixel(
+        self,
+        world: Any,
+        *,
+        bounds: TabularBoundsMode | None = None,
+        max_iter: int = 20,
+        tol: float = 1.0e-10,
+    ) -> Tensor:
+        regions: tuple[CoupledTabularLookupWCS, ...] = getattr(
+            self, "_continuous_regions"
+        )
+        if not regions:
+            return super().world_to_pixel(
+                world, bounds=bounds, max_iter=max_iter, tol=tol
+            )
+
+        result = count = None
+        for region in regions:
+            candidate, ambiguous = region._invert(
+                world, bounds=bounds, max_iter=max_iter, tol=tol, domain=self
+            )
+            # A region's boundary is included in its strict lookup, but the
+            # entire FITS transform is undefined at a repeated index.
+            valid = torch.isfinite(self.pixel_to_world(candidate)).all(dim=-1)
+            hits = valid.to(torch.int64) + 2 * ambiguous
+            if result is None:
+                count = hits
+                result = candidate
+            else:
+                assert count is not None
+                count = count + hits
+                result = torch.where(valid.unsqueeze(-1), candidate, result)
+        assert result is not None and count is not None
+        return torch.where((count == 1).unsqueeze(-1), result, torch.nan)
 
 
 def _flat_grid_pixel_coordinates(axes: tuple[Tensor, ...]) -> Tensor:
@@ -545,7 +770,8 @@ def _solve_coupled_tabular_point_2d_global(
     *,
     max_iter: int,
     tol: float,
-) -> Tensor:
+    domain: CoupledTabularLookupWCS | None,
+) -> tuple[Tensor, bool]:
     x_axis, y_axis = axes
     world = _to(lookup.world, device=target.device, dtype=target.dtype)
     dtype_tol = torch.finfo(target.dtype).eps * 8
@@ -625,6 +851,10 @@ def _solve_coupled_tabular_point_2d_global(
             )
             if float(torch.linalg.vector_norm(residual).detach().cpu().item()) > tol:
                 continue
+            if domain is not None and not bool(
+                torch.isfinite(domain.pixel_to_world(candidate)).all()
+            ):
+                continue
             duplicate = False
             for solution in solutions:
                 if bool(
@@ -643,16 +873,16 @@ def _solve_coupled_tabular_point_2d_global(
                         torch.nan,
                         dtype=target.dtype,
                         device=target.device,
-                    )
+                    ), True
 
     if len(solutions) == 1:
-        return solutions[0]
+        return solutions[0], False
     return torch.full(
         (lookup.pixel_n_dim,),
         torch.nan,
         dtype=target.dtype,
         device=target.device,
-    )
+    ), False
 
 
 def _newton_coupled_tabular_batch(
@@ -825,9 +1055,11 @@ def _solve_coupled_tabular_2d_global_batch(
     lookup: CoupledTabularLookupWCS,
     target: Tensor,
     axes: tuple[Tensor, ...],
+    ambiguous: Tensor,
     *,
     max_iter: int,
     tol: float,
+    domain: CoupledTabularLookupWCS | None,
 ) -> Tensor:
     """Unique-cell 2-D inverse for a batch of world samples."""
     x_axis, y_axis = axes
@@ -969,13 +1201,16 @@ def _solve_coupled_tabular_2d_global_batch(
     if bool(fallback.any()):
         rows = torch.nonzero(fallback, as_tuple=False).reshape(-1)
         for row_index in rows.tolist():
-            out[row_index] = _solve_coupled_tabular_point_2d_global(
+            solution, multiple = _solve_coupled_tabular_point_2d_global(
                 lookup,
                 target[row_index],
                 axes,
                 max_iter=max_iter,
                 tol=tol,
+                domain=domain,
             )
+            out[row_index] = solution
+            ambiguous[row_index] = multiple
     return out
 
 
@@ -985,9 +1220,11 @@ def _interp_multilinear(
     values: Tensor,
     *,
     bounds: TabularBoundsMode,
+    discontinuous: bool = False,
 ) -> Tensor:
     query_shape = tuple(query.shape[:-1])
     invalid = torch.zeros(query_shape, dtype=torch.bool, device=query.device)
+    at_jump = torch.zeros_like(invalid) if discontinuous else None
     lows: list[Tensor] = []
     highs: list[Tensor] = []
     weights_hi: list[Tensor] = []
@@ -1001,8 +1238,13 @@ def _interp_multilinear(
             q_eval = torch.clamp(q, min=axis[0], max=axis[-1])
         else:
             q_eval = q
-        hi = torch.searchsorted(axis.contiguous(), q_eval.contiguous(), right=False)
-        hi = torch.clamp(hi, min=1, max=axis.shape[0] - 1)
+        left = torch.searchsorted(axis.contiguous(), q_eval.contiguous(), right=False)
+        if at_jump is not None:
+            right = torch.searchsorted(
+                axis.contiguous(), q_eval.contiguous(), right=True
+            )
+            at_jump = at_jump | (right - left > 1)
+        hi = torch.clamp(left, min=1, max=axis.shape[0] - 1)
         lo = hi - 1
         x0 = axis[lo]
         x1 = axis[hi]
@@ -1041,6 +1283,8 @@ def _interp_multilinear(
         out = out + corner_values * weight.unsqueeze(-1)
     if bounds == "nan":
         out = torch.where(invalid.unsqueeze(-1), torch.full_like(out, torch.nan), out)
+    if at_jump is not None:
+        out = torch.where(at_jump.unsqueeze(-1), torch.nan, out)
     return out
 
 
@@ -1058,10 +1302,18 @@ def _tab_header_get(header: Mapping[str, Any], name: str, key: str) -> Any:
 
 
 def _tab_header_naxis(header: Mapping[str, Any], key: str) -> int:
-    wcsaxes = _tab_header_get(header, "WCSAXES", key)
-    if wcsaxes is not None:
-        return int(wcsaxes)
-    return int(header.get("NAXIS", 0))
+    return max(
+        int(header.get("NAXIS", 0)), int(_tab_header_get(header, "WCSAXES", key) or 0)
+    )
+
+
+def _tab_axis_number(header: Mapping[str, Any], axis: int, key: str) -> int | None:
+    card = f"PV{axis}_3"
+    value = _tab_header_get(header, card, key)
+    if value is None:
+        # SPHEREx publishes the axis mapping as an integer-valued PS card.
+        value = _tab_header_get(header, f"PS{axis}_3", key)
+    return _default_tab_axis_number(_optional_int(value, card))
 
 
 def _case_insensitive_column_key(keys: Any, column: str) -> Any | None:
@@ -1133,6 +1385,25 @@ def _table_header(table: Any) -> Mapping[str, Any] | None:
     return None
 
 
+def _tab_coordinate_shape(table: Any, column: str) -> tuple[int, ...] | None:
+    header = _table_header(table)
+    if header is None:
+        return None
+    for number in range(1, int(header.get("TFIELDS", 0)) + 1):
+        if str(header.get(f"TTYPE{number}", "")).strip().upper() != column.upper():
+            continue
+        raw = header.get(f"TDIM{number}")
+        if raw is None:
+            return None
+        dimensions = tuple(
+            int(size) for size in str(raw).strip().strip("()").split(",")
+        )
+        if any(size < 1 for size in dimensions):
+            raise ValueError(f"TDIM{number} must contain positive dimensions")
+        return dimensions
+    return None
+
+
 def _table_matches_identity(
     table: Any,
     *,
@@ -1169,20 +1440,16 @@ def _mapping_key_matches_identity(
         key_name = str(key[0]).strip().upper()
         if extname is not None and key_name != extname.strip().upper():
             return False
-        if len(key) >= 2 and extver is not None and int(key[1]) != extver:
+        if int(key[1] if len(key) >= 2 else 1) != extver:
             return False
-        if len(key) >= 3 and extlev is not None and int(key[2]) != extlev:
-            return False
-        if extver is not None and len(key) < 2:
-            return False
-        if extlev is not None and len(key) < 3:
+        if int(key[2] if len(key) >= 3 else 1) != extlev:
             return False
         return True
     if extname is None:
         return False
     return (
-        extver is None
-        and extlev is None
+        extver == 1
+        and extlev == 1
         and str(key).strip().upper() == extname.strip().upper()
     )
 
@@ -1199,8 +1466,19 @@ def _resolve_tab_table(
             raise KeyError("EXTVER/EXTLEVEL require PSi_0 table extension name")
         return tables
     target = str(extname).strip().upper()
+    extver = 1 if extver is None else extver
+    extlev = 1 if extlev is None else extlev
     if isinstance(tables, Mapping):
         for name, table in tables.items():
+            if (
+                isinstance(name, str)
+                and name.strip().upper() == target
+                and _table_header(table) is not None
+            ):
+                if _table_matches_identity(
+                    table, extname=None, extver=extver, extlev=extlev
+                ):
+                    return table
             if not _mapping_key_matches_identity(
                 name, extname=target, extver=extver, extlev=extlev
             ):
@@ -1211,15 +1489,14 @@ def _resolve_tab_table(
                 return table
     # Check if tables supports string lookup (like HDUList)
     if hasattr(tables, "__getitem__"):
-        lookup_keys: list[Any] = []
-        if extver is not None and extlev is not None:
-            lookup_keys.append((extname, extver, extlev))
-            lookup_keys.append((target, extver, extlev))
-        if extver is not None:
-            lookup_keys.append((extname, extver))
-            lookup_keys.append((target, extver))
-        if extver is None and extlev is None:
-            lookup_keys.extend([extname, target])
+        lookup_keys = [
+            (extname, extver, extlev),
+            (target, extver, extlev),
+            (extname, extver),
+            (target, extver),
+            extname,
+            target,
+        ]
         for key in lookup_keys:
             try:
                 table = tables[key]
@@ -1255,10 +1532,7 @@ def _resolve_tab_table(
         except (KeyError, TypeError, ValueError, IndexError):
             pass
     detail = f"table extension {extname!r}"
-    if extver is not None:
-        detail += f" EXTVER={extver}"
-    if extlev is not None:
-        detail += f" EXTLEVEL={extlev}"
+    detail += f" EXTVER={extver} EXTLEVEL={extlev}"
     raise KeyError(f"{detail} not found")
 
 
@@ -1288,6 +1562,8 @@ def _as_tab_coordinate_array(
 ) -> Tensor:
     tensor = torch.as_tensor(value)
     squeezed = torch.squeeze(tensor)
+    if squeezed.ndim == 0:
+        return squeezed.reshape(1)
     if squeezed.ndim == 1:
         return squeezed
     if tab_axis_number is None:
@@ -1309,7 +1585,64 @@ def _default_tab_axis_number(value: int | None) -> int | None:
     return value
 
 
-def tabular_axes_from_fits(
+def _legacy_torchsky_tab_index(
+    header: Mapping[str, Any],
+    table: Any,
+    coord: Tensor,
+    *,
+    axis: int,
+    key: str,
+    extname: Any,
+    column: str,
+) -> tuple[Tensor, Tensor] | None:
+    """Recognize the original TorchSky cube writer's scalar-row layout."""
+    table_header = _table_header(table)
+    ctype = str(_tab_header_get(header, f"CTYPE{axis}", key)).strip().upper()
+    if (
+        key
+        or axis != 3
+        or int(header.get("NAXIS3", 0)) != coord.numel()
+        or str(extname).strip().upper() != "WCS-TAB"
+        or ctype != f"{column.upper()}-TAB"
+        or table_header is None
+        or int(table_header.get("NAXIS2", 0)) != coord.numel()
+        or int(table_header.get("TFIELDS", 0)) != 1
+        or coord.numel() < 2
+        or _tab_header_get(header, f"PV{axis}_3", key) is not None
+    ):
+        return None
+    ref = float(header.get(f"CRVAL{axis}", 0))
+    step = float(header.get(f"CDELT{axis}", 1))
+    if float(header.get(f"CRPIX{axis}", 0)) != 1 or step == 0:
+        return None
+    if not isclose(ref, float(coord[0]), rel_tol=2e-14) or not isclose(
+        step,
+        float((coord[-1] - coord[0]) / (coord.numel() - 1)),
+        rel_tol=2e-14,
+    ):
+        return None
+    # The old writer stored coordinates as the intermediate WCS values. Its
+    # center samples are at those affine inputs, even for a nonlinear table.
+    has_cd = any(name.startswith("CD") and "_" in name for name in header)
+    if has_cd:
+        step = float(header.get(f"CD{axis}_{axis}", 1))
+    # Form both boundary indices with the same affine expression as WCS.
+    # Extrapolating an already-rounded grid can shift a boundary by one ULP
+    # and reject the corresponding exact half-pixel query.
+    indices = torch.arange(coord.numel() + 2, dtype=torch.float64) - 1
+    indices[0] = -0.5
+    indices[-1] = coord.numel() - 0.5
+    coordinates = torch.cat(
+        (
+            coord[:1] + (coord[:1] - coord[1:2]) / 2,
+            coord,
+            coord[-1:] + (coord[-1:] - coord[-2:-1]) / 2,
+        )
+    )
+    return ref + indices * step, coordinates
+
+
+def _legacy_tabular_axes_from_fits(
     header: Mapping[str, Any],
     tables: Any,
     *,
@@ -1322,7 +1655,7 @@ def tabular_axes_from_fits(
     ``PVi_3``. For each ``CTYPEi`` ending in ``-TAB``, ``PSi_0`` selects a table
     by ``EXTNAME`` when ``tables`` is a mapping, ``PSi_1`` names the
     coordinate-array column, and optional ``PSi_2`` names the indexing-vector
-    column. If no indexing vector is present, samples are indexed by ``0..N-1``.
+    column. If no indexing vector is present, samples are indexed by ``1..N``.
     Multidimensional coordinate arrays must be invariant along non-selected
     dimensions; truly coupled arrays fail explicitly.
     """
@@ -1350,11 +1683,7 @@ def tabular_axes_from_fits(
             _tab_header_get(header, f"PV{axis_number}_2", alt_key),
             f"PV{axis_number}_2",
         )
-        tab_axis_number = _optional_int(
-            _tab_header_get(header, f"PV{axis_number}_3", alt_key),
-            f"PV{axis_number}_3",
-        )
-        tab_axis_number = _default_tab_axis_number(tab_axis_number)
+        tab_axis_number = _tab_axis_number(header, axis_number, alt_key)
         if coord_col_raw is None:
             raise ValueError(
                 f"CTYPE{axis_number} is '-TAB' but PS{axis_number}_1 is missing"
@@ -1372,11 +1701,25 @@ def tabular_axes_from_fits(
             f"PS{axis_number}_1 column {coord_col!r}",
             tab_axis_number,
         )
+        axis_type: type[TabularAxis] = _FitsTabularAxis
         if index_col_raw is None or str(index_col_raw).strip() == "":
             # FITS -TAB default index vector is 1..N (the table index is a
             # 1-based coordinate), not 0..N-1. The CRVAL/CDELT/CD linear
             # transform produces that index directly.
-            pixel = torch.arange(1, coord.shape[0] + 1, dtype=torch.float64)
+            legacy = _legacy_torchsky_tab_index(
+                header,
+                table,
+                coord,
+                axis=axis_number,
+                key=alt_key,
+                extname=extname_raw,
+                column=coord_col,
+            )
+            if legacy is None:
+                pixel = torch.arange(1, coord.shape[0] + 1, dtype=torch.float64)
+            else:
+                pixel, coord = legacy
+                axis_type = TabularAxis
         else:
             index_col = str(index_col_raw).strip()
             pixel = _as_tab_coordinate_array(
@@ -1384,7 +1727,7 @@ def tabular_axes_from_fits(
                 f"PS{axis_number}_2 column {index_col!r}",
                 tab_axis_number,
             )
-        axes[axis_number] = TabularAxis(
+        axes[axis_number] = axis_type(
             pixel,
             coord,
             name=coord_col,
@@ -1394,7 +1737,7 @@ def tabular_axes_from_fits(
     return axes
 
 
-def coupled_tabular_wcs_and_axes_from_fits(
+def _legacy_coupled_tabular_wcs_and_axes_from_fits(
     header: Mapping[str, Any],
     tables: Any,
     *,
@@ -1422,15 +1765,11 @@ def coupled_tabular_wcs_and_axes_from_fits(
         )
         if not ctype.endswith("-TAB"):
             continue
-        tab_axis_number = _optional_int(
-            _tab_header_get(header, f"PV{axis_number}_3", alt_key),
-            f"PV{axis_number}_3",
-        )
+        tab_axis_number = _tab_axis_number(header, axis_number, alt_key)
         if tab_axis_number is None:
             raise ValueError(
                 "coupled FITS -TAB lookup requires PVi_3 on every tabular axis"
             )
-        tab_axis_number = _default_tab_axis_number(tab_axis_number)
         coord_col_raw = _tab_header_get(header, f"PS{axis_number}_1", alt_key)
         if coord_col_raw is None:
             raise ValueError(
@@ -1525,13 +1864,213 @@ def coupled_tabular_wcs_and_axes_from_fits(
     )
     names = tuple(item[1] for item in coords)
     units = tuple(item[2] for item in coords)
-    lookup = CoupledTabularLookupWCS(pixel_axes, world, names=names, units=units)
+    lookup = _FitsCoupledTabularLookupWCS(pixel_axes, world, names=names, units=units)
     world_axes = tuple(item[0] for item in coords)
     pixel_wcs_axes = []
     for tab_dim in range(1, len(grid_shape) + 1):
         owners = [item[0] for item in coords if item[4] == tab_dim]
         pixel_wcs_axes.append(min(owners) if owners else tab_dim)
     return lookup, world_axes, tuple(pixel_wcs_axes)
+
+
+_CoupledFitsLookup = tuple[CoupledTabularLookupWCS, tuple[int, ...], tuple[int, ...]]
+
+
+def _extend_fits_grid(
+    axes: tuple[Tensor, ...], world: Tensor
+) -> tuple[tuple[Tensor, ...], Tensor]:
+    world = _as_tensor(world, dtype=torch.float64)
+    padded_axes = []
+    for dim, axis in enumerate(axes):
+        axis = _to(axis, dtype=world.dtype, device=world.device)
+        padded_axes.append(
+            torch.cat(
+                (
+                    (axis[:1] * 3 - axis[1:2]) / 2,
+                    axis,
+                    (axis[-1:] * 3 - axis[-2:-1]) / 2,
+                )
+            )
+        )
+        first, second = world.narrow(dim, 0, 1), world.narrow(dim, 1, 1)
+        last = world.narrow(dim, axis.numel() - 1, 1)
+        penultimate = world.narrow(dim, axis.numel() - 2, 1)
+        world = torch.cat(
+            ((first * 3 - second) / 2, world, (last * 3 - penultimate) / 2), dim=dim
+        )
+    return tuple(padded_axes), world
+
+
+def _load_tabular_wcs_groups_from_fits(
+    header: Mapping[str, Any],
+    tables: Any,
+    *,
+    key: str,
+    require_separable: bool = False,
+) -> tuple[dict[int, TabularAxis], tuple[_CoupledFitsLookup, ...]]:
+    """Read Paper III shared coordinate cells and the earlier scalar-column layout."""
+    key = key.strip().upper()
+    if key and (len(key) != 1 or not ("A" <= key <= "Z")):
+        raise ValueError("alternate WCS key must be '', ' ', or one letter A-Z")
+
+    # Group by the FITS identity of the coordinate cell. Several independent
+    # 1-D tables may share an extension without sharing the coordinate column.
+    groups: dict[tuple[str, int, int, str], list[int]] = {}
+    locations: dict[tuple[str, int, int, str], tuple[Any, str, tuple[int, ...]]] = {}
+    for axis in range(1, _tab_header_naxis(header, key) + 1):
+        if (
+            not str(_tab_header_get(header, f"CTYPE{axis}", key) or "")
+            .strip()
+            .upper()
+            .endswith("-TAB")
+        ):
+            continue
+        extname = str(_tab_header_get(header, f"PS{axis}_0", key) or "").strip()
+        column = str(_tab_header_get(header, f"PS{axis}_1", key) or "").strip()
+        if not column:
+            raise ValueError(f"CTYPE{axis} is '-TAB' but PS{axis}_1 is missing")
+        extver = _optional_int(
+            _tab_header_get(header, f"PV{axis}_1", key), f"PV{axis}_1"
+        )
+        extlev = _optional_int(
+            _tab_header_get(header, f"PV{axis}_2", key), f"PV{axis}_2"
+        )
+        identity = (extname.upper(), extver or 1, extlev or 1, column.upper())
+        if identity not in locations:
+            table = _resolve_tab_table(tables, extname, extver=extver, extlev=extlev)
+            shape = _tab_coordinate_shape(table, column)
+            if not shape or len(shape) < 2 or shape[0] != len(shape) - 1:
+                continue
+            locations[identity] = (table, column, shape)
+        groups.setdefault(identity, []).append(axis)
+
+    remaining = dict(header)
+    result: dict[int, TabularAxis] = {}
+    coupled: list[_CoupledFitsLookup] = []
+    for identity, world_axes in groups.items():
+        table, column, shape = locations[identity]
+        ndim = shape[0]
+        values = torch.as_tensor(_read_table_column(table, column))
+        if values.numel() != prod(shape):
+            raise ValueError(
+                f"-TAB coordinate column {column!r} must contain one cell matching its TDIM"
+            )
+        values = values.reshape(shape[::-1]).permute(*range(ndim - 1, -1, -1), ndim)
+        world_to_grid = tuple(
+            (_tab_axis_number(header, axis, key) or 1) - 1 for axis in world_axes
+        )
+        if set(world_to_grid) != set(range(ndim)) or len(world_axes) != ndim:
+            raise ValueError(
+                f"-TAB coordinate column {column!r} requires one WCS axis per TDIM component"
+            )
+
+        units: list[str | None] = []
+        names: list[str] = []
+        axes: dict[int, Tensor] = {}
+        for axis, dim in zip(world_axes, world_to_grid):
+            index = str(_tab_header_get(header, f"PS{axis}_2", key) or "").strip()
+            pixel = (
+                torch.as_tensor(_read_table_column(table, index)).reshape(-1)
+                if index
+                else torch.arange(1, shape[dim + 1] + 1, dtype=torch.float64)
+            )
+            if pixel.numel() != shape[dim + 1]:
+                raise ValueError(
+                    f"-TAB index column {index!r} length does not match TDIM"
+                )
+            axes[dim] = pixel
+            units.append(
+                str(_tab_header_get(header, f"CUNIT{axis}", key) or "").strip() or None
+            )
+            names.append(
+                str(_tab_header_get(header, f"CNAME{axis}", key) or column).strip()
+            )
+            remaining.pop(_tab_alt_key(f"CTYPE{axis}", key))
+
+        independent: dict[int, TabularAxis] = {}
+        for axis, dim, name, unit in zip(world_axes, world_to_grid, names, units):
+            component = values[..., dim].movedim(dim, 0).reshape(shape[dim + 1], -1)
+            first = component[:, :1]
+            if torch.equal(component, first.expand_as(component)):
+                independent[axis] = _FitsTabularAxis(
+                    axes[dim], first[:, 0], name=name, unit=unit
+                )
+        if len(independent) == ndim:
+            result.update(independent)
+            continue
+        if require_separable:
+            raise ValueError(
+                f"{column!r} is a coupled multidimensional coordinate array"
+            )
+        values = torch.index_select(
+            values, -1, torch.tensor(world_to_grid, device=values.device)
+        )
+        grid_dims = tuple(dim for dim in range(ndim) if axes[dim].numel() > 1)
+        for dim in reversed(range(ndim)):
+            if dim not in grid_dims:
+                values = values.squeeze(dim)
+        pixel_axes = tuple(world_axes[world_to_grid.index(dim)] for dim in grid_dims)
+        grids, values = _extend_fits_grid(tuple(axes[dim] for dim in grid_dims), values)
+        coupled.append(
+            (
+                _FitsCoupledTabularLookupWCS(grids, values, names=names, units=units),
+                tuple(world_axes),
+                pixel_axes,
+            )
+        )
+
+    try:
+        result.update(_legacy_tabular_axes_from_fits(remaining, tables, key=key))
+    except ValueError as exc:
+        if require_separable or "coupled multidimensional coordinate array" not in str(
+            exc
+        ):
+            raise
+        coupled.append(
+            _legacy_coupled_tabular_wcs_and_axes_from_fits(remaining, tables, key=key)
+        )
+    return result, tuple(coupled)
+
+
+def _load_tabular_wcs_from_fits(
+    header: Mapping[str, Any],
+    tables: Any,
+    *,
+    key: str,
+    require_separable: bool = False,
+) -> tuple[dict[int, TabularAxis], _CoupledFitsLookup | None]:
+    axes, coupled = _load_tabular_wcs_groups_from_fits(
+        header, tables, key=key, require_separable=require_separable
+    )
+    if len(coupled) > 1:
+        raise ValueError("multiple coupled FITS -TAB groups require a full WCS")
+    return axes, coupled[0] if coupled else None
+
+
+def tabular_axes_from_fits(
+    header: Mapping[str, Any],
+    tables: Any,
+    *,
+    key: str = "",
+) -> dict[int, TabularAxis]:
+    """Build independent, one-based FITS ``-TAB`` coordinate lookups."""
+    axes, _ = _load_tabular_wcs_from_fits(
+        header, tables, key=key, require_separable=True
+    )
+    return axes
+
+
+def coupled_tabular_wcs_and_axes_from_fits(
+    header: Mapping[str, Any],
+    tables: Any,
+    *,
+    key: str = "",
+) -> _CoupledFitsLookup:
+    """Build a coupled lookup plus its one-based FITS world and table-index axes."""
+    _axes, coupled = _load_tabular_wcs_from_fits(header, tables, key=key)
+    if coupled is None:
+        return _legacy_coupled_tabular_wcs_and_axes_from_fits(header, tables, key=key)
+    return coupled
 
 
 def coupled_tabular_wcs_from_fits(

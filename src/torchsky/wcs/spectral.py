@@ -56,6 +56,8 @@ _LENGTH_TO_M = {
     "centimetre": 1.0e-2,
     "mm": 1.0e-3,
     "um": 1.0e-6,
+    "µm": 1.0e-6,
+    "μm": 1.0e-6,
     "micron": 1.0e-6,
     "micrometer": 1.0e-6,
     "micrometre": 1.0e-6,
@@ -64,18 +66,33 @@ _LENGTH_TO_M = {
     "nanometre": 1.0e-9,
     "angstrom": 1.0e-10,
     "ang": 1.0e-10,
+    "aa": 1.0e-10,
     "a": 1.0e-10,
 }
 _FREQ_TO_HZ = {"hz": 1.0, "khz": 1.0e3, "mhz": 1.0e6, "ghz": 1.0e9, "thz": 1.0e12}
 _ENERGY_TO_J = {
     "j": 1.0,
     "joule": 1.0,
+    "erg": 1.0e-7,
     "ev": ELECTRON_VOLT,
     "kev": 1.0e3 * ELECTRON_VOLT,
     "mev": 1.0e6 * ELECTRON_VOLT,
     "gev": 1.0e9 * ELECTRON_VOLT,
 }
-_VELOCITY_TO_M_S = {"m/s": 1.0, "ms-1": 1.0, "km/s": 1.0e3, "kms-1": 1.0e3}
+_VELOCITY_TO_M_S = {
+    "m/s": 1.0,
+    "ms-1": 1.0,
+    "ms**-1": 1.0,
+    "ms^-1": 1.0,
+    "km/s": 1.0e3,
+    "kms-1": 1.0e3,
+    "kms**-1": 1.0e3,
+    "kms^-1": 1.0e3,
+    "cm/s": 1.0e-2,
+    "cms-1": 1.0e-2,
+    "cms**-1": 1.0e-2,
+    "cms^-1": 1.0e-2,
+}
 _WAVENUMBER_TO_INV_M = {
     "m-1": 1.0,
     "1/m": 1.0,
@@ -85,7 +102,57 @@ _WAVENUMBER_TO_INV_M = {
     "1/cm": 100.0,
     "cm**-1": 100.0,
     "cm^-1": 100.0,
+    "kayser": 100.0,
 }
+_DEFAULT_UNITS = {
+    "FREQ": "Hz",
+    "ENER": "J",
+    "WAVN": "m-1",
+    "WAVE": "m",
+    "AWAV": "m",
+    "VRAD": "m/s",
+    "VOPT": "m/s",
+    "VELO": "m/s",
+    "ZOPT": "",
+    "BETA": "",
+}
+_VELOCITY_TYPES = frozenset({"VRAD", "VOPT", "VELO", "ZOPT", "BETA"})
+_SPECTRAL_HEADER_KEYS = (
+    "RESTFRQ",
+    "RESTFREQ",
+    "RESTWAV",
+    "SPECSYS",
+    "SSYSOBS",
+    "SSYSSRC",
+    "VELOSYS",
+    "ZSOURCE",
+    "VELANGL",
+    "VELREF",
+)
+
+
+def _translate_aips_spectral_ctype(ctype: str, velref: int = 0) -> tuple[str, str]:
+    """Normalize the AIPS CTYPE and VELREF convention as in WCSLIB spcaips."""
+    kind, _, suffix = ctype.strip().upper().partition("-")
+    suffix_frames = {"LSR": "LSRK", "HEL": "BARYCENT", "OBS": "TOPOCENT"}
+    if kind not in {"FREQ", "VELO", "FELO"} or (suffix and suffix not in suffix_frames):
+        return ctype, ""
+    frames = ("LSRK", "BARYCENT", "TOPOCENT", "LSRD", "GEOCENTR", "SOURCE", "GALACTOC")
+    convention, frame_index = divmod(velref, 256)
+    if frame_index > len(frames) or velref < 0:
+        raise ValueError(f"invalid AIPS VELREF {velref}")
+    frame = frames[frame_index - 1] if frame_index else suffix_frames.get(suffix, "")
+    if kind == "VELO" and frame:
+        if convention not in {0, 1}:
+            raise ValueError(f"invalid AIPS VELREF {velref}")
+        kind = "VRAD" if convention else "VOPT"
+    if kind == "FELO":
+        kind = "VOPT-F2W"
+    return kind, frame
+
+
+def _default_spectral_unit(ctype: str) -> str:
+    return _DEFAULT_UNITS[canonical_spectral_type(ctype)]
 
 
 def canonical_spectral_type(spectral_type: str) -> str:
@@ -106,16 +173,6 @@ def spectral_unit_scale(spectral_type: str, unit: str | None = None) -> float:
     """Return the multiplicative scale from ``unit`` to the SI unit for a type."""
     kind = canonical_spectral_type(spectral_type)
     if unit is None or str(unit).strip() == "":
-        if kind in {"WAVE", "AWAV"}:
-            return 1.0
-        if kind == "WAVN":
-            return 1.0
-        if kind == "FREQ":
-            return 1.0
-        if kind == "ENER":
-            return 1.0
-        if kind in {"VRAD", "VOPT", "VELO"}:
-            return 1.0
         return 1.0
     u = str(unit).strip().lower().replace(" ", "")
     try:
@@ -139,22 +196,22 @@ def _rest_frequency(
     rest_wavelength: float | Tensor | None = None,
 ) -> Tensor:
     if rest_frequency is not None:
-        t = _as_tensor(rest_frequency)
-        return t
+        rest = _as_tensor(rest_frequency)
+        return _mask_spectral_domain(rest, "FREQ")
     if rest_wavelength is not None:
-        t = _as_tensor(rest_wavelength)
-        return SPEED_OF_LIGHT / t
+        wavelength = _mask_spectral_domain(_as_tensor(rest_wavelength), "WAVE")
+        return SPEED_OF_LIGHT / wavelength
     raise ValueError("rest_frequency or rest_wavelength is required")
 
 
 def rest_frequency_from_header(header: dict[str, Any]) -> float | None:
-    """Return rest frequency in Hz from FITS ``RESTFRQ/FREQ`` or ``RESTWAV``."""
-    if "RESTFRQ" in header:
-        return float(header["RESTFRQ"])
-    if "RESTFREQ" in header:
-        return float(header["RESTFREQ"])
-    if "RESTWAV" in header:
-        return SPEED_OF_LIGHT / float(header["RESTWAV"])
+    """Return rest frequency in Hz from FITS ``RESTFRQ``, ``RESTFREQ`` or ``RESTWAV``."""
+    for key in ("RESTFRQ", "RESTFREQ", "RESTWAV"):
+        value = float(header.get(key, 0.0))
+        if value:
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(f"{key} must be positive and finite")
+            return SPEED_OF_LIGHT / value if key == "RESTWAV" else value
     return None
 
 
@@ -198,9 +255,9 @@ def spectral_to_frequency(
     rest_frequency: float | Tensor | None = None,
     rest_wavelength: float | Tensor | None = None,
 ) -> Tensor:
-    """Convert a spectral coordinate to frequency in Hz."""
+    """Convert to frequency in Hz, returning NaN outside the physical domain."""
     kind = canonical_spectral_type(spectral_type)
-    x = _as_tensor(value) * spectral_unit_scale(kind, unit)
+    x = _mask_spectral_domain(_as_tensor(value) * spectral_unit_scale(kind, unit), kind)
     if kind == "FREQ":
         return x
     if kind == "WAVE":
@@ -208,9 +265,7 @@ def spectral_to_frequency(
     if kind == "WAVN":
         return SPEED_OF_LIGHT * x
     if kind == "AWAV":
-        vac = air_wavelength_to_vacuum(value, unit=unit) * spectral_unit_scale(
-            "WAVE", unit
-        )
+        vac = air_wavelength_to_vacuum(x, unit="m")
         return SPEED_OF_LIGHT / vac
     if kind == "ENER":
         return x / PLANCK
@@ -240,9 +295,9 @@ def frequency_to_spectral(
     rest_frequency: float | Tensor | None = None,
     rest_wavelength: float | Tensor | None = None,
 ) -> Tensor:
-    """Convert frequency in Hz to a requested spectral coordinate."""
+    """Convert positive frequency in Hz to a requested spectral coordinate."""
     kind = canonical_spectral_type(spectral_type)
-    f = _as_tensor(frequency)
+    f = _mask_spectral_domain(_as_tensor(frequency), "FREQ")
     if kind == "FREQ":
         y = f
     elif kind == "WAVE":
@@ -265,12 +320,13 @@ def frequency_to_spectral(
             y = SPEED_OF_LIGHT * (1.0 - f / f0)
         elif kind == "VOPT":
             y = SPEED_OF_LIGHT * (f0 / f - 1.0)
-        elif kind == "VELO":
-            ratio2 = (f / f0) ** 2
-            y = SPEED_OF_LIGHT * (1.0 - ratio2) / (1.0 + ratio2)
-        elif kind == "BETA":
-            ratio2 = (f / f0) ** 2
-            y = (1.0 - ratio2) / (1.0 + ratio2)
+        elif kind in {"VELO", "BETA"}:
+            redshifted = f <= f0
+            ratio = torch.where(redshifted, f, f0) / torch.where(redshifted, f0, f)
+            beta = (1.0 - ratio) * (1.0 + ratio) / (1.0 + ratio.square())
+            y = torch.where(redshifted, beta, -beta)
+            if kind == "VELO":
+                y = SPEED_OF_LIGHT * y
         else:
             raise ValueError(f"unsupported spectral coordinate type {spectral_type!r}")
     return y / spectral_unit_scale(kind, unit)
@@ -287,6 +343,20 @@ def convert_spectral(
     rest_wavelength: float | Tensor | None = None,
 ) -> Tensor:
     """Convert between supported spectral coordinate types through frequency."""
+    from_type = canonical_spectral_type(from_type)
+    to_type = canonical_spectral_type(to_type)
+    if from_type == to_type:
+        source = _as_tensor(value) * spectral_unit_scale(from_type, from_unit)
+        return _mask_spectral_domain(source, from_type) / spectral_unit_scale(
+            to_type, to_unit
+        )
+    if (
+        rest_frequency is None
+        and rest_wavelength is None
+        and {from_type, to_type} <= _VELOCITY_TYPES
+    ):
+        # Velocity convention changes depend only on the frequency ratio nu/nu0.
+        rest_frequency = 1.0
     freq = spectral_to_frequency(
         value,
         from_type,
@@ -303,14 +373,21 @@ def convert_spectral(
     )
 
 
-def _is_positive_spectral_type(spectral_type: str) -> bool:
-    return canonical_spectral_type(spectral_type) in {
-        "WAVE",
-        "FREQ",
-        "AWAV",
-        "WAVN",
-        "ENER",
-    }
+def _mask_spectral_domain(value: Tensor, kind: str) -> Tensor:
+    """Apply the open intervals implied by positive wavelength and frequency."""
+    if kind == "VRAD":
+        valid = value < SPEED_OF_LIGHT
+    elif kind == "VOPT":
+        valid = value > -SPEED_OF_LIGHT
+    elif kind == "VELO":
+        valid = value.abs() < SPEED_OF_LIGHT
+    elif kind == "ZOPT":
+        valid = value > -1
+    elif kind == "BETA":
+        valid = value.abs() < 1
+    else:
+        valid = value > 0
+    return torch.where(valid & torch.isfinite(value), value, torch.nan)
 
 
 def _spectral_derivative_si(
@@ -323,7 +400,7 @@ def _spectral_derivative_si(
 ) -> float:
     if canonical_spectral_type(from_type) == canonical_spectral_type(to_type):
         return 1.0
-    try:
+    with torch.inference_mode(False), torch.enable_grad():
         x = torch.tensor(value_si, dtype=torch.float64, requires_grad=True)
         y = convert_spectral(
             x,
@@ -332,33 +409,11 @@ def _spectral_derivative_si(
             rest_frequency=rest_frequency,
             rest_wavelength=rest_wavelength,
         )
-        y.backward()
-        if x.grad is not None and torch.isfinite(x.grad):
-            return float(x.grad.item())
-    except RuntimeError:
-        # The conversion is not autograd-differentiable (e.g. detached or non-tensor
-        # ops); fall back to a central finite difference below.
-        pass
-    eps = 1e-6 * max(1.0, abs(value_si))
-    plus = float(
-        convert_spectral(
-            value_si + eps,
-            from_type,
-            to_type,
-            rest_frequency=rest_frequency,
-            rest_wavelength=rest_wavelength,
-        ).item()
-    )
-    minus = float(
-        convert_spectral(
-            value_si - eps,
-            from_type,
-            to_type,
-            rest_frequency=rest_frequency,
-            rest_wavelength=rest_wavelength,
-        ).item()
-    )
-    return (plus - minus) / (2.0 * eps)
+        (gradient,) = torch.autograd.grad(y, x)
+        derivative = float(gradient.item())
+    if not math.isfinite(derivative) or derivative == 0:
+        raise ValueError("spectral coordinate derivative is singular at CRVAL")
+    return derivative
 
 
 class SpectralTransform:
@@ -374,39 +429,16 @@ class SpectralTransform:
         cunit: str | None = None,
         restfrq: float | None = None,
         restwav: float | None = None,
-        pv: list[float] | None = None,
+        pv: list[float | None] | None = None,
     ):
         self.ctype = ctype.strip().upper()
         parts = self.ctype.split("-")
-        self.stype = parts[0]
+        self.stype = canonical_spectral_type(parts[0])
         self.algo = parts[1] if len(parts) > 1 else ""
 
-        if cunit is None:
-            if self.stype in {"WAVE", "AWAV"}:
-                self.cunit = "m"
-            elif self.stype == "FREQ":
-                self.cunit = "Hz"
-            elif self.stype == "WAVN":
-                self.cunit = "m-1"
-            elif self.stype == "ENER":
-                self.cunit = "J"
-            elif self.stype == "ZOPT":
-                self.cunit = ""
-            elif self.stype == "BETA":
-                self.cunit = ""
-            elif self.stype in {"VRAD", "VOPT", "VELO"}:
-                self.cunit = "m/s"
-            else:
-                self.cunit = "m"
-        else:
-            self.cunit = cunit
-
-        self.restfrq = restfrq or 0.0
-        self.restwav = restwav or 0.0
-        if self.restfrq == 0.0 and self.restwav != 0.0:
-            self.restfrq = SPEED_OF_LIGHT / self.restwav
-        elif self.restwav == 0.0 and self.restfrq != 0.0:
-            self.restwav = SPEED_OF_LIGHT / self.restfrq
+        self.cunit = cunit or _default_spectral_unit(self.stype)
+        self.restfrq = restfrq or None
+        self.restwav = restwav or None
 
         self.scale = spectral_unit_scale(self.stype, self.cunit)
         self.crval_si = crval * self.scale
@@ -415,7 +447,7 @@ class SpectralTransform:
         self.pv[3] = 1.0  # default n_r
         if pv is not None:
             for idx, val in enumerate(pv):
-                if idx < 7:
+                if idx < 7 and val is not None:
                     self.pv[idx] = val
 
         self.is_grism = self.algo in {"GRI", "GRA"}
@@ -463,10 +495,10 @@ class SpectralTransform:
 
             self.t = G * m / math.cos(epsilon * d2r)
             sin_arg = self.t * self.lambda_r - n_r * math.sin(alpha * d2r)
-            sin_arg_clamped = max(-1.0, min(1.0, sin_arg))
-            self.beta_r = math.asin(sin_arg_clamped) * r2d
-
             self.t_prime = self.t - dn_r * math.sin(alpha * d2r)
+            if abs(sin_arg) >= 1.0 or self.t_prime == 0.0:
+                raise ValueError("grism reference wavelength or dispersion is singular")
+            self.beta_r = math.asin(sin_arg) * r2d
             self.w1 = -math.tan(theta * d2r)
 
             self.dXdS = _spectral_derivative_si(
@@ -479,8 +511,6 @@ class SpectralTransform:
 
             cos_b = math.cos(self.beta_r * d2r)
             cos_t = math.cos(theta * d2r)
-            if abs(cos_b) < 1e-12:
-                cos_b = 1e-12 if cos_b >= 0 else -1e-12
             self.w2 = self.dXdS * self.t_prime / (cos_b * (cos_t**2))
             self.w2 = self.w2 * self.scale
 
@@ -489,7 +519,8 @@ class SpectralTransform:
             self.w5 = 1.0 / self.t_prime
 
         elif self.is_log:
-            pass
+            if not math.isfinite(self.crval_si) or self.crval_si <= 0:
+                raise ValueError("spectral LOG requires a positive finite CRVAL")
 
         elif self.algo:
             self.xtype_char = self.algo[0]
@@ -508,6 +539,11 @@ class SpectralTransform:
             self.xtype_name = xtype_map[self.xtype_char]
             self.ptype_name = xtype_map[self.ptype_char]
 
+            if self.xtype_char == self.ptype_char:
+                # S is an affine function of its associated variable P.
+                self.algo = ""
+                return
+
             self.crvalX_si = float(
                 convert_spectral(
                     self.crval_si,
@@ -518,42 +554,13 @@ class SpectralTransform:
                 ).item()
             )
 
-            try:
-                s_tensor = torch.tensor(
-                    self.crval_si, dtype=torch.float64, requires_grad=True
-                )
-                X_tensor = convert_spectral(
-                    s_tensor,
-                    self.stype,
-                    self.xtype_name,
-                    rest_frequency=self.restfrq,
-                    rest_wavelength=self.restwav,
-                )
-                X_tensor.backward()
-                assert s_tensor.grad is not None  # populated by backward()
-                self.dXdS_si = float(s_tensor.grad.item())
-            except RuntimeError:
-                # Not autograd-differentiable: use a central finite difference.
-                eps = 1e-6 * max(1.0, abs(self.crval_si))
-                val_plus = float(
-                    convert_spectral(
-                        self.crval_si + eps,
-                        self.stype,
-                        self.xtype_name,
-                        rest_frequency=self.restfrq,
-                        rest_wavelength=self.restwav,
-                    ).item()
-                )
-                val_minus = float(
-                    convert_spectral(
-                        self.crval_si - eps,
-                        self.stype,
-                        self.xtype_name,
-                        rest_frequency=self.restfrq,
-                        rest_wavelength=self.restwav,
-                    ).item()
-                )
-                self.dXdS_si = (val_plus - val_minus) / (2.0 * eps)
+            self.dXdS_si = _spectral_derivative_si(
+                self.crval_si,
+                self.stype,
+                self.xtype_name,
+                rest_frequency=self.restfrq,
+                rest_wavelength=self.restwav,
+            )
             self.dXdS = self.dXdS_si * self.scale
 
     def pixel_to_world(self, x: Tensor) -> Tensor:
@@ -575,7 +582,7 @@ class SpectralTransform:
                     rest_frequency=self.restfrq,
                     rest_wavelength=self.restwav,
                 )
-            return spec_si / self.scale
+            return _mask_spectral_domain(spec_si, self.stype) / self.scale
 
         elif self.is_log:
             x_si = x * self.scale
@@ -584,22 +591,14 @@ class SpectralTransform:
 
         elif self.algo:
             X = self.crvalX_si + x * self.dXdS
-            if _is_positive_spectral_type(self.xtype_name):
-                valid_x = X > 0.0
-                X_safe = torch.where(valid_x, X, torch.full_like(X, torch.nan))
-            else:
-                valid_x = torch.ones_like(X, dtype=torch.bool)
-                X_safe = X
             spec_si = convert_spectral(
-                X_safe,
+                X,
                 self.xtype_name,
                 self.stype,
                 rest_frequency=self.restfrq,
                 rest_wavelength=self.restwav,
             )
-            res = spec_si / self.scale
-            valid = valid_x & torch.isfinite(res)
-            return torch.where(valid, res, torch.full_like(res, torch.nan))
+            return _mask_spectral_domain(spec_si, self.stype) / self.scale
 
         else:
             return self.crval_si / self.scale + x
@@ -611,7 +610,8 @@ class SpectralTransform:
             d2r = math.pi / 180.0
             r2d = 180.0 / math.pi
 
-            if canonical_spectral_type(self.stype) == self.grism_xtype:
+            spec_si = _mask_spectral_domain(spec_si, self.stype)
+            if self.stype == self.grism_xtype:
                 lambda_val = spec_si
             else:
                 lambda_val = convert_spectral(
@@ -637,26 +637,14 @@ class SpectralTransform:
             return torch.where(ratio > 0.0, x, torch.full_like(x, torch.nan))
 
         elif self.algo:
-            is_positive_type = _is_positive_spectral_type(self.stype)
-            if is_positive_type:
-                spec_safe = torch.where(
-                    spec_si > 0.0, spec_si, torch.full_like(spec_si, torch.nan)
-                )
-            else:
-                spec_safe = spec_si
-
             X = convert_spectral(
-                spec_safe,
+                spec_si,
                 self.stype,
                 self.xtype_name,
                 rest_frequency=self.restfrq,
                 rest_wavelength=self.restwav,
             )
-            res = (X - self.crvalX_si) / self.dXdS
-            valid = torch.isfinite(X)
-            if is_positive_type:
-                valid = valid & (spec_si > 0.0)
-            return torch.where(valid, res, torch.full_like(res, torch.nan))
+            return (X - self.crvalX_si) / self.dXdS
 
         else:
             return spec - self.crval_si / self.scale

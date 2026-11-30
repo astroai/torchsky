@@ -31,7 +31,7 @@ reference pages carry the contracts.
 
 | Namespace | Tier | Names | Reference |
 |---|---|---|---|
-| `torchsky` | core | 18 | [reference](torchsky.md) |
+| `torchsky` | core | 23 | [reference](torchsky.md) |
 | `torchsky.catalogs` | core | 50 | [reference](catalogs.md) |
 | `torchsky.coords` | core | 16 | [reference](coords.md) |
 | `torchsky.cosmology` | core | 21 | [reference](cosmology.md) |
@@ -41,6 +41,11 @@ reference pages carry the contracts.
 | `torchsky.quality` | core | 10 | [reference](quality.md) |
 | `torchsky.redshift` | core | 28 | [reference](redshift.md) |
 | `torchsky.spectral` | core | 14 | [reference](spectral.md) |
+| `torchsky.spectral_batch` | core | 3 | [reference](spectral-batch.md) |
+| `torchsky.spectral_fit` | core | 11 | [reference](spectral-fit.md) |
+| `torchsky.spectral_measure` | core | 9 | [reference](spectral-measure.md) |
+| `torchsky.spectral_response` | core | 6 | [reference](spectral-response.md) |
+| `torchsky.spectral_survey` | core | 12 | [reference](spectral-survey.md) |
 | `torchsky.spectrophotometry` | core | 13 | [reference](spectrophotometry.md) |
 | `torchsky.sphere` | core | 134 | [reference](sphere.md) |
 | `torchsky.transforms` | core | 20 | [reference](transforms.md) |
