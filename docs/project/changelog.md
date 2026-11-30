@@ -49,6 +49,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Two optional header cards are read: `TSVISIT` (exposures that share a
   pointing error) and `TSSHIFTX`, `TSSHIFTY` (a known correction in arcsec
   added to the header positions before anything is fitted).
+- `render_gaussian_items` and `GaussianItemScene` (experimental) accept
+  `pixel_integration="quadrature"`: each fine-grid pixel's cell integral is
+  evaluated with 4x4 Gauss-Legendre nodes instead of the 1/12 pixel^2
+  covariance term, within 2e-4 of the peak down to a width of 0.35 pixels and
+  5e-6 at 0.5 pixels, where the covariance term is off by about 2%. Items on
+  coarser pyramid levels keep the covariance term. `True`/`"variance"` stays
+  the default and `False`/`"none"` point-samples.
 
 ### Changed
 
