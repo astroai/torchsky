@@ -1,0 +1,110 @@
+name: Sync torchsky
+
+# torchsky-lab tracks sfabbro/torchsky: torchsky main must stay an ancestor of
+# lab main (see LAB.md). Once a day this job checks that, and when torchsky has
+# moved it merges torchsky main into the branch sync/torchsky and opens (or
+# updates) a pull request to main. It never pushes to main and never rewrites
+# a branch that holds commits of its own.
+#
+# Token: secrets.SYNC_TOKEN when set (a fine-grained token on this repository
+# with Contents, Pull requests and Workflows read/write), else GITHUB_TOKEN.
+# With GITHUB_TOKEN, (a) Settings > Actions > General must allow GitHub
+# Actions to create pull requests, (b) a push is refused when torchsky changed
+# a file under .github/workflows, and (c) CI is started by a dispatch because
+# events made with GITHUB_TOKEN start no workflows.
+
+on:
+  schedule:
+    - cron: '17 13 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: sync-torchsky
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_URL: https://github.com/sfabbro/torchsky.git
+  UPSTREAM_BRANCH: main
+  SYNC_BRANCH: sync/torchsky
+
+jobs:
+  sync:
+    if: github.repository == 'sfabbro/torchsky-lab'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.SYNC_TOKEN || github.token }}
+      USES_PAT: ${{ secrets.SYNC_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+
+      - name: Fetch torchsky main
+        run: git fetch --no-tags "$UPSTREAM_URL" "+refs/heads/$UPSTREAM_BRANCH:refs/remotes/torchsky/$UPSTREAM_BRANCH"
+
+      - name: Merge torchsky main into the sync branch
+        id: merge
+        run: .github/scripts/sync_torchsky.sh
+
+      - name: Open or update the pull request
+        if: steps.merge.outputs.open_pr == 'true'
+        env:
+          UPSTREAM_SHA: ${{ steps.merge.outputs.upstream }}
+          MAIN_SHA: ${{ steps.merge.outputs.main }}
+          CONFLICTS: ${{ steps.merge.outputs.conflicts }}
+        run: |
+          set -euo pipefail
+          short=${UPSTREAM_SHA:0:10}
+          {
+            echo "Merges sfabbro/torchsky \`$UPSTREAM_BRANCH\` at $UPSTREAM_SHA into lab \`main\`."
+            echo
+            echo "**Merge with a merge commit.** A squash or rebase drops the ancestry, and the next sync would merge the same commits again."
+            echo
+            if [ "$CONFLICTS" != "" ]; then
+              echo "**Conflicts.** The branch holds torchsky main as it is; resolve locally:"
+              echo
+              echo '```bash'
+              echo "git fetch origin main $SYNC_BRANCH"
+              echo "git switch -c resolve-sync origin/main"
+              echo "git merge --no-ff origin/$SYNC_BRANCH   # resolve, keeping lab's side where lab is ahead"
+              echo "git push origin HEAD:$SYNC_BRANCH"
+              echo '```'
+              echo
+              echo "Files in conflict: $CONFLICTS"
+              echo
+            fi
+            echo "Torchsky commits not yet in lab main:"
+            echo
+            echo '```'
+            git log --oneline --no-decorate -n 100 "$MAIN_SHA..$UPSTREAM_SHA"
+            echo '```'
+          } > "$RUNNER_TEMP/body.md"
+          if [ "$CONFLICTS" != "" ]; then
+            title="Sync torchsky main ($short), conflicts to resolve"
+          else
+            title="Sync torchsky main ($short)"
+          fi
+          owner=${GITHUB_REPOSITORY%%/*}
+          number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?head=$owner:$SYNC_BRANCH&base=main&state=open" --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -f title="$title" -F body=@"$RUNNER_TEMP/body.md" > /dev/null
+          else
+            if ! number=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="$title" -f head="$SYNC_BRANCH" -f base=main -F body=@"$RUNNER_TEMP/body.md" --jq .number); then
+              echo "::error::Could not open the pull request. With GITHUB_TOKEN, allow GitHub Actions to create pull requests (Settings > Actions > General), or add a SYNC_TOKEN secret."
+              exit 1
+            fi
+          fi
+          echo "Pull request: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$number" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Start CI on the sync branch
+        # A pull request opened with GITHUB_TOKEN starts no workflow, so CI is
+        # dispatched on the branch; its checks show on the pull request.
+        if: steps.merge.outputs.run_ci == 'true' && env.USES_PAT != 'true'
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/dispatches" -f ref="$SYNC_BRANCH"
