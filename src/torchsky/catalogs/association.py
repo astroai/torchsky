@@ -1463,8 +1463,8 @@ def _to_left_frame(left_xyz: Tensor, right_xyz: Tensor) -> tuple[Tensor, Tensor]
 class NWayAssociation:
     """Hypotheses for each primary row, in CSR layout.
 
-    ``members[h, c]`` is the row of catalogue ``c`` in hypothesis ``h`` (``-1``
-    when absent; column 0 is the primary row). Hypotheses of primary ``i`` are
+    ``members[h, c]`` is the row of input catalogue ``c`` in hypothesis ``h`` (``-1``
+    when absent). Hypotheses of primary row ``i`` are
     ``offsets[i]:offsets[i + 1]``. ``log_weight`` is the unnormalised log
     weight and ``posterior`` its normalisation within the primary.
     ``p_any[i]`` is the probability that primary ``i`` has at least one counterpart.
@@ -1628,6 +1628,12 @@ def associate_many(
     """
     if len(catalogs) < 2:
         raise ValueError("need a primary and at least one other catalogue")
+    if not 0 <= primary < len(catalogs):
+        raise ValueError("primary must index one of the input catalogues")
+    if not 1 <= budget < torch.iinfo(torch.int64).max:
+        raise ValueError("budget must be a positive int64 below its maximum")
+    if not 0 <= mass_tol < 1:
+        raise ValueError("mass_tol must be between zero (inclusive) and one")
     order = [primary] + [i for i in range(len(catalogs)) if i != primary]
     cats = [catalogs[i] for i in order]
     feet: list[MOC | None] = (
@@ -1648,6 +1654,7 @@ def associate_many(
     pos_lonlat, covs = [], []
     for c_idx, cat in enumerate(cats):
         cat = cat if cat.frame == ref.frame else cat.to_frame(ref.frame)
+        cats[c_idx] = cat
         if c_idx > 0 and _per_row_epochs(cat) is not None:
             # Evaluated at pair epochs below; stored positions serve the density.
             if cat.astrometry is None:
@@ -1765,7 +1772,7 @@ def associate_many(
     # factor (1 - pi_c) is common to all of a primary's hypotheses, so the
     # posteriors are those of the association without it. Solve without such
     # catalogues and report them as absent (-1), keeping log_weight exact.
-    no_cand = [c for c in range(1, k) if int(pairs[c][0].numel()) == 0]
+    no_cand = [c for c in range(1, k) if pi[c] == 0 or pairs[c][0].numel() == 0]
     if no_cand:
         back_order = torch.tensor(order, device=dev)
         inv_order = torch.argsort(back_order)
@@ -1848,7 +1855,11 @@ def associate_many(
     starts = [torch.cumsum(cnt, 0) - cnt for cnt in counts]
     n_hyp = torch.ones(n0, dtype=torch.int64, device=dev)
     for cnt in counts:
-        n_hyp = n_hyp * (cnt + 1)
+        # Only the exact branch needs a count. Detect crossing the budget
+        # before multiplying, so a large product cannot wrap to a small one.
+        choices = cnt + 1
+        fits = n_hyp <= budget // choices
+        n_hyp = (n_hyp.masked_fill(~fits, 0) * choices).masked_fill(~fits, budget + 1)
     exact = n_hyp <= budget
     residual = torch.zeros(n0, dtype=_F64, device=dev)
     log_remaining = torch.full((n0,), -math.inf, dtype=_F64, device=dev)
@@ -2026,9 +2037,10 @@ def associate_many(
     if exclusive and bool(torch.isfinite(log_remaining).any()):
         # Certified residual against the exclusive weights (rho <= 1 only lowers
         # the unenumerated mass, so the bound still holds).
-        rem = torch.exp(log_remaining - mx)
         residual = torch.where(
-            torch.isfinite(log_remaining), rem / (z + rem), torch.zeros_like(rem)
+            torch.isfinite(log_remaining),
+            torch.sigmoid(log_remaining - mx - torch.log(z)),
+            torch.zeros_like(log_remaining),
         )
     none = (members[:, 1:] < 0).all(-1)
     p_none = torch.zeros(n0, dtype=_F64, device=dev).index_add(
@@ -2050,6 +2062,7 @@ def associate_many(
     )
     back = torch.tensor(order, device=dev)
     inv = torch.argsort(back)
+    completeness_internal = [1.0] + [p / (1.0 - gate_pvalue) for p in pi[1:]]
     return NWayAssociation(
         members=members[:, inv],
         offsets=offsets,
@@ -2057,7 +2070,7 @@ def associate_many(
         posterior=post,
         p_any=1.0 - p_none,
         residual_mass=residual,
-        completeness=[pi[c] / (1.0 - gate_pvalue) if c else 1.0 for c in range(k)],
+        completeness=[completeness_internal[i] for i in inv.tolist()],
         best=best,
     )
 
@@ -2166,28 +2179,23 @@ def _best_first(
         ]
         opts.sort(key=lambda t: -t[0])
         options.append(opts)
-    log_total = sum(math.log(sum(math.exp(b) for b, _ in o)) for o in options)
+
+    def logsumexp(values: list[float]) -> float:
+        largest = max(values)
+        return largest + math.log(
+            math.fsum(math.exp(value - largest) for value in values)
+        )
+
+    log_total = math.fsum(logsumexp([b for b, _ in options_c]) for options_c in options)
+    log_tol = math.log(mass_tol) if mass_tol else -math.inf
     start = tuple(0 for _ in options)
     heap = [(-sum(o[0][0] for o in options), start)]
     seen = {start}
     chosen, bounds = [], []
-    exact_mass = 0.0
-    shift = None
     while heap:
         nb, combo = heapq.heappop(heap)
         chosen.append([options[c][j][1] for c, j in enumerate(combo)])
         bounds.append(-nb)
-        if len(chosen) % 64 == 0 or not heap:
-            sl = torch.tensor(chosen, dtype=torch.int64, device=dev)
-            w = weights(
-                torch.full((len(chosen),), i, dtype=torch.int64, device=dev), sl
-            )
-            shift = float(w.max())
-            exact_mass = float(torch.exp(w - shift).sum())
-            enumerated_bound = math.fsum(math.exp(b - shift) for b in bounds)
-            remaining = max(math.exp(log_total - shift) - enumerated_bound, 0.0)
-            if remaining <= mass_tol * exact_mass or len(chosen) >= 64 * budget:
-                break
         for c in range(len(options)):
             nxt = list(combo)
             nxt[c] += 1
@@ -2198,19 +2206,27 @@ def _best_first(
                     heapq.heappush(
                         heap, (-sum(options[cc][jj][0] for cc, jj in enumerate(t)), t)
                     )
-    sl = torch.tensor(chosen, dtype=torch.int64, device=dev)
-    w = weights(torch.full((len(chosen),), i, dtype=torch.int64, device=dev), sl)
-    shift = float(w.max())
-    exact_mass = float(torch.exp(w - shift).sum())
-    remaining = max(
-        math.exp(log_total - shift) - math.fsum(math.exp(b - shift) for b in bounds),
-        0.0,
-    )
-    residual = remaining / (exact_mass + remaining)
-    log_rem = math.log(remaining) + shift if remaining > 0 else -math.inf
+        if len(chosen) % 64 == 0 or not heap:
+            sl = torch.tensor(chosen, dtype=torch.int64, device=dev)
+            prim = torch.full((len(chosen),), i, dtype=torch.int64, device=dev)
+            w = weights(prim, sl)
+            log_exact = float(torch.logsumexp(w, dim=0))
+            log_rem = -math.inf
+            if heap:
+                upper_total = math.nextafter(log_total, math.inf)
+                delta = math.nextafter(logsumexp(bounds), -math.inf) - upper_total
+                log_rem = upper_total
+                if delta < 0:
+                    log_rem = max(
+                        upper_total + math.log(-math.expm1(delta)), -heap[0][0]
+                    )
+            if log_rem <= log_tol + log_exact or len(chosen) >= 64 * budget:
+                break
+    odds = math.exp(-abs(log_rem - log_exact))
+    residual = (1.0 if log_rem > log_exact else odds) / (1.0 + odds)
     return (
         sl,
-        torch.full((len(chosen),), i, dtype=torch.int64, device=dev),
+        prim,
         w,
         residual,
         log_rem,

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- N-way association uses bounded hypothesis counts and log-domain residual
+  bounds in crowded fields, preserves the no-counterpart hypothesis for a
+  survey with zero completeness, and returns completeness in input order.
+
 ### Added
 
 - Torch-native spectral response plans for conservative rebinning, point

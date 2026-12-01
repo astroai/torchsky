@@ -1212,6 +1212,45 @@ def test_nway_with_no_candidates_anywhere_gives_the_null_hypothesis() -> None:
     assert torch.equal(many.best, torch.arange(n0))
 
 
+def test_nway_budget_handles_hypothesis_count_overflow() -> None:
+    from torchsky.catalogs import associate_many
+
+    cat = Catalog(
+        lon=torch.tensor([42.0], dtype=D),
+        lat=torch.tensor([0.0], dtype=D),
+        astrometry=Astrometry.from_ellipse(
+            torch.tensor([100.0], dtype=D),
+            torch.tensor([100.0], dtype=D),
+            torch.zeros(1, dtype=D),
+        ),
+    )
+    result = associate_many(
+        [cat] * 65, completeness=[0.5] * 64, budget=1, exclusive=False
+    )
+    assert result.offsets[1] > 0
+    assert torch.isfinite(result.posterior).all()
+    assert result.posterior.sum().item() == pytest.approx(1.0)
+    assert 0 <= result.residual_mass.item() <= 1
+
+
+def test_nway_zero_completeness_keeps_null_hypothesis() -> None:
+    from torchsky.catalogs import associate_many
+
+    cats, _, box = _triple_scene(35, 20, 40, keep=(1.0,))
+    result = associate_many(cats, completeness=[0.0], footprints=[box, box])
+    assert (result.members[:, 1] == -1).all()
+    assert (result.posterior == 1).all()
+
+
+def test_nway_completeness_follows_input_order_with_nonfirst_primary() -> None:
+    from torchsky.catalogs import associate_many
+
+    cats, _, box = _triple_scene(36, 20, 40, keep=(1.0,))
+    result = associate_many(cats, primary=1, completeness=[0.6], footprints=[box, box])
+    assert result.completeness == pytest.approx([0.6, 1.0])
+    assert (result.members[:, 1] >= 0).all()
+
+
 def _pure_torch_pairwise_graph(seed: int, device: str, dtype: torch.dtype):
     from torchsky.catalogs._exclusive import _prepare
 
