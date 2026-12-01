@@ -438,6 +438,45 @@ class PyramidPlan:
         return F.pad(y, (-start, start + m - Lt, -start, start + m - Lt))
 
 
+def _unit_feats(u, n=4):
+    """Features of a wavelength coordinate u in [0, 1] (lam_unit): u and n harmonics, 1 + 2n numbers."""
+    k = torch.arange(1, n + 1, device=u.device, dtype=u.dtype)
+    a_ = math.pi * u[..., None] * k
+    return torch.cat([u[..., None], torch.sin(a_), torch.cos(a_)], -1)
+
+
+class SpectrumDecoder(nn.Module):
+    """The shape of an item's spectrum from its latents, implicit in wavelength (onesky 2.11):
+
+        ln s(u; z) = sum_h B_h(z) T_h(u) / sqrt(H) + b(u),      u = lam_unit(lambda) in [0, 1]
+
+    B is a small network of the latents z (d numbers per item), T and b small networks of the wavelength coordinate: H templates that are
+    continuous functions of wavelength, shared by the whole sky, with coefficients that are a non-linear function of the latents. Evaluated at
+    the K centres of the spectral basis and normalised over them (log-softmax), so an item's K coefficients are exp(la) x softmax: the latents
+    carry the shape only, the amplitude la is the item's own. Any other set of wavelengths can be asked of the same networks."""
+
+    def __init__(self, d, templates=16, hidden=64):
+        super().__init__()
+        self.d, self.H, self.hidden = int(d), int(templates), int(hidden)
+
+        def net(i, o):
+            return nn.Sequential(
+                nn.Linear(i, hidden),
+                nn.SiLU(),
+                nn.Linear(hidden, hidden),
+                nn.SiLU(),
+                nn.Linear(hidden, o),
+            )
+
+        self.branch = net(self.d, self.H)
+        self.trunk = net(9, self.H + 1)
+
+    def forward(self, z, u):  # (n, d), (K,) -> (n, K): log of the normalised shape
+        t = self.trunk(_unit_feats(u.to(z.dtype)))
+        s = self.branch(z) @ t[:, :-1].T / math.sqrt(self.H) + t[:, -1]
+        return torch.log_softmax(s, -1)
+
+
 class ItemSky(nn.Module):
     """Sky made of Gaussian items, RASTERISED onto a coefficient grid:
 
@@ -499,6 +538,8 @@ class ItemSky(nn.Module):
         self.coef_min = coef_min
         self._cache = None
         self._mut = 0
+        self.latent_d = 0  # > 0 once enable_latents() was called: the spectral coefficients are then decoded from latents
+        self.latent_report = None
         self.reset_from_coeffs(A0)
 
     # ------------------------------------------------------------------ bookkeeping
@@ -507,8 +548,117 @@ class ItemSky(nn.Module):
         return (self.N - 1) / 2 * self.pitch
 
     def n_fitted(self):
-        """Fitted sky numbers (one view): items x (2 position + 2 width + 1 angle + K)."""
+        """Fitted sky numbers (one view): items x (2 position + 2 width + 1 angle + K); with latents, items x (5 + 1 amplitude + d) and the
+        weights of the shared decoder."""
+        if self.latent_d:
+            return self.n_items * (6 + self.latent_d) + sum(
+                p.numel() for p in self.dec.parameters()
+            )
         return self.n_items * (5 + self.K)
+
+    # ------------------------------------------------------------------ spectral coefficients: free, or decoded from latents
+    def enable_latents(self, d, templates=16, hidden=64, fit_steps=400, fit=True):
+        """Switch the sky to latent spectra (onesky 2.8 level Z1, 2.11): item n keeps its own amplitude la_n and d latents z_n, and its K
+        log coefficients are la_n + SpectrumDecoder(z_n) with one decoder for the whole sky. With fit=True the latents and the decoder
+        are first fitted to the coefficients the sky holds now (the warm start); every later reset_from_coeffs() does the same again.
+        The free coefficients `lc` stay in the module as the last warm start and are no longer read by the renderer."""
+        if self.n_views != 1:
+            raise NotImplementedError("latent spectra: one view only")
+        if int(d) < 1:
+            raise ValueError("enable_latents needs at least one latent")
+        dev, dt = self.pos.device, self.pos.dtype
+        self.latent_d = int(d)
+        self._latent_fit_steps = int(fit_steps)
+        self.la = nn.Parameter(
+            torch.zeros(self.n_views, self.n_items, device=dev, dtype=dt)
+        )
+        self.z = nn.Parameter(
+            torch.zeros(self.n_views, self.n_items, self.latent_d, device=dev, dtype=dt)
+        )
+        self.dec = _to(
+            SpectrumDecoder(self.latent_d, templates, hidden), device=dev, dtype=dt
+        )
+        self._mut += 1
+        if fit:
+            self.fit_latents()
+        return self
+
+    def log_coeffs(self, v, idx=None):
+        """Log spectral coefficients of the items of view v, (n_items, K), or of the items `idx` only (the decoder is then run on those
+        items alone: the same numbers, without decoding the whole table)."""
+        if self.latent_d:
+            la, z = (
+                (self.la[v], self.z[v])
+                if idx is None
+                else (self.la[v][idx], self.z[v][idx])
+            )
+            return la[:, None] + self.dec(z, self.basis.c)
+        return self.lc[v] if idx is None else self.lc[v][idx]
+
+    def fit_latents(self):
+        """Fit amplitude, latents and decoder to the free coefficients `lc` (the warm start). The amplitude is exact (log of the summed
+        coefficients). The latents start at the leading principal directions of the log shapes (flux-weighted, unit variance), then latents
+        and decoder are trained together on the flux-weighted Kullback-Leibler divergence between the K-point shapes. Records the residual in
+        `latent_report`."""
+        d, K = self.latent_d, self.K
+        with torch.no_grad():
+            lc = self.lc.data[0].double()
+            la = torch.logsumexp(lc, 1)
+            y = lc - la[:, None]
+            w = torch.exp(la - la.max())
+            w = (w / w.mean().clamp(min=1e-300)).clamp(min=0.05, max=20.0)
+            yc = y - (w[:, None] * y).sum(0) / w.sum()
+            cov = (w[:, None] * yc).T @ yc / w.sum()
+            ev, V = torch.linalg.eigh(cov)
+            r = min(d, K - 1)
+            Vr, er = V[:, -r:].flip(1), ev[-r:].flip(0).clamp(min=1e-12)
+            z0 = torch.zeros(self.n_items, d, dtype=torch.float64, device=lc.device)
+            z0[:, :r] = yc @ Vr / er.sqrt()
+            self.la.data[0] = la.to(self.la.dtype)
+            self.z.data[0] = z0.clamp(-6.0, 6.0).to(self.z.dtype)
+        target = torch.softmax(y, 1).to(self.z.dtype)
+        wn = (w / w.sum()).to(self.z.dtype)
+        params = [
+            {"params": list(self.dec.parameters()), "lr": 3e-3},
+            {"params": [self.z], "lr": 1e-2},
+        ]
+        opt = torch.optim.Adam(params)
+        kl = None
+        with torch.enable_grad():
+            old = {p: p.requires_grad for p in self.parameters()}
+            for p in self.parameters():
+                p.requires_grad_(False)
+            for p in list(self.dec.parameters()) + [self.z]:
+                p.requires_grad_(True)
+            for _ in range(max(self._latent_fit_steps, 0)):
+                lq = self.dec(self.z[0], self.basis.c)
+                kl = (
+                    wn * (target * (torch.log(target.clamp(min=1e-30)) - lq)).sum(1)
+                ).sum()
+                opt.zero_grad()
+                kl.backward()
+                opt.step()
+            for p, r_ in old.items():
+                p.requires_grad_(r_)
+        with torch.no_grad():
+            lq = self.dec(self.z[0], self.basis.c)
+            err = (lq.double() - y)[:, :]
+            top = (
+                torch.softmax(y, 1) > 0.05
+            )  # coefficients that carry at least 5% of an item's total
+            self.latent_report = {
+                "latents": d,
+                "steps": int(self._latent_fit_steps),
+                "kl_flux_weighted": float(
+                    (
+                        wn * (target * (torch.log(target.clamp(min=1e-30)) - lq)).sum(1)
+                    ).sum()
+                ),
+                "rms_log_main_coefficients": float(err[top].pow(2).mean().sqrt())
+                if bool(top.any())
+                else 0.0,
+            }
+        self._mut += 1
 
     def widths(self, view):
         lw = self.lw[view].clamp(max=math.log(self.max_width))
@@ -550,6 +700,8 @@ class ItemSky(nn.Module):
         self.lc.data[:] = torch.log(c.clamp(min=1e-30))[None]
         self.level.copy_(lv.to(dev))
         self._mut += 1
+        if self.latent_d:
+            self.fit_latents()
 
     def opt_groups(self, cfg):
         """Adam parameter groups with their own step sizes (each scaled by the run's schedule through 'base')."""
@@ -560,7 +712,25 @@ class ItemSky(nn.Module):
             ("ang", self.ang, cfg.item_lr_angle),
             ("lc", self.lc, cfg.item_lr_coef),
         ]
-        return [{"params": [t], "lr": lr, "base": lr, "name": n} for n, t, lr in gs]
+        if self.latent_d:
+            gs = gs[:3] + [
+                ("la", self.la, cfg.item_lr_coef),
+                ("z", self.z, float(getattr(cfg, "item_lr_latent", 0.02))),
+                (
+                    "dec",
+                    list(self.dec.parameters()),
+                    float(getattr(cfg, "item_lr_decoder", 1e-3)),
+                ),
+            ]
+        return [
+            {
+                "params": t if isinstance(t, list) else [t],
+                "lr": lr,
+                "base": lr,
+                "name": n,
+            }
+            for n, t, lr in gs
+        ]
 
     # ------------------------------------------------------------------ continuous reads of the coefficient grid
     def sample_coeffs(self, A, X, Y):
@@ -606,6 +776,8 @@ class ItemSky(nn.Module):
     # ------------------------------------------------------------------ rasterisation
     def _key(self, view):
         ps = [self.pos, self.lw, self.ang, self.lc]
+        if self.latent_d:
+            ps = ps[:3] + [self.la, self.z] + list(self.dec.parameters())
         # version counters miss writes through .data, so the key also holds two content checksums per parameter
         with torch.no_grad():
             sums = tuple((float(t.sum()), float((t * t).sum())) for t in ps)
@@ -641,7 +813,7 @@ class ItemSky(nn.Module):
             self.pos[v],
             self.widths(v),
             self.ang[v],
-            torch.exp(self.lc[v]),
+            torch.exp(self.log_coeffs(v)),
         )
         if sel is not None:
             pos, wid, ang, c = pos[sel], wid[sel], ang[sel], c[sel]
@@ -714,7 +886,7 @@ class ItemSky(nn.Module):
         proj (Q, K): the items' coefficients are projected first (c @ proj^T) and the result is (Q, n, n): the caller's wavelength
         nodes instead of the K spectral coefficients, which is cheaper when Q < K."""
         pos, wid = self.pos[v][idx], self.widths(v)[idx]
-        ang, c = self.ang[v][idx], torch.exp(self.lc[v][idx])
+        ang, c = self.ang[v][idx], torch.exp(self.log_coeffs(v, idx))
         if proj is not None:
             c = c @ proj.to(c.dtype).T
         nk = c.shape[1]
