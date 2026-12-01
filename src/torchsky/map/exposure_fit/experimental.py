@@ -166,6 +166,10 @@ def compress_items(
     """
     if kind not in ("pca", "ae", "aeshape"):
         raise ValueError(f"kind must be 'pca', 'ae' or 'aeshape', not {kind!r}")
+    if getattr(sky, "latent_d", 0):
+        raise ValueError(
+            "this sky already decodes its spectra from latents (item_latents): there are no free coefficients to compress"
+        )
     lc = sky.lc.data[0].double()
     n, K = lc.shape
     amp = torch.logsumexp(lc, 1)  # log of the coefficient sum: kept exactly

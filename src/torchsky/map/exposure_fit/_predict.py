@@ -189,9 +189,13 @@ def _predict_unseen(
         "shift0",
         "stripes",
         "bkg0",
+        "mjd",
+        "kappa",
         "cut",
         "cuts",
     ):
+        if k not in op.meta:  # a fit saved before the key existed
+            continue
         meta[k] = list(op.meta[k]) + list(new[k])
     meta["R"] = np.concatenate([np.asarray(op.meta["R"]), new["R"]], 0)
     dev, cfg = op.dev, op.cfg
