@@ -575,8 +575,8 @@ class ItemSky(nn.Module):
         self.z = nn.Parameter(
             torch.zeros(self.n_views, self.n_items, self.latent_d, device=dev, dtype=dt)
         )
-        self.dec = SpectrumDecoder(self.latent_d, templates, hidden).to(
-            device=dev, dtype=dt
+        self.dec = _to(
+            SpectrumDecoder(self.latent_d, templates, hidden), device=dev, dtype=dt
         )
         self._mut += 1
         if fit:
