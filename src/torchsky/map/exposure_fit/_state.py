@@ -51,14 +51,17 @@ class InstrumentState(nn.Module):
         self.inst = nn.Embedding(n_inst, 4)
         self.f_x = mlp(8 + 2 * (1 + 2 * N_POS) + 9, hidden, self.m, 2)
         self.f_t = mlp(4 + 8 + (1 + 2 * N_TIME) + 9, hidden, self.m, 2)
+        # the displacement decoder has no bias: its mean over the exposure's lattice and wavelength nodes is removed wherever it is read
+        # (state_shift, state_fields), so a bias would be a gauge direction with no effect on the model, only Adam's amplified round-off
         self.head_k, self.head_g, self.head_d = (
             nn.Linear(self.m, dh),
             nn.Linear(self.m, 1),
-            nn.Linear(self.m, 2),
+            nn.Linear(self.m, 2, bias=False),
         )
         for h in self.heads():
             nn.init.zeros_(h.weight)
-            nn.init.zeros_(h.bias)
+            if h.bias is not None:
+                nn.init.zeros_(h.bias)
 
     def head(self, name: str) -> nn.Linear:
         """The linear decoder of field `name`: 's_k' kernel code, 's_g' log throughput, 's_d' displacement."""
@@ -100,4 +103,10 @@ class InstrumentState(nn.Module):
         """Multiply the decoded field `name` by `factor` (the amplitude tau is divided by it by the caller: the product is unchanged)."""
         h = self.head(name)
         h.weight.mul_(factor)
-        h.bias.mul_(factor)
+        if h.bias is not None:
+            h.bias.mul_(factor)
+
+    def _load_from_state_dict(self, state_dict, prefix, *a, **k):
+        # saved before the displacement decoder lost its bias: that bias had no effect on the model (see __init__), so it is dropped
+        state_dict.pop(prefix + "head_d.bias", None)
+        super()._load_from_state_dict(state_dict, prefix, *a, **k)

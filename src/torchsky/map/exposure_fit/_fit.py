@@ -460,10 +460,35 @@ def set_prior_pixels(cfg, exps, log=print):
 
 
 @torch.no_grad()
-def em_update(model, tr, cfg):
+def rescale_adam_moments(opts, params, factor):
+    """Put the Adam moments of `params` in new coordinates after p <- factor x p, a reparameterisation that leaves the model unchanged
+    (the gradient of the data term then scales by 1 / factor): exp_avg <- exp_avg / factor, exp_avg_sq (and max_exp_avg_sq) <-
+    exp_avg_sq / factor^2. Both moments are linear in g and g^2, so they become exactly the moments of the same gradient history taken in
+    the new coordinates; left as they are, the next steps mix moments of two scales. Parameters with no state yet are skipped."""
+    ids = {id(p) for p in params}
+    for opt in opts:
+        if opt is None:
+            continue
+        for group in opt.param_groups:
+            for p in group["params"]:
+                if id(p) not in ids:
+                    continue
+                st = opt.state.get(p)
+                if not st:
+                    continue
+                if "exp_avg" in st:
+                    st["exp_avg"].div_(factor)
+                for key in ("exp_avg_sq", "max_exp_avg_sq"):
+                    if key in st:
+                        st[key].div_(factor * factor)
+
+
+@torch.no_grad()
+def em_update(model, tr, cfg, opts=()):
     """Type-II (parameter-expanded EM) update of the scales of the per-exposure RANDOM EFFECTS (kernel z_e, gain u_e; F21):
     tau <- tau x rms(effect over the training exposures), then the effects are divided by the same rms so tau x effect is unchanged.
-    MAP effects without the posterior-variance term: unneeded effects shrink to the prior mean and their tau decays geometrically."""
+    MAP effects without the posterior-variance term: unneeded effects shrink to the prior mean and their tau decays geometrically.
+    opts: the optimisers that hold the rescaled tensors (effects and state decoders); their Adam moments are rescaled with them."""
     tr = torch.as_tensor(tr, device=model.dev)
     for ax, tens in (("k_exp", model.codes.z), ("g_exp", model.u)):
         if ax not in model.tau.raw:
@@ -476,6 +501,7 @@ def em_update(model, tr, cfg):
         new = max(tau * r, 1e-6)
         model.tau.raw[ax].data.fill_(float(torch.log(torch.expm1(torch.tensor(new)))))
         tens.data.mul_(tau / new)
+        rescale_adam_moments(opts, [tens], tau / new)
     if getattr(model, "state_on", False):
         # the same update for the fields decoded from the instrument state: the root-mean-square of each field over the lattice of the
         # training exposures goes into its amplitude, and the decoder is divided by it (the product is unchanged)
@@ -493,6 +519,9 @@ def em_update(model, tr, cfg):
                 float(torch.log(torch.expm1(torch.tensor(new))))
             )
             model.state.rescale(ax, tau / new)
+            rescale_adam_moments(
+                opts, list(model.state.head(ax).parameters()), tau / new
+            )
 
 
 def step_rows(opt, tensors, eids, rows=None):
@@ -533,8 +562,11 @@ def step_scaled(opt, tensors, rows):
 
 
 def sky_optimizer(sky, cfg):
-    """Adam of one sky: the item sky's own groups (positions, log widths, angles, log coefficients)."""
-    return torch.optim.Adam(sky.opt_groups(cfg))
+    """Adam of one sky: the item sky's own groups (positions, log widths, angles, log coefficients). Each step marks the sky modified:
+    the fused Adam kernel writes the parameters without bumping their version counters, which the raster caches key on."""
+    opt = torch.optim.Adam(sky.opt_groups(cfg))
+    opt.register_step_post_hook(lambda *_: sky.mark_modified())
+    return opt
 
 
 def make_optimizers(model, cfg):
@@ -758,7 +790,7 @@ def fit(model, exps, cfg, log=print, history=None, ts=None):
         ):  # no data, no gradient: the cadence is --val-every x --tau-accum steps from --tau-start
             n_em_eval += 1
             if n_em_eval % cfg.tau_accum == 0:
-                em_update(model, tr, cfg)
+                em_update(model, tr, cfg, (opt_op, opt_nuis))
         if step % cfg.is_refresh == 0 and step > 0:
             pool.refresh(model)
         if (

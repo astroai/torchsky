@@ -127,7 +127,8 @@ def test_conventions_of_the_state_fields():
     with torch.no_grad():
         for h in op.state.heads():
             h.weight.normal_(0, 0.5)
-            h.bias.normal_(0, 0.5)
+            if h.bias is not None:
+                h.bias.normal_(0, 0.5)
         e = op.et(1)
         lam = op.lam[op.e_filt[e]]
         d = op.state_shift(e, LATTICE, lam)
