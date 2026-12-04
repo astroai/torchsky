@@ -229,7 +229,11 @@ proper motion; a non-positive parallax is then ignored, never "fixed". Rows
 without proper motion need an explicit
 [`MotionPrior`](../reference/catalogs.md#torchsky.catalogs.MotionPrior), for
 example the Gaia proper-motion distribution of their sky cell. Missing motion
-is never treated as zero, and the call raises instead. See
+is never treated as zero, and the call raises instead. For a reference
+catalogue read in batches,
+[`MotionPriorAccumulator`](../reference/catalogs.md#torchsky.catalogs.MotionPriorAccumulator)
+builds the same prior as `MotionPrior.from_reference`; accumulators merge, and
+their `state_dict` checkpoints a partial pass. See
 [Frames and time](../coordinates/frames.md) and
 [Catalog containers](containers.md#frames-epochs-and-motion).
 
@@ -245,6 +249,37 @@ not measure stay NaN, never zero.
 returns positions and the position covariance at another epoch, \(J C J^T\)
 with the exact motion Jacobian. For rows without proper motion the covariance
 grows by \(\Delta t^2\) times the prior's covariance.
+
+`Astrometry` refuses a row whose covariance is not symmetric, not positive
+definite, or missing an entry of a block its diagonal claims. Archive tables
+can hold such rows (rounded correlations, missing columns).
+[`sanitize_covariance`](../reference/catalogs.md#torchsky.catalogs.sanitize_covariance)
+and `Astrometry.from_gaia_sanitized` repair them and return a
+[`CovarianceSanitizeReport`](../reference/catalogs.md#torchsky.catalogs.CovarianceSanitizeReport)
+that counts each repair. A position block that cannot be used takes
+`fallback_pos_sigma_mas` (without it, the call raises). A position block that
+is not positive definite has its eigenvalues clipped. A broken proper motion,
+parallax or radial velocity block is dropped, and the row keeps its largest
+valid leading block. Valid rows are returned unchanged.
+`from_gaia(astrometric_params=...)` takes the number of parameters Gaia solved
+(or its `astrometric_params_solved` codes), and `radial_velocity_error` adds
+the radial velocity.
+
+<!-- docs: run -->
+```python
+import math
+
+import torch
+
+from torchsky.catalogs import sanitize_covariance
+
+cov = torch.full((2, 6, 6), math.nan, dtype=torch.float64)
+cov[:, :4, :4] = torch.diag(torch.tensor([0.04, 0.04, 0.01, 0.01], dtype=torch.float64))
+cov[1, 2, 3] = cov[1, 3, 2] = 0.02  # proper-motion correlation 2: not a covariance
+astrometry, report = sanitize_covariance(cov)
+assert astrometry.level.tolist() == [4, 2]  # row 1 keeps its position only
+assert report.n_valid_unchanged == 1 and report.n_downgraded_to_2param == 1
+```
 
 <!-- docs: run -->
 ```python
@@ -363,8 +398,12 @@ rows closer than `r` (the right catalog's resolution) observed at
   (probability \(\eta\), the blend rate) are independent sources of right
   rows, conditioned on each left row contributing to at most one right row.
   \(\eta\) is fitted with completeness, calibration and background density by
-  maximum marginal likelihood. Because the conditioning normalises the prior,
-  a higher \(\eta\) is not free: blends must be supported by positions.
+  maximum marginal likelihood, or held at `blend_rate=` (`0` gives the
+  exclusive model). Because the conditioning normalises the prior, a higher
+  \(\eta\) is not free: blends must be supported by positions.
+- **Epochs.** With per-row right epochs, each hypothesis is evaluated at its
+  right row's epoch, and two left rows are a candidate blend when they are
+  within `r` of each other there.
 - **Solver.** The same belief propagation as the exclusive model, with each
   right row choosing among its hypotheses. It is exact on cycle-free candidate
   graphs. Without pair sources it equals `exclusive=True`. Cost and memory are
@@ -432,6 +471,46 @@ res = associate(gaia, wise, completeness=0.5, max_radius_arcsec=5.0,
                 blends="pairs", blend_radius_arcsec=6.0, blend_flux=w1_flux)
 assert res.blend.map_members.tolist() == [[0, 1], [2, -1]]
 assert float(res.blend.posterior[0]) > 0.99
+```
+
+### Mutual best matches
+
+[`match_reciprocal_astrometric`](../reference/catalogs.md#torchsky.catalogs.match_reciprocal_astrometric)
+is the deterministic companion of `associate`. It has the same epochs, candidate
+search and Mahalanobis gate, but fits no completeness, density or
+calibration. A pair is kept when each row is the other's nearest in \(d^2\);
+equal \(d^2\) goes to the lowest row index. Every decision depends only on the
+pair metrics and the row order, so sky tiles that order their rows the same
+way (by source ID, say) agree. `max_radius_arcsec` caps the separation at the
+pair's epoch, a guard against corrupt errors. `right_scale` and `floor_mas2`
+apply a known error calibration, for example one that
+`associate(calibrate=...)` fitted. Each row's count of pairs inside the gate
+(`left_n_within`, `right_n_within`) and each match's runner-up \(d^2\)
+(`left_second_d2`) flag contested matches.
+
+<!-- docs: run -->
+```python
+import math
+
+import torch
+
+from torchsky.catalogs import Astrometry, Catalog, match_reciprocal_astrometric
+
+f64 = dict(dtype=torch.float64)
+cov = torch.full((2, 6, 6), math.nan, **f64)
+cov[:, :4, :4] = torch.diag(torch.full((4,), 0.05**2, **f64))
+# Gaia (2016.0): a star moving 300 mas/yr east and a static star.
+gaia = Catalog(lon=torch.tensor([150.0, 150.01], **f64), lat=torch.zeros(2, **f64),
+               epoch=2016.0, pm_lon_coslat_mas_yr=torch.tensor([300.0, 0.0], **f64),
+               pm_lat_mas_yr=torch.zeros(2, **f64), astrometry=Astrometry(cov))
+# 2MASS, observed 1997.5 and 1999.0: the moving star is 5.55" from its Gaia position.
+tmass = Catalog(lon=torch.tensor([150.0 - 5.55 / 3600, 150.01], **f64),
+                lat=torch.zeros(2, **f64), epoch=torch.tensor([1997.5, 1999.0], **f64),
+                astrometry=Astrometry.from_errors(torch.full((2,), 70.0), torch.full((2,), 70.0)))
+res = match_reciprocal_astrometric(gaia, tmass, max_radius_arcsec=2.0)
+assert res.left_index.tolist() == [0, 1] and res.right_index.tolist() == [0, 1]
+static = match_reciprocal_astrometric(gaia, tmass, epoch=None, max_radius_arcsec=2.0)
+assert static.left_index.tolist() == [1]  # the stored positions miss the mover
 ```
 
 ### Several catalogs at once

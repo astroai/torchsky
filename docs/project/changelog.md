@@ -63,6 +63,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   coarser pyramid levels keep the covariance term. `True`/`"variance"` stays
   the default and `False`/`"none"` point-samples.
 
+- `torchsky.catalogs.match_reciprocal_astrometric` and `ReciprocalMatchResult`:
+  pairs that are each other's nearest in Mahalanobis distance within the
+  astrometric gate, with no fitted model. Epochs (per-row right epochs
+  included), the candidate search (no admitted pair is missed) and the pair
+  metric are those of `associate`; an error scale on the right catalogue and
+  a systematic floor are optional. Each match reports its separation, `d^2`
+  and the next smallest `d^2` of its left row; each row reports how many
+  pairs it has within the gate. Equal `d^2` goes to the lowest row index.
+- `torchsky.catalogs.sanitize_covariance`, `CovarianceSanitizeReport` and
+  `Astrometry.from_gaia_sanitized`: repair archive covariances that are not
+  symmetric, not positive definite or incomplete, and count every repair.
+  A position block with missing or non-positive variances takes a stated
+  fallback (or the call raises); one that is not positive definite has its
+  eigenvalues clipped from below at a small positive value; proper motion,
+  parallax and radial velocity blocks that are broken are dropped, keeping
+  the largest valid leading block. Valid rows are returned unchanged.
+- `Astrometry.from_gaia(astrometric_params=..., radial_velocity_error=...)`:
+  two-, five- and six-parameter solutions (also given as Gaia's
+  `astrometric_params_solved` codes 3, 31 and 95; the six-parameter
+  pseudocolour is marginalised out) and the radial velocity error.
+- `torchsky.catalogs.MotionPriorAccumulator`: a `MotionPrior` from a
+  reference catalogue read in batches, with `merge` and a sparse
+  `state_dict` for checkpoints and parallel reductions. It gives the
+  `MotionPrior.from_reference` of the whole catalogue.
+- `associate(blends="pairs")` accepts per-row right epochs: each hypothesis
+  is evaluated at its right row's epoch, and a pair of left rows is a blend
+  candidate when it is within `blend_radius_arcsec` at that epoch.
+  `blend_rate=` holds the blend rate at a given value instead of fitting it;
+  `blend_rate=0` gives the model without blends.
+
 ### Changed
 
 - `torchsky.map.exposure_fit`: an exposure that the coarse registration
@@ -75,6 +105,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - numpy 2.0 is the minimum (`numpy>=2.0`). The old `numpy>=1.20` floor was
   wrong: the bandpass integration calls `np.trapezoid`, which numpy 1.x lacks,
   and numpy 1.x has no Python 3.12 wheels before 1.26.
+- `MotionPrior.from_reference` accumulates its moments with pairwise updates
+  (the same numbers to rounding, without the cancellation of raw sums under a
+  large mean proper motion) and needs `min_count` of at least 2.
 
 ### Removed
 
@@ -99,6 +132,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fallbacks for PyTorch and Python versions below the supported floor
   (`torch.func`, `torch.OutOfMemoryError` and the `torch.mps` RNG and memory
   helpers are used directly), and two stray FITS files under `tests/data/`.
+
+### Fixed
+
+- `associate` with per-row right epochs could miss pairs of a left row that
+  moves farther than `max_radius_arcsec` over the span of right epochs: the
+  search radius capped the error gate and the motion together. The gate is
+  now capped first and the motion added after, and `n_capped` counts only
+  gates that reach the cap.
+- `Astrometry` rejects a covariance whose diagonal claims a proper motion,
+  parallax or radial velocity block with a missing entry in that block; such
+  rows used to propagate a NaN covariance. `Astrometry.validity` marks them
+  and `sanitize_covariance` repairs them. `Astrometry.from_errors`,
+  `from_ellipse` and `from_gaia` reject negative errors, which they used to
+  square into valid variances.
 
 ## [0.6.0] - 2026-11-21
 

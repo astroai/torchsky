@@ -33,6 +33,7 @@
     "BlockSparseCovariance",
     "Catalog",
     "CatalogStreamDataset",
+    "CovarianceSanitizeReport",
     "CrossmatchResult",
     "FactorizationBlendDiagnostics",
     "FailurePolicy",
@@ -44,6 +45,7 @@
     "ManyMatchResult",
     "MorphologySpectrumDeblendResult",
     "MotionPrior",
+    "MotionPriorAccumulator",
     "NWayAssociation",
     "NearestResult",
     "ParametricBlendDiagnostics",
@@ -51,6 +53,7 @@
     "ParametricDeblendResult",
     "PartitionPlan",
     "PhotometrySolver",
+    "ReciprocalMatchResult",
     "SelfMatchResult",
     "SkyIndex",
     "SourceGrouping",
@@ -72,9 +75,11 @@
     "join_rows",
     "margin_arcsec",
     "match_nearest",
+    "match_reciprocal_astrometric",
     "match_within",
     "nside_for_cap",
-    "propagate_astrometry"
+    "propagate_astrometry",
+    "sanitize_covariance"
   ],
   "torchsky.coords": [
     "CatalogState",
