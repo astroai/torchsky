@@ -641,6 +641,57 @@ def test_pair_epochs_are_sound_and_recover_fast_movers() -> None:
     )
 
 
+def test_pair_epoch_window_caps_the_gate_before_adding_the_drift() -> None:
+    from torchsky.wcs.catalog_state import CatalogState
+
+    # A 2"/yr star seen 5 yr before and after the median right epoch: there it
+    # is 10" from both detections, beyond max_radius_arcsec = 3. The pairs are
+    # exact at their own epochs; a window capped after adding the drift (3")
+    # would miss them.
+    lon = torch.tensor([150.0, 150.05], dtype=D)
+    lat = torch.tensor([2.0, 2.05], dtype=D)
+    pm_e = torch.tensor([2000.0, 0.0], dtype=D)
+    pm_n = torch.zeros(2, dtype=D)
+    cov = torch.full((2, 6, 6), math.nan, dtype=D)
+    cov[:, :4, :4] = torch.eye(4, dtype=D)
+    left = Catalog(
+        lon=lon,
+        lat=lat,
+        epoch=2015.0,
+        pm_lon_coslat_mas_yr=pm_e,
+        pm_lat_mas_yr=pm_n,
+        astrometry=Astrometry(cov),
+    )
+    t_r = torch.tensor([2010.0, 2015.0, 2020.0], dtype=D)
+    rows = torch.tensor([0, 1, 0])
+    truth = CatalogState(
+        lon=lon[rows],
+        lat=lat[rows],
+        epoch=2015.0,
+        pm_lon_coslat_mas_yr=pm_e[rows],
+        pm_lat_mas_yr=pm_n[rows],
+    ).propagate(t_r)
+    right = Catalog(
+        lon=truth.lon,
+        lat=truth.lat,
+        epoch=t_r,
+        astrometry=Astrometry.from_errors(
+            torch.full((3,), 100.0, dtype=D), torch.full((3,), 100.0, dtype=D)
+        ),
+    )
+    res = associate(
+        left,
+        right,
+        gate_pvalue=1e-3,
+        max_radius_arcsec=3.0,
+        completeness=0.9,
+        assign="none",
+    )
+    got = set(zip(res.left_index.tolist(), res.right_index.tolist()))
+    assert got == {(0, 0), (1, 1), (0, 2)}
+    assert res.n_capped == 0  # no error gate reaches the cap; drift is not capped
+
+
 def test_calibration_recovers_error_scale_and_floor() -> None:
     g = _gen(33)
     n = 6000

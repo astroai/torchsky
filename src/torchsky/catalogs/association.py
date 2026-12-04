@@ -45,6 +45,7 @@ covariances for a fixed candidate set.
 from __future__ import annotations
 
 import math
+import numbers
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -55,6 +56,7 @@ from ..device import _as_tensor, _scatter_reduce_int
 from ..sphere.moc import MOC
 from ..sphere import healpix as _healpix
 from ._zones import (
+    DEFAULT_MAX_PAIRS,
     ZoneIndex,
     default_zone_height_deg,
     occupied_spacing_deg,
@@ -318,15 +320,143 @@ def _epoch_positions(
     return moved.lon, moved.lat, cov
 
 
+@dataclass
+class _Epochs:
+    """Where a pair of catalogues is compared (``associate``'s epoch rules).
+
+    The candidate search uses the left rows at the search epoch (``llon``,
+    ``llat``, ``lcov``, unit vectors ``lx``) and the right rows at theirs.
+    With per-row right epochs (pair epochs, ``t_right``), the search epoch is
+    their median: ``lam_l`` then bounds the left covariance's largest
+    eigenvalue over the epoch span and ``drift_mas`` the left rows' motion
+    from the search epoch to any right epoch, and :meth:`left_at` propagates
+    each left row of a pair to its right row's epoch.
+    """
+
+    llon: Tensor
+    llat: Tensor
+    lcov: Tensor
+    lx: Tensor
+    lam_l: Tensor
+    drift_mas: Tensor
+    rlon: Tensor
+    rlat: Tensor
+    rcov: Tensor
+    t_right: Tensor | None
+    left: Catalog
+    prior: MotionPrior | None
+
+    def left_at(self, li: Tensor, rj: Tensor) -> tuple[Tensor, Tensor]:
+        """Unit vectors ``[K, 3]`` and position covariances ``[K, 2, 2]`` (mas^2,
+        local basis) of left rows ``li`` at the epochs of right rows ``rj``."""
+        if self.t_right is None:
+            return self.lx[li], self.lcov[li]
+        if li.numel() == 0:
+            return self.lx[:0], self.lcov[:0]
+        astrometry = self.left.astrometry
+        assert astrometry is not None
+        moved, cov = propagate_astrometry(
+            _gather_state(self.left.to_state(), li),
+            astrometry.take(li),
+            self.t_right[rj],
+            motion_prior=self.prior,
+        )
+        return unit_vectors(moved.lon, moved.lat), cov
+
+    def left_radius(self, gate_arcsec: Tensor, max_radius_arcsec: float) -> Tensor:
+        """Search radius of each left row (arcsec) for an error gate ``gate_arcsec``.
+
+        The gate is capped at ``max_radius_arcsec`` first, then widened by the
+        drift: a pair admitted at its right row's epoch (separation within the
+        capped gate) is within that radius at the search epoch.
+        """
+        return gate_arcsec.clamp(max=max_radius_arcsec) + self.drift_mas / 1000.0
+
+
+def _resolve_epochs(
+    left: Catalog,
+    right: Catalog,
+    epoch: float | Tensor | str | None,
+    priors: tuple[MotionPrior | None, MotionPrior | None],
+) -> _Epochs:
+    """The epochs of ``associate`` (see its docstring), for ``left`` and ``right``."""
+    if left.astrometry is None or right.astrometry is None:
+        raise ValueError("associate needs Catalog.astrometry on both catalogues")
+    pair_epoch = False
+    if epoch == "right" or epoch == "left":
+        ref = right if epoch == "right" else left
+        ep = torch.as_tensor(ref.epoch, dtype=_F64).reshape(-1)
+        if ep.numel() != 1 and epoch == "left":
+            raise ValueError(
+                "the left catalogue has per-row epochs; pass a scalar epoch"
+            )
+        pair_epoch = ep.numel() > 1 and not bool((ep == ep[0]).all())
+        # An empty catalogue with per-row epochs has no epoch and no pairs.
+        target: Tensor | None = (
+            ep.median() if pair_epoch else ep[0] if ep.numel() else None
+        )
+    else:
+        target = None if epoch is None else torch.as_tensor(epoch, dtype=_F64)
+    llon, llat, lcov = _epoch_positions(left, target, priors[0])
+    dev = llon.device
+    lam_l = _lambda_max(lcov)
+    drift_mas = torch.zeros_like(lam_l)
+    t_right = None
+    if pair_epoch:
+        assert target is not None
+        rlon, rlat = right.lon.to(_F64), right.lat.to(_F64)
+        rcov = right.astrometry.position_cov().to(dev)
+        t_right = torch.broadcast_to(
+            _as_tensor(right.epoch, dtype=_F64, device=dev), rlon.shape
+        )
+        t_lo, t_hi = t_right.min(), t_right.max()
+        state = left.to_state()
+        span = float(torch.maximum((t_lo - target).abs(), (t_hi - target).abs()))
+        speeds = [_pm_speed(state, priors[0])]
+        for t_end in (t_lo, t_hi):
+            moved, cov_end = propagate_astrometry(
+                state, left.astrometry, t_end, motion_prior=priors[0]
+            )
+            lam_l = torch.maximum(lam_l, _lambda_max(cov_end))
+            speeds.append(_pm_speed(moved, priors[0]))
+        drift_mas = torch.stack(speeds).amax(0) * span
+    else:
+        rlon, rlat, rcov = _epoch_positions(right, target, priors[1])
+    return _Epochs(
+        llon=llon,
+        llat=llat,
+        lcov=lcov,
+        lx=unit_vectors(llon, llat),
+        lam_l=lam_l,
+        drift_mas=drift_mas,
+        rlon=rlon,
+        rlat=rlat,
+        rcov=rcov,
+        t_right=t_right,
+        left=left,
+        prior=priors[0],
+    )
+
+
 def _lambda_max(cov: Tensor) -> Tensor:
     a, b, d = cov[..., 0, 0], cov[..., 0, 1], cov[..., 1, 1]
     return 0.5 * (a + d) + torch.sqrt((0.5 * (a - d)) ** 2 + b * b)
 
 
 def _sound_candidates(
-    llon: Tensor, llat: Tensor, rlon: Tensor, rlat: Tensor, rl: Tensor, rr: Tensor
+    llon: Tensor,
+    llat: Tensor,
+    rlon: Tensor,
+    rlat: Tensor,
+    rl: Tensor,
+    rr: Tensor,
+    *,
+    max_pairs: int = DEFAULT_MAX_PAIRS,
 ) -> tuple[Tensor, Tensor]:
-    """All pairs with ``sep <= rl[i] + rr[j]``, bucketing right rows by radius class."""
+    """All pairs with ``sep <= rl[i] + rr[j]``, bucketing right rows by radius class.
+
+    ``max_pairs`` bounds the candidates the zone search holds per batch.
+    """
     cls = torch.floor(torch.log2(rr.clamp_min(1e-12))).to(torch.int64)
     out_l, out_r = [], []
     spacing = occupied_spacing_deg(rlon, rlat)
@@ -340,7 +470,14 @@ def _sound_candidates(
             zone_height_deg=default_zone_height_deg(int(rows.numel()), window, spacing),
         )
         li, rj, _ = zone_query(
-            idx, llon, llat, rl, radius_right=rr_c, combine="sum", find="all"
+            idx,
+            llon,
+            llat,
+            rl,
+            radius_right=rr_c,
+            combine="sum",
+            find="all",
+            max_pairs=max_pairs,
         )
         out_l.append(li)
         out_r.append(rows[rj])
@@ -623,6 +760,8 @@ def _fit_marginal(
     n_cal = int(cal0.numel())
     n_nu = int(nu0.numel())
     all_bad = torch.ones(n_groups, dtype=torch.bool, device=dev)
+    if params.numel() == 0:  # everything held fixed (no calibration groups)
+        return pi_c, scale, floor, log_nu_cell, all_bad[:0]
 
     def unpack_nu(p: Tensor) -> Tensor:
         if dens is None:
@@ -777,6 +916,7 @@ def associate(
     blends: Literal["none", "pairs"] = "none",
     blend_radius_arcsec: float | None = None,
     blend_flux: Tensor | None = None,
+    blend_rate: float | None = None,
     max_iter: int = 50,
     tol: float = 1e-6,
 ) -> Association:
@@ -788,10 +928,11 @@ def associate(
     the right catalogue has per-row epochs (e.g. 2MASS observation dates), each
     candidate pair is evaluated with the left row propagated to *that right
     row's* epoch, with its covariance (pair epochs). The search runs at the
-    median epoch, with each left row's radius widened by its motion over the
-    epoch span. Its covariance bound uses the span's end points (``lambda_max``
-    is convex in time). A number propagates both catalogues to it, and ``None``
-    uses stored positions. ``motion_prior`` serves rows without proper motion
+    median epoch, with each left row's radius (its error gate, capped at
+    ``max_radius_arcsec``) widened by its motion over the epoch span. Its
+    covariance bound uses the span's end points (``lambda_max`` is convex in
+    time). A number propagates both catalogues to it, and ``None`` uses
+    stored positions. ``motion_prior`` serves rows without proper motion
     (one prior, or one per side).
 
     **Calibration.** Published errors are often off: CatWISE positions, for
@@ -857,14 +998,19 @@ def associate(
     conditioned on each left row contributing at most once; the blend rate
     (the probability that a left pair is detected as one right row) is
     fitted with the other parameters, starting, with calibration, from the
-    independent model's calibration. Pair
+    independent model's calibration. ``blend_rate`` holds it fixed instead,
+    in ``[0, 1)``, for example a rate fitted once over a whole survey so
+    that adjacent tiles share it; ``0`` gives the exclusive model. Pair
     arrays then hold every (left, right) edge of a single or blend
     hypothesis, ``posterior`` is the probability that the left row is part
     of the right row's counterpart (alone or in a blend), ``match`` is the
     greedy selection of each right row's most probable hypothesis, and
     ``Association.blend`` holds the blend posteriors and member lists
-    (:class:`~torchsky.catalogs.BlendAssociation`). Not available with
-    photometric ``terms`` or per-row right epochs.
+    (:class:`~torchsky.catalogs.BlendAssociation`). With pair epochs the pair
+    sources are the left pairs closer than the blend radius at the median
+    epoch, and a right row can be the blend of such a pair only when the
+    two are also closer than it at the right row's own epoch, where both are
+    evaluated. Not available with photometric ``terms``.
     """
     if left.astrometry is None or right.astrometry is None:
         raise ValueError("associate needs Catalog.astrometry on both catalogues")
@@ -880,6 +1026,14 @@ def associate(
                 "blends='pairs' needs blend_radius_arcsec > 0 (the right "
                 "catalogue's resolution, about 6 for WISE)"
             )
+    if blend_rate is not None:
+        if blends != "pairs":
+            raise ValueError("blend_rate needs blends='pairs'")
+        if isinstance(blend_rate, bool) or not isinstance(blend_rate, numbers.Real):
+            raise ValueError("blend_rate must be a number in [0, 1)")
+        blend_rate = float(blend_rate)
+        if not 0.0 <= blend_rate < 1.0:
+            raise ValueError("blend_rate must lie in [0, 1)")
     if left.frame != right.frame:
         right = right.to_frame(left.frame)
     priors = (
@@ -887,45 +1041,10 @@ def associate(
         if isinstance(motion_prior, tuple)
         else (motion_prior, motion_prior)
     )
-    pair_epoch = False
-    if epoch == "right" or epoch == "left":
-        ref = right if epoch == "right" else left
-        ep = torch.as_tensor(ref.epoch, dtype=_F64).reshape(-1)
-        if ep.numel() != 1 and epoch == "left":
-            raise ValueError(
-                "the left catalogue has per-row epochs; pass a scalar epoch"
-            )
-        pair_epoch = ep.numel() != 1 and not bool((ep == ep[0]).all())
-        target: Tensor | None = ep.median() if pair_epoch else ep[0]
-    else:
-        target = None if epoch is None else torch.as_tensor(epoch, dtype=_F64)
-    llon, llat, lcov = _epoch_positions(left, target, priors[0])
+    epochs = _resolve_epochs(left, right, epoch, priors)
+    llon, llat, lam_l = epochs.llon, epochs.llat, epochs.lam_l
+    rlon, rlat, rcov = epochs.rlon, epochs.rlat, epochs.rcov
     dev = llon.device
-    lam_l = _lambda_max(lcov)
-    drift_mas = torch.zeros_like(lam_l)
-    if pair_epoch:
-        assert target is not None
-        rlon, rlat = right.lon.to(_F64), right.lat.to(_F64)
-        right_ast = right.astrometry
-        assert right_ast is not None
-        rcov = right_ast.position_cov().to(dev)
-        t_right = torch.broadcast_to(
-            _as_tensor(right.epoch, dtype=_F64, device=dev), rlon.shape
-        )
-        t_lo, t_hi = t_right.min(), t_right.max()
-        state = left.to_state()
-        span = float(torch.maximum((t_lo - target).abs(), (t_hi - target).abs()))
-        speeds = [_pm_speed(state, priors[0])]
-        for t_end in (t_lo, t_hi):
-            moved, cov_end = propagate_astrometry(
-                state, left.astrometry, t_end, motion_prior=priors[0]
-            )
-            lam_l = torch.maximum(lam_l, _lambda_max(cov_end))
-            speeds.append(_pm_speed(moved, priors[0]))
-        drift_mas = torch.stack(speeds).amax(0) * span
-    else:
-        rlon, rlat, rcov = _epoch_positions(right, target, priors[1])
-        t_right = None
     lam_r = _lambda_max(rcov)
     k2 = gate_k2(gate_pvalue)
     k = math.sqrt(k2)
@@ -939,7 +1058,7 @@ def associate(
     log_nu_cell = torch.log(dens.cell_nu().clamp_min(1e-300))
     inside = rfoot.contains(llon, llat).to(_F64)
     n_left = int(llon.numel())
-    lx, rx = unit_vectors(llon, llat), unit_vectors(rlon, rlat)
+    rx = unit_vectors(rlon, rlat)
     if calibrate_by is not None:
         if calibrate_edges is None:
             raise ValueError("calibrate_by needs calibrate_edges")
@@ -974,8 +1093,6 @@ def associate(
             raise ValueError("floor_mas2 must be positive semi-definite")
         floor = given_f.expand(n_bins, 2, 2).clone()
     if blends == "pairs":
-        if pair_epoch:
-            raise ValueError("blends='pairs' does not support per-row right epochs")
         from ._blends import associate_blends
 
         assert blend_radius_arcsec is not None
@@ -1012,13 +1129,7 @@ def associate(
             floor = pre.floor_mas2.to(dev).expand(n_bins, 2, 2).clone()
             pi_start = pre.completeness
         return associate_blends(
-            llon=llon,
-            llat=llat,
-            lcov=lcov,
-            lam_l=lam_l,
-            rlon=rlon,
-            rlat=rlat,
-            rcov=rcov,
+            epochs=epochs,
             lam_r=lam_r,
             rbin=rbin,
             scale=scale,
@@ -1034,6 +1145,7 @@ def associate(
             assign=assign,
             blend_radius_arcsec=float(blend_radius_arcsec),
             blend_flux=blend_flux,
+            blend_rate=blend_rate,
             pi_start=pi_start,
         )
     rounds = 1 if calibrate == "none" else 8
@@ -1052,23 +1164,15 @@ def associate(
     for _round in range(rounds + pre_left):
         lam_f = float(_lambda_max(floor).max())
         # sqrt(lmax(A + s^2 B + F)) <= sqrt(lmax A) + s sqrt(lmax B) + sqrt(lmax F)
-        rl_raw = (k * (torch.sqrt(lam_l) + math.sqrt(lam_f)) + drift_mas) / 1000.0
+        rl_gate = k * (torch.sqrt(lam_l) + math.sqrt(lam_f)) / 1000.0
         rr_raw = k * scale[rbin] * torch.sqrt(lam_r) / 1000.0
-        rl = rl_raw.clamp(max=max_radius_arcsec)
+        rl = epochs.left_radius(rl_gate, max_radius_arcsec)
         rr = rr_raw.clamp(max=max_radius_arcsec)
         n_capped = int(
-            (rl_raw > max_radius_arcsec).sum() + (rr_raw > max_radius_arcsec).sum()
+            (rl_gate > max_radius_arcsec).sum() + (rr_raw > max_radius_arcsec).sum()
         )
         li, rj = _sound_candidates(llon, llat, rlon, rlat, rl, rr)
-        if pair_epoch:
-            assert t_right is not None
-            gathered = _gather_state(left.to_state(), li)
-            moved, lc = propagate_astrometry(
-                gathered, left.astrometry.take(li), t_right[rj], motion_prior=priors[0]
-            )
-            lxp = unit_vectors(moved.lon, moved.lat)
-        else:
-            lxp, lc = lx[li], lcov[li]
+        lxp, lc = epochs.left_at(li, rj)
         delta, tl, tr, psi = pair_frame(lxp, rx[rj])
         cl = tl @ lc @ tl.mT
         cr = tr @ rcov[rj] @ tr.mT
