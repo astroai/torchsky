@@ -30,6 +30,8 @@ in a mask rather than renormalized.
 | Task | Page | Entry point |
 |---|---|---|
 | Hold spectra and cubes, convert axes, rebin conserving flux | [Spectral axes](spectral-axes.md) | [`SpectralAxis`](../reference/spectral.md#torchsky.spectral.SpectralAxis), [`flux_conserving_rebin`](../reference/spectral.md#torchsky.spectral.flux_conserving_rebin) |
+| Apply native responses, measure lines, or propagate spectral covariance | [Spectral responses](responses.md) | [`plan_spectral_rebin`](../reference/spectral-response.md#torchsky.spectral_response.plan_spectral_rebin) |
+| Process spectral survey shards, Gaia spectra, and SPHEREx images | [Streaming survey spectra](survey-spectra.md) | [`iter_spectral_batches`](../reference/spectral-batch.md#torchsky.spectral_batch.iter_spectral_batches) |
 | Redshift a spectrum, relativistic Doppler shifts, velocity conventions | [Kinematics](kinematics.md) | [`shift_wavelength`](../reference/redshift.md#torchsky.redshift.shift_wavelength), [`relativistic_doppler_shift`](../reference/spectral.md#torchsky.spectral.relativistic_doppler_shift) |
 | Integrate a spectrum through a filter; AB magnitudes | [Synthetic photometry](photometry.md) | [`synthetic_photometry`](../reference/spectrophotometry.md#torchsky.spectrophotometry.synthetic_photometry), [`Passband`](../reference/spectrophotometry.md#torchsky.spectrophotometry.Passband) |
 | Milky Way or host-galaxy dust attenuation | [Extinction](extinction.md) | [`a_lambda`](../reference/extinction.md#torchsky.extinction.a_lambda), [`transmission`](../reference/extinction.md#torchsky.extinction.transmission) |

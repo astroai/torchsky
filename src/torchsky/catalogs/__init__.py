@@ -7,7 +7,14 @@ from typing import TYPE_CHECKING
 from .index import HealpixIndex
 from .index import cap_covering_pixels
 from .index import nside_for_cap
-from .astrometry import Astrometry, MotionPrior, propagate_astrometry
+from .astrometry import (
+    Astrometry,
+    CovarianceSanitizeReport,
+    MotionPrior,
+    MotionPriorAccumulator,
+    propagate_astrometry,
+    sanitize_covariance,
+)
 from ._blends import BlendAssociation
 from .association import (
     Association,
@@ -19,6 +26,7 @@ from .association import (
 )
 from .catalog import Catalog
 from .partition import PartitionPlan, healpix29, margin_arcsec
+from .reciprocal import ReciprocalMatchResult, match_reciprocal_astrometric
 from .multi import (
     ManyMatchResult,
     SelfMatchResult,
@@ -167,8 +175,11 @@ __all__ = [
     "associate",
     "associate_many",
     "NWayAssociation",
+    "CovarianceSanitizeReport",
     "MotionPrior",
+    "MotionPriorAccumulator",
     "propagate_astrometry",
+    "sanitize_covariance",
     "Catalog",
     "CatalogStreamDataset",
     "BackgroundModel",
@@ -189,6 +200,7 @@ __all__ = [
     "ParametricBounds",
     "ParametricDeblendResult",
     "PhotometrySolver",
+    "ReciprocalMatchResult",
     "SelfMatchResult",
     "SkyIndex",
     "SourceGrouping",
@@ -207,6 +219,7 @@ __all__ = [
     "join_rows",
     "margin_arcsec",
     "match_nearest",
+    "match_reciprocal_astrometric",
     "match_within",
     "nside_for_cap",
 ]

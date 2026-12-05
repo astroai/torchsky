@@ -42,6 +42,119 @@ ZERO_LEVEL_CONVENTION = (
 
 
 @dataclasses.dataclass(frozen=True)
+class ProductSolver:
+    """How ``SkyFit.product`` solves the Gauss-Newton normal equations (the polish step and the posterior draws).
+
+    The default is the reference solver: one Fourier model of the normal operator probed at the box centre, single precision, the six raw
+    background terms per exposure, the full coefficient grid, 60 conjugate-gradient iterations, and the last iterate taken as the result. It
+    reproduces the calibration on the known-truth problem and suits one filter with uniform coverage.
+
+    On real fields with several filters it can stall: a filter whose chip gap lies on the box centre leaves the Fourier model without
+    information in that filter, and a detector that the box crosses only in part has six nearly collinear background terms that single precision
+    cannot invert. :meth:`for_real_data` returns the settings that converged there.
+
+    Attributes:
+        preconditioner: ``"fourier"`` (one Fourier model, probed at the box centre) or ``"filter"`` (one Fourier model per filter, probed where
+            that filter is well covered, combined over regions of similar coverage).
+        precision: ``"float32"`` or ``"mixed"`` (renders stay in single precision; the solver's vectors, inner products, adjoint sums and
+            background blocks are in double precision).
+        background_basis: ``"raw"`` (the six Legendre terms) or ``"orthonormal"`` (each exposure's terms orthonormalised over its own weighted
+            pixels, directions weaker than ``background_rcond`` of the strongest held at the fit). ``"orthonormal"`` needs ``precision="mixed"``.
+        background_rcond: relative singular-value cut-off of the orthonormal background basis.
+        restrict_pitch_arcsec: None, or a multiple of the sky node pitch [arcsec]: the unknowns are then band images on a grid of this pitch,
+            and the finer scales and the spectral directions that no band reads stay at the fit's values (they are not in ``std``). Needs
+            ``precision="mixed"``.
+        regions: number of coverage regions of the ``"filter"`` preconditioner.
+        check: True tests the operator and the preconditioner for symmetry and positivity before solving (4 more passes) and raises
+            ``RuntimeError`` with the reason when a test fails.
+        max_iterations: conjugate-gradient iterations per solve at most; None takes 60.
+        tolerance: relative residual at which a solve stops.
+        accept_tolerance: None, or the largest relative residual that counts as converged. With a value, a Gauss-Newton step that ends above it
+            is not applied (``SkyProduct.polished`` and ``SkyProduct.converged`` are False, ``image`` is the optimiser's own sky) and a posterior
+            draw that ends above it is dropped.
+    """
+
+    preconditioner: str = "fourier"
+    precision: str = "float32"
+    background_basis: str = "raw"
+    background_rcond: float = 1e-4
+    restrict_pitch_arcsec: float | None = None
+    regions: int = 8
+    check: bool = False
+    max_iterations: int | None = None
+    tolerance: float = 1e-4
+    accept_tolerance: float | None = None
+
+    def __post_init__(self):
+        if self.preconditioner not in ("fourier", "filter"):
+            raise ValueError(
+                f"preconditioner must be 'fourier' or 'filter', not {self.preconditioner!r}"
+            )
+        if self.precision not in ("float32", "mixed"):
+            raise ValueError(
+                f"precision must be 'float32' or 'mixed', not {self.precision!r}"
+            )
+        if self.background_basis not in ("raw", "orthonormal"):
+            raise ValueError(
+                f"background_basis must be 'raw' or 'orthonormal', not {self.background_basis!r}"
+            )
+        if self.precision != "mixed" and (
+            self.background_basis == "orthonormal"
+            or self.restrict_pitch_arcsec is not None
+        ):
+            raise ValueError(
+                "background_basis='orthonormal' and restrict_pitch_arcsec need precision='mixed'"
+            )
+        for name in ("background_rcond", "tolerance"):
+            v = getattr(self, name)
+            if not (
+                isinstance(v, (int, float))
+                and not isinstance(v, bool)
+                and math.isfinite(v)
+                and 0 < v < 1
+            ):
+                raise ValueError(f"{name} must be between 0 and 1, not {v!r}")
+        for name in ("restrict_pitch_arcsec", "accept_tolerance"):
+            v = getattr(self, name)
+            if v is not None and not (
+                isinstance(v, (int, float))
+                and not isinstance(v, bool)
+                and math.isfinite(v)
+                and v > 0
+            ):
+                raise ValueError(f"{name} must be None or positive, not {v!r}")
+        for name, low in (("regions", 1), ("max_iterations", 1)):
+            v = getattr(self, name)
+            if name == "max_iterations" and v is None:
+                continue
+            if isinstance(v, bool) or not isinstance(v, int) or v < low:
+                raise ValueError(
+                    f"{name} must be an integer of at least {low}, not {v!r}"
+                )
+        if not isinstance(self.check, (bool, np.bool_)):
+            raise ValueError(f"check must be True or False, not {self.check!r}")
+
+    @classmethod
+    def for_real_data(
+        cls, restrict_pitch_arcsec: float | None = None, **overrides
+    ) -> "ProductSolver":
+        """The settings that converged on real multi-filter fields: per-filter preconditioner, mixed precision, orthonormal background basis,
+        operator checks, 150 iterations, a solve accepted at a relative residual of 1e-2. ``restrict_pitch_arcsec`` (for example twice the
+        sky pitch) restricts the solve to band images at that pitch; keyword arguments override single fields."""
+        base: dict[str, Any] = dict(
+            preconditioner="filter",
+            precision="mixed",
+            background_basis="orthonormal",
+            restrict_pitch_arcsec=restrict_pitch_arcsec,
+            check=True,
+            max_iterations=150,
+            accept_tolerance=1e-2,
+        )
+        base.update(overrides)
+        return cls(**base)
+
+
+@dataclasses.dataclass(frozen=True)
 class SkyProduct:
     """The sky of one or several bands with its standard deviation, on a stated grid and resolution (``SkyFit.product`` returns one).
 
@@ -71,6 +184,12 @@ class SkyProduct:
             (``nan`` when the step was not run).
         n_passes: number of applications of the normal operator (each is one forward and one adjoint render of every training pixel).
         notes: the stated approximations, one sentence each.
+        converged: None when the solver had no acceptance tolerance (``ProductSolver.accept_tolerance``) or no Gauss-Newton step ran; otherwise
+            True when the step ended at or below it. False means the step was NOT applied: ``image`` is the optimiser's own sky.
+        change_sigma: per band, the root-mean-square change of ``image`` over the last iterations of the step (10 to 15), in units of the
+            circulant standard deviation (``nan`` when not measured: no acceptance tolerance, or fewer than 5 iterations). For a solve whose
+            residual at least halves every 10 iterations, the remaining error is below this change. Read it before trusting ``image``: the relative
+            residual alone does not say how good the product is.
     """
 
     image: torch.Tensor
@@ -89,6 +208,8 @@ class SkyProduct:
     residual: float
     n_passes: int
     notes: tuple
+    converged: bool | None = None
+    change_sigma: tuple = ()
 
 
 # ----------------------------------------------------------------------------- arguments
@@ -340,6 +461,7 @@ def compute(
     max_minutes=None,
     log: Callable[[str], None] | None = None,
     t_start: float | None = None,
+    solver: ProductSolver | None = None,
 ) -> dict:
     """The arrays of the product from a field operator and private training records (float64, CPU). ``SkyFit.product`` wraps this.
 
@@ -350,17 +472,60 @@ def compute(
     t0 = _CLOCK() if t_start is None else t_start
     sky = op.sky
     pitch, N = sky.pitch, sky.N
+    solver = solver or ProductSolver()
+    maxiter = _MAXITER if solver.max_iterations is None else solver.max_iterations
+    factor = 0
+    if solver.restrict_pitch_arcsec is not None:
+        factor = int(round(solver.restrict_pitch_arcsec / pitch))
+        if (
+            factor < 1
+            or abs(factor * pitch - solver.restrict_pitch_arcsec)
+            > 1e-6 * solver.restrict_pitch_arcsec
+        ):
+            raise ValueError(
+                f"restrict_pitch_arcsec {solver.restrict_pitch_arcsec!r} must be a multiple of the sky pitch {pitch!r}"
+            )
     plan: dict[str, Any] = dict(
         method=method,
         polish=bool(polish),
         n_samples=samples,
-        maxiter=_MAXITER,
+        maxiter=maxiter,
         n_exact=0,
         n_bands=len(bands),
     )
-    uop = U.SkyNormalOperator(
-        op, exposures, op.cfg, rho=10.0, log=log, batch_px=batch_pixels, plan=plan
-    )
+    if solver == ProductSolver():  # the reference call, unchanged
+        full = U.SkyNormalOperator(
+            op, exposures, op.cfg, rho=10.0, log=log, batch_px=batch_pixels, plan=plan
+        )
+    else:
+        full = U.SkyNormalOperator(
+            op,
+            exposures,
+            op.cfg,
+            rho=10.0,
+            log=log,
+            batch_px=batch_pixels,
+            plan=plan,
+            precond_mode=solver.preconditioner,
+            n_regions=solver.regions,
+            precision=solver.precision,
+            bkg_basis="orth" if solver.background_basis == "orthonormal" else "raw",
+            bkg_rcond=solver.background_rcond,
+        )
+    # the operator that is solved: the full coefficient grid, or band images on a coarser grid
+    uop: Any = U.RestrictedOperator(full, factor=factor, log=log) if factor else full
+    checks = None
+    if solver.check:
+        checks = {"full": U.operator_checks(full, log=log, label="full")}
+        fails = list(checks["full"]["failed"])
+        if uop is not full:
+            checks["restricted"] = U.operator_checks(uop, log=log, label="restricted")
+            fails += checks["restricted"]["failed"]
+        if fails:
+            raise RuntimeError(
+                "the normal operator failed its checks, no solve was run: "
+                + "; ".join(fails)
+            )
     pl = U.plan_passes(uop.K, **plan)
     mon = None
     if max_minutes is not None:
@@ -378,10 +543,18 @@ def compute(
         n_samples=samples,
         method=method,
         polish=bool(polish),
-        tol=1e-4,
-        maxiter=_MAXITER,
+        tol=solver.tolerance,
+        maxiter=maxiter,
         log=log,
         monitor=mon,
+        accept_tol=solver.accept_tolerance,
+    )
+    converged = shared.get("polish_converged")
+    # the coefficient grid the product is read from: the step when it was applied, else the fit's own sky
+    A_used = (
+        shared["A_pol"]
+        if shared["A_pol"] is not None and converged is not False
+        else uop.A_fit.cpu()
     )
     x_out, y_out = output_axes(N, pitch, pitch_arcsec, region)
     images, stds, s_used, readouts = [], [], [], []
@@ -398,7 +571,7 @@ def compute(
             log=log,
             monitor=mon,
             rho=10.0,
-            tol=1e-4,
+            tol=solver.tolerance,
         )
         if not math.isfinite(r["resolution"]):
             raise ValueError(
@@ -414,9 +587,7 @@ def compute(
             stds.append(node_std)
         else:
             phi = r["phi"].double()
-            A = (
-                shared["A_pol"] if shared["A_pol"] is not None else uop.A_fit.cpu()
-            ).double()
+            A = A_used.double()
             x_nodes = (torch.arange(N, dtype=torch.float64) - (N - 1) / 2) * pitch
             Mx = U.tent_gauss_1d(x_out, x_nodes, pitch, s_used[-1])
             My = U.tent_gauss_1d(y_out, x_nodes, pitch, s_used[-1])
@@ -438,7 +609,10 @@ def compute(
     n_done = len(shared["recs"])
     pol = shared["polish"]
     polished = bool(
-        shared["A_pol"] is not None and pol is not None and pol["iterations"] > 0
+        shared["A_pol"] is not None
+        and pol is not None
+        and pol["iterations"] > 0
+        and converged is not False
     )
     return {
         "image": image,
@@ -455,6 +629,11 @@ def compute(
         else float(shared["residual"]),
         "n_passes": int(uop.n_apply),
         "n_forward": int(uop.n_forward),
+        "converged": converged,
+        "change_sigma": [float(r.get("change_rms", float("nan"))) for r in readouts],
+        "max_iterations": maxiter,
+        "solver": solver,
+        "checks": checks,
         "seconds": _CLOCK() - t0,
         "x_out": x_out,
         "y_out": y_out,
@@ -465,6 +644,7 @@ def compute(
 
 
 def _notes(res: dict, method_asked: str, custom_grid: bool, polish_asked: bool):
+    solver: ProductSolver = res.get("solver") or ProductSolver()
     n = [
         "The fitted response (kernel, throughput), the registration (affine terms), the per-exposure gains and the noise terms (scales and floors) are "
         "held at their fitted values; their uncertainty is not in std.",
@@ -485,7 +665,7 @@ def _notes(res: dict, method_asked: str, custom_grid: bool, polish_asked: bool):
             )
     else:
         n.append(
-            f"std is from {res['n_samples']} posterior draws of 60 conjugate-gradient iterations, averaged over a Gaussian window of three times the "
+            f"std is from {res['n_samples']} posterior draws of at most {res.get('max_iterations', 60)} conjugate-gradient iterations, averaged over a Gaussian window of three times the "
             "product width; its sampling error is about 1/sqrt(2 n) in variance and the truncated solves leave the variance a few per cent low."
         )
     if res["polished"]:
@@ -497,9 +677,24 @@ def _notes(res: dict, method_asked: str, custom_grid: bool, polish_asked: bool):
             "image is the optimiser's own sky, not the Gauss-Newton step: its error is not std (its noise is about half of std and it is biased); do not "
             "quote std for it."
         )
-    if polish_asked and not res["polished"]:
+    if polish_asked and res.get("converged") is False:
+        n.append(
+            f"The Gauss-Newton step did not converge (relative residual {res['residual']:.2e}, tolerance {solver.accept_tolerance:.1e}) and was "
+            "not applied."
+        )
+    elif polish_asked and not res["polished"]:
         n.append(
             "The Gauss-Newton step was asked for but the time budget did not allow it to run."
+        )
+    if solver.restrict_pitch_arcsec is not None:
+        n.append(
+            f"The solve was restricted to band images on a grid of {solver.restrict_pitch_arcsec:g} arcsec: scales finer than that grid and the "
+            "spectral directions that no band reads are held at the fit's values and are not in std."
+        )
+    if solver.background_basis == "orthonormal":
+        n.append(
+            "Background directions that an exposure's pixels cannot tell apart (singular value below "
+            f"{solver.background_rcond:g} of the largest) are held at the fit."
         )
     if res["truncated"]:
         n.append(
@@ -527,8 +722,11 @@ def make_product(
     batch_pixels=16000,
     max_minutes=None,
     log=None,
+    solver=None,
 ) -> SkyProduct:
     """Implementation of :meth:`SkyFit.product`."""
+    if solver is not None and not isinstance(solver, ProductSolver):
+        raise ValueError(f"solver must be None or a ProductSolver, not {solver!r}")
     t0 = _CLOCK()
     _check_arguments(
         method,
@@ -559,6 +757,7 @@ def make_product(
             max_minutes=max_minutes,
             log=log,
             t_start=t0,
+            solver=solver,
         )
     pitch = float(op.sky.pitch if pitch_arcsec is None else pitch_arcsec)
     N = op.sky.N
@@ -601,28 +800,107 @@ def make_product(
         residual=res["residual"],
         n_passes=res["n_passes"],
         notes=tuple(notes),
+        converged=res["converged"],
+        change_sigma=tuple(res["change_sigma"]),
     )
 
 
 # ----------------------------------------------------------------------------- half difference
-def half_difference(product_a: SkyProduct, product_b: SkyProduct) -> dict:
+def split_halves(observations) -> tuple[list, list]:
+    """Two observation lists for the half test: the training exposures divided into two disjoint halves, held-out exposures in both.
+
+    The halves have the same number of training exposures of every filter, to within one. Exposures that share a ``TSGROUP`` card (a dither
+    group) stay together; without the card every exposure is its own group. Fit each list with ``fit_sky``, make a product of each with the
+    same bands and an explicit ``resolution``, and pass the two products to :func:`half_difference`.
+
+    Args:
+        observations: the ``FieldObservation`` objects of one field (the objects are not copied).
+
+    Returns:
+        ``(half_a, half_b)``, each in the order of ``observations``.
+
+    Raises:
+        ValueError: fewer than two training exposures, or a filter with a single training exposure (one half would not see it).
+    """
+    obs = list(observations)
+    train = [o for o in obs if str(o.header.get("TSSPLIT", "train")) == "train"]
+    if len(train) < 2:
+        raise ValueError("the half test needs at least two training exposures")
+    groups = [
+        str(o.header.get("TSGROUP", o.header.get("TSNAME", i)))
+        for i, o in enumerate(train)
+    ]
+    filters = [(str(o.header.get("TSINST", "")), str(o.band_name)) for o in train]
+    keep = U.alternate_groups(groups, 0, filters=filters)
+    side = {id(o): (0 if g in keep else 1) for o, g in zip(train, groups)}
+    for f in sorted(set(filters)):
+        n = [
+            sum(1 for o, ff in zip(train, filters) if ff == f and side[id(o)] == h)
+            for h in (0, 1)
+        ]
+        if min(n) == 0:
+            raise ValueError(
+                f"filter {f[1]!r} of {f[0]!r} has training exposures in one half only ({n[0]} and {n[1]}): the half test needs at least two "
+                "dither groups per filter"
+            )
+    halves = ([], [])
+    for o in obs:
+        if id(o) in side:
+            halves[side[id(o)]].append(o)
+        else:
+            halves[0].append(o)
+            halves[1].append(o)
+    return halves
+
+
+def half_difference(
+    product_a: SkyProduct,
+    product_b: SkyProduct,
+    *,
+    calibration: bool = True,
+    source_snr: float = 30.0,
+    max_sources: int = 40,
+    min_sources: int = 5,
+) -> dict:
     """Pull statistics of two products made from disjoint halves of the exposures (the empirical check of ``std``; no new fit).
 
-    Fit the same field twice, once on each of two disjoint halves of the training exposures (for example alternate dither groups), make a product
-    of each with the same bands, grid and an explicit ``resolution``, and pass both here. For each band the pull is
+    Fit the same field twice, once on each of two disjoint halves of the training exposures (:func:`split_halves`), make a product of each with
+    the same bands, grid and an explicit ``resolution``, and pass both here. For each band the pull is
     ``(image_a - image_b) / sqrt(std_a**2 + std_b**2)`` at the pixels valid in both. If ``std`` is right, its mean is 0 and its rms is 1; real data
-    are asked for an rms of 0.9 to 1.2 per band. Biases common to the two halves (the zero level, the held response) cancel, so this checks the noise
-    part of ``std`` only.
+    are asked for an rms of 0.9 to 1.2 per band, in empty sky and on sources. Biases common to the two halves (the zero level, anything both fits
+    get wrong alike) cancel.
+
+    ``std`` holds the response at each fit's own values, so on bright sources the two fits also differ by what their responses and registrations
+    disagree on. With ``calibration=True`` that part is measured: around each bright source (a local maximum of the mean image with a
+    signal-to-noise of at least ``source_snr`` in the mean image; a window of 13 x 13 pixels) a weighted least-squares fit of
+
+        image_a - image_b = scale * I - shift . grad(I) + width * laplacian(I) + constant,     I = (image_a + image_b) / 2
+
+    gives a flux-scale difference, a position difference and a width difference per source. Their medians over the sources are the terms
+    common to the image (flux scale, frame, resolution); the robust source-to-source spreads (1.4826 times the median absolute deviation) give
+    a calibration term for ONE fit, ``std_calibration**2 = (e_s I)**2 + (e_x dI/dx)**2 + (e_y dI/dy)**2 + (e_w lap I)**2`` with ``e`` half the
+    spreads. The calibrated pull is the difference with the common terms removed, over ``sqrt(std_a**2 + std_b**2 + 4 std_calibration**2)``.
+    This is a first-order description, measured from the same pair it is applied to; it is a diagnostic, not a derived uncertainty.
 
     Args:
         product_a, product_b: two :class:`SkyProduct` with equal bands, grid (header), unit, and resolution (to 1e-6 arcsec). Pass an explicit
             ``resolution`` to both: the native resolution differs between halves.
+        calibration: False skips the source fits (the calibration entries are then ``nan`` or 0).
+        source_snr: least signal-to-noise of the mean image at a source's peak for the source to enter the calibration fit.
+        max_sources: number of sources used at most (brightest first, at least 12 pixels apart).
+        min_sources: with fewer bright sources than this the calibration entries of the band are ``nan`` (``n_sources`` still says how many
+            were found): the spread is a median absolute deviation, which is undefined below 3 values and unstable below about 5.
 
     Returns:
-        A dict with ``bands``; per band (lists in that order) ``n_pixels``, ``mean`` and ``rms`` of the pull, and ``sigma_ratio`` (the rms of
-        ``(image_a - image_b)`` over the rms of ``sqrt(std_a**2 + std_b**2)``: the implied scale of ``std``); and ``pull`` (``[B, H, W]``, NaN where
-        not valid in both). Neighbouring pixels are correlated over about the resolution width, so the statistical error of each rms is larger than
-        ``1 / sqrt(2 n_pixels)``.
+        A dict with ``bands``; per band (lists in that order): ``n_pixels``, ``mean`` and ``rms`` of the pull, ``sigma_ratio`` (the rms of
+        ``(image_a - image_b)`` over the rms of ``sqrt(std_a**2 + std_b**2)``: the implied scale of ``std``); ``rms_empty`` and ``rms_sources``,
+        the pull rms over the pixels whose mean image is below 3 and at or above 5 times its own standard deviation (``n_empty``,
+        ``n_source_pixels``; selecting on the mean does not bias the difference); ``n_sources`` (bright sources fitted), ``scale`` (flux scale a / b
+        minus 1), ``shift_arcsec`` ((dX, dY), position of a minus position of b, X along columns, Y along rows), ``width_arcsec2`` (half the
+        difference of the Gaussian variances), their spreads ``spread_scale``, ``spread_shift_arcsec``, ``spread_width_arcsec2``, and
+        ``rms_calibrated``, ``rms_empty_calibrated``, ``rms_sources_calibrated`` (the calibrated pull). Maps: ``pull``, ``pull_calibrated`` and
+        ``std_calibration`` (``[B, H, W]``; ``pull`` maps are NaN where not valid in both). Neighbouring pixels are correlated over about the
+        resolution width, so the statistical error of each rms is larger than ``1 / sqrt(2 n_pixels)``.
 
     Raises:
         ValueError: the products are not on the same grid, bands, unit and resolution, or have no pixel valid in both.
@@ -649,20 +927,70 @@ def half_difference(product_a: SkyProduct, product_b: SkyProduct) -> dict:
     s = torch.sqrt(a.std.double() ** 2 + b.std.double() ** 2)
     pull = torch.full_like(d, float("nan"))
     pull[:, both] = d[:, both] / s[:, both]
-    out = {
-        "bands": a.bands,
-        "n_pixels": [],
-        "mean": [],
-        "rms": [],
-        "sigma_ratio": [],
-    }
+    pull_cal = pull.clone()
+    std_cal = torch.zeros_like(d)
+    mean_img = 0.5 * (a.image.double() + b.image.double())
+    snr = torch.where(both, mean_img / (0.5 * s).clamp(min=1e-300), torch.zeros_like(s))
+    out: dict[str, Any] = {"bands": a.bands}
+    keys = (
+        "n_pixels mean rms sigma_ratio n_empty n_source_pixels rms_empty rms_sources n_sources scale shift_arcsec width_arcsec2 "
+        "spread_scale spread_shift_arcsec spread_width_arcsec2 rms_calibrated rms_empty_calibrated rms_sources_calibrated"
+    ).split()
+    out.update({k: [] for k in keys})
+    nan = float("nan")
+
+    def rms(z):
+        return float(z.pow(2).mean().sqrt()) if z.numel() else nan
+
     for k in range(d.shape[0]):
         z = pull[k][both]
+        empty, src = both & (snr[k] < 3.0), both & (snr[k] >= 5.0)
         out["n_pixels"].append(int(z.numel()))
         out["mean"].append(float(z.mean()))
-        out["rms"].append(float(z.pow(2).mean().sqrt()))
+        out["rms"].append(rms(z))
         out["sigma_ratio"].append(
             float(d[k][both].pow(2).mean().sqrt() / s[k][both].pow(2).mean().sqrt())
         )
+        out["n_empty"].append(int(empty.sum()))
+        out["n_source_pixels"].append(int(src.sum()))
+        out["rms_empty"].append(rms(pull[k][empty]))
+        out["rms_sources"].append(rms(pull[k][src]))
+        cd: dict[str, Any] = {"n_sources": 0}
+        if calibration:
+            cd = U.calibration_difference(
+                a.image[k].double().numpy(),
+                b.image[k].double().numpy(),
+                a.std[k].double().numpy(),
+                b.std[k].double().numpy(),
+                both.numpy(),
+                float(a.pitch_arcsec),
+                n_src=int(max_sources),
+                min_snr=float(source_snr),
+            )
+        out["n_sources"].append(int(cd["n_sources"]))
+        if cd["n_sources"] >= max(int(min_sources), 1):
+            std_cal[k] = torch.as_tensor(cd["sigma_cal"])
+            al = torch.as_tensor(cd["aligned"])
+            pull_cal[k][both] = (al / torch.sqrt(s[k] ** 2 + 4.0 * std_cal[k] ** 2))[
+                both
+            ]
+            out["scale"].append(cd["scale_minus_1"])
+            out["shift_arcsec"].append(tuple(cd["shift_arcsec"]))
+            out["width_arcsec2"].append(cd["width_arcsec2"])
+            out["spread_scale"].append(cd["spread_scale"])
+            out["spread_shift_arcsec"].append(tuple(cd["spread_shift_arcsec"]))
+            out["spread_width_arcsec2"].append(cd["spread_width_arcsec2"])
+        else:
+            out["scale"].append(nan)
+            out["shift_arcsec"].append((nan, nan))
+            out["width_arcsec2"].append(nan)
+            out["spread_scale"].append(nan)
+            out["spread_shift_arcsec"].append((nan, nan))
+            out["spread_width_arcsec2"].append(nan)
+        out["rms_calibrated"].append(rms(pull_cal[k][both]))
+        out["rms_empty_calibrated"].append(rms(pull_cal[k][empty]))
+        out["rms_sources_calibrated"].append(rms(pull_cal[k][src]))
     out["pull"] = pull.float()
+    out["pull_calibrated"] = pull_cal.float()
+    out["std_calibration"] = std_cal.float()
     return out

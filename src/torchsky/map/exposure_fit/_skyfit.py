@@ -302,6 +302,7 @@ class SkyFit(nn.Module):
         batch_pixels=16000,
         max_minutes=None,
         log=None,
+        solver=None,
     ) -> "SkyProduct":
         """The sky image of one or several bands with its standard deviation (a :class:`SkyProduct`).
 
@@ -327,9 +328,12 @@ class SkyFit(nn.Module):
             max_minutes: time budget from the start of the call; None for none. When the next pass would end after it, the solve stops cleanly and
                 ``SkyProduct.truncated`` is True (a cut step is its last iterate, a cut draw is dropped). The set-up (K + 2 passes) is not interrupted.
             log: callable that receives one line of text at a time; None keeps the call silent.
+            solver: a :class:`ProductSolver`, or None for the reference solver. On real fields with several filters, chip gaps or detectors
+                that the box crosses only in part, pass ``ProductSolver.for_real_data()``; the reference solver can stall there.
 
         Raises:
             ValueError: an argument is wrong, a band is unknown, or ``observations`` do not match the fit.
+            RuntimeError: ``solver.check`` found the normal operator or its preconditioner not symmetric or not positive.
         """
         from ._product import make_product
 
@@ -346,6 +350,7 @@ class SkyFit(nn.Module):
             batch_pixels=batch_pixels,
             max_minutes=max_minutes,
             log=log,
+            solver=solver,
         )
 
     # ------------------------------------------------------------------ saving and loading

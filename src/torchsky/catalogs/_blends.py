@@ -38,7 +38,16 @@ secondary's band:
   against WISE.
 
 ``eta`` is fitted by maximum marginal likelihood with completeness, the error
-calibration and the background density.
+calibration and the background density, or held at a given value.
+
+**Epochs.** With per-row secondary epochs ``t_j``, every hypothesis is
+evaluated at its secondary's epoch: the primaries (one, or both of a pair)
+are propagated to ``t_j`` with their covariances, and a pair hypothesis
+also needs the two primaries within the blend radius at ``t_j``. The pair
+sources (``Z_prior``) are the primary pairs within the blend radius at the
+search epoch, the median of the ``t_j``, so ``Z_prior`` counts exactly the
+sources ``Z_data`` can use. The candidate search runs at that epoch, with
+each primary's window widened by its motion over the epoch span.
 
 **Solver.** The secondaries own the hypotheses (background, singles, pairs);
 each primary carries an at-most-one constraint on its edges ``(j, i)``. Loopy
@@ -96,9 +105,9 @@ class BlendAssociation:
     ``p_single`` (P that the right row is the image of that left row alone).
     Per right row: ``p_background``, ``map_members [M, 2]`` (members of the
     most probable hypothesis, ``-1`` padded; ``[-1, -1]`` for background) and
-    ``map_posterior``. ``blend_rate`` is the fitted probability ``eta`` that
-    a pair of left rows closer than the blend radius is detected as one
-    blended right row; ``n_pair_sources`` counts those pairs.
+    ``map_posterior``. ``blend_rate`` is the fitted (or given) probability
+    ``eta`` that a pair of left rows closer than the blend radius is detected
+    as one blended right row; ``n_pair_sources`` counts those pairs.
     """
 
     right_index: Tensor
@@ -479,6 +488,7 @@ def pair_candidates(
     rr: Tensor,
     accept,
     *,
+    widen: Tensor | None = None,
     chunk: int = 1 << 18,
 ) -> tuple[Tensor, Tensor, Tensor]:
     """Gated blend triples ``(a, b, j)`` from primary ``pairs`` (``a < b``).
@@ -487,9 +497,12 @@ def pair_candidates(
     ``h + max(rl_a, rl_b) + rr_j`` of the pair's midpoint (``h`` its half
     separation). That window holds every secondary whose distance to some
     point of the segment is at most ``max(rl) + rr``, the bound implied by
-    the chi^2 gate. ``accept(a, b, j)`` applies the exact gate to a chunk and
-    returns a boolean mask; only accepted triples are kept, so peak memory is
-    one chunk. Triples are ordered by ``(j, a, b)``.
+    the chi^2 gate. ``widen`` (arcsec per primary, the motion bound of pair
+    epochs) adds ``max(widen_a, widen_b)``: every point of the segment moves
+    by at most that much, as a convex combination of the two primaries.
+    ``accept(a, b, j)`` applies the exact gate to a chunk and returns a
+    boolean mask; only accepted triples are kept, so peak memory is one
+    chunk. Triples are ordered by ``(j, a, b)``.
     """
     from ._zones import (
         ZoneIndex,
@@ -505,12 +518,15 @@ def pair_candidates(
     if a.numel() == 0 or rows.numel() == 0:
         return e, e, e
     rr_ok = rr[rows]
+    typical = float(rl.median()) + float(rr_ok.max()) + float(sep.max())
+    if widen is not None:
+        typical += float(widen.median())
     ridx = ZoneIndex(
         rlon[rows],
         rlat[rows],
         zone_height_deg=default_zone_height_deg(
             int(rows.numel()),
-            float(rl.median()) + float(rr_ok.max()) + float(sep.max()),
+            typical,
             occupied_spacing_deg(rlon[rows], rlat[rows]),
         ),
     )
@@ -525,6 +541,8 @@ def pair_candidates(
         # centroid (below 1e-9" at 10").
         h = 0.5 * sep[s : s + chunk] + 1e-6
         rad = h + torch.maximum(rl[aa], rl[bb])
+        if widen is not None:
+            rad = rad + torch.maximum(widen[aa], widen[bb])
         p, jj, _ = zone_query(
             ridx, mlon, mlat, rad, radius_right=rr_ok, combine="sum", find="all"
         )
@@ -595,13 +613,7 @@ def greedy_hypotheses(
 
 def associate_blends(
     *,
-    llon: Tensor,
-    llat: Tensor,
-    lcov: Tensor,
-    lam_l: Tensor,
-    rlon: Tensor,
-    rlat: Tensor,
-    rcov: Tensor,
+    epochs,
     lam_r: Tensor,
     rbin: Tensor,
     scale: Tensor,
@@ -617,24 +629,31 @@ def associate_blends(
     assign: str,
     blend_radius_arcsec: float,
     blend_flux: Tensor | None,
+    blend_rate: float | None = None,
     pi_start: float | None = None,
 ):
     """:func:`~torchsky.catalogs.associate` with ``blends="pairs"``.
 
     Same rounds as the exclusive model (gate, candidates, maximum marginal
     likelihood fit, regenerate until the calibration is stable), with pair
-    hypotheses gated at each round's calibration and the blend prior
-    ``kappa`` fitted with completeness, calibration and background density.
+    hypotheses gated at each round's calibration and the blend rate ``eta``
+    fitted with completeness, calibration and background density, or held at
+    ``blend_rate``. ``epochs`` (``association._Epochs``) holds the left rows
+    at the search epoch and evaluates each hypothesis at its right row's
+    epoch (see the module docstring).
     """
     from . import association as A
     from ..device import _as_tensor
-    from ._zones import unit_vectors
+    from ._zones import separation_arcsec, unit_vectors
 
+    llon, llat, lam_l = epochs.llon, epochs.llat, epochs.lam_l
+    rlon, rlat, rcov = epochs.rlon, epochs.rlat, epochs.rcov
+    pair_epoch = epochs.t_right is not None
     dev = llon.device
     k = math.sqrt(k2)
     n_left, n_right = int(llon.numel()), int(rlon.numel())
     n_bins = int(scale.numel())
-    lx, rx = unit_vectors(llon, llat), unit_vectors(rlon, rlat)
+    lx, rx = epochs.lx, unit_vectors(rlon, rlat)
     right_inside = dens.w_in > 0
     log_nu_cell = torch.log(dens.cell_nu().clamp_min(1e-300))
     flux: Tensor | None = None
@@ -656,18 +675,29 @@ def associate_blends(
     )
     prev: tuple[Tensor, Tensor, Tensor] | None = None
     prev_state: dict = {}
-    # Pair sources: left rows in the footprint closer than the blend radius.
-    # They do not depend on the calibration, so the prior (monomer-dimer)
-    # graph is built once.
+    # Pair sources: left rows in the footprint closer than the blend radius
+    # (at the search epoch). They do not depend on the calibration, so the
+    # prior (monomer-dimer) graph is built once.
     dimers = primary_pairs(llon, llat, inside > 0, blend_radius_arcsec)
     da, db = dimers[0], dimers[1]
     n_dim = int(da.numel())
-    prior_graph = dimer_graph(da, db) if n_dim else None
-    # Start the blend rate at a tenth of the singles' expected rate per pair.
-    eta0 = min(max(0.1 * pi_c * float(inside.sum()) / max(n_dim, 1), 1e-6), 0.5)
-    logit_eta = torch.tensor(
-        [math.log(eta0) - math.log1p(-eta0)], dtype=_F64, device=dev
-    )
+    # A given blend rate is held; 0 removes the pair hypotheses (exclusive model).
+    fit_eta = blend_rate is None
+    rate = 0.0 if blend_rate is None else float(blend_rate)
+    use_pairs = fit_eta or rate > 0.0
+    prior_graph = dimer_graph(da, db) if n_dim and use_pairs else None
+    log_odds_eta_fixed = -math.inf
+    if fit_eta:
+        # Start the blend rate at a tenth of the singles' expected rate per pair.
+        eta0 = min(max(0.1 * pi_c * float(inside.sum()) / max(n_dim, 1), 1e-6), 0.5)
+        logit_eta = torch.tensor(
+            [math.log(eta0) - math.log1p(-eta0)], dtype=_F64, device=dev
+        )
+    else:
+        logit_eta = torch.empty(0, dtype=_F64, device=dev)
+        if rate > 0.0:  # eta (1 - gate_pvalue) as odds, as the fitted rate
+            log_eta = math.log(rate) + math.log1p(-gate_pvalue)
+            log_odds_eta_fixed = log_eta - math.log(-math.expm1(log_eta))
 
     def frac_of(a: Tensor, b: Tensor) -> Tensor:
         if flux is None:
@@ -678,23 +708,31 @@ def associate_blends(
         return torch.where(ok, fa / tot.clamp_min(1e-300), math.nan)
 
     def pair_geom(a: Tensor, b: Tensor, j: Tensor):
-        ua, ca = edge_geometry(lx[a], rx[j], lcov[a])
-        ub, cb = edge_geometry(lx[b], rx[j], lcov[b])
-        return ua, ub, ca, cb
+        # Both primaries at the secondary's epoch; with pair epochs they must
+        # also be within the blend radius there (``close``).
+        xa, la = epochs.left_at(a, j)
+        xb, lb = epochs.left_at(b, j)
+        ua, ca = edge_geometry(xa, rx[j], la)
+        ub, cb = edge_geometry(xb, rx[j], lb)
+        close = separation_arcsec(xa, xb) <= blend_radius_arcsec if pair_epoch else None
+        return ua, ub, ca, cb, close
 
+    e_empty = torch.empty(0, dtype=torch.int64, device=dev)
     for _round in range(rounds):
         lam_f = float(A._lambda_max(floor).max())
-        rl_raw = k * (torch.sqrt(lam_l) + math.sqrt(lam_f)) / 1000.0
+        rl_gate = k * (torch.sqrt(lam_l) + math.sqrt(lam_f)) / 1000.0
         rr_raw = k * scale[rbin] * torch.sqrt(lam_r) / 1000.0
-        rl = rl_raw.clamp(max=max_radius_arcsec)
+        rl_cap = rl_gate.clamp(max=max_radius_arcsec)
+        rl = epochs.left_radius(rl_gate, max_radius_arcsec)
         rr = rr_raw.clamp(max=max_radius_arcsec)
         n_capped = int(
-            (rl_raw > max_radius_arcsec).sum() + (rr_raw > max_radius_arcsec).sum()
+            (rl_gate > max_radius_arcsec).sum() + (rr_raw > max_radius_arcsec).sum()
         )
         # Single hypotheses: the exclusive model's gated candidates.
         li, rj = A._sound_candidates(llon, llat, rlon, rlat, rl, rr)
-        delta, tl, tr, psi = A.pair_frame(lx[li], rx[rj])
-        cl = tl @ lcov[li] @ tl.mT
+        lxs, lcs = epochs.left_at(li, rj)
+        delta, tl, tr, psi = A.pair_frame(lxs, rx[rj])
+        cl = tl @ lcs @ tl.mT
         cr = tr @ rcov[rj] @ tr.mT
         pbs = rbin[rj]
         d2, _ = A.mahalanobis2(
@@ -711,16 +749,27 @@ def associate_blends(
         sc_now, fl_now = scale.clone(), floor.clone()
 
         def accept(a: Tensor, b: Tensor, j: Tensor) -> Tensor:
-            ua, ub, ca, cb = pair_geom(a, b, j)
+            ua, ub, ca, cb, close = pair_geom(a, b, j)
             bj = rbin[j]
             s = (sc_now[bj] ** 2)[:, None, None] * rcov[j] + fl_now[bj]
             _, q, _ = blend_log_density(ua, ub, ca, cb, s, frac_of(a, b))
-            return q <= k2
+            return q <= k2 if close is None else (q <= k2) & close
 
-        pa, pb, pj = pair_candidates(
-            dimers, lx, rlon, rlat, right_inside, rl, rr, accept
-        )
-        ua, ub, ca, cb = pair_geom(pa, pb, pj)
+        if use_pairs:
+            pa, pb, pj = pair_candidates(
+                dimers,
+                lx,
+                rlon,
+                rlat,
+                right_inside,
+                rl_cap,
+                rr,
+                accept,
+                widen=epochs.drift_mas / 1000.0 if pair_epoch else None,
+            )
+        else:
+            pa = pb = pj = e_empty
+        ua, ub, ca, cb, _ = pair_geom(pa, pb, pj)
         frac = frac_of(pa, pb)
         rc_p, pbin = rcov[pj], rbin[pj]
         # Edges (left, right) of all hypotheses, ordered by left then right.
@@ -762,11 +811,14 @@ def associate_blends(
             pi_i = pi_eff * inside
             # log(pi) + outside_log, not log(pi * inside): finite gradients.
             log_odds = torch.log(pi_eff) + outside_log - torch.log1p(-pi_i)
-            # eta = sigmoid(z) (1 - gate_pvalue); in logs, finite as eta -> 0.
-            log_eta = torch.nn.functional.logsigmoid(extra[0]) + math.log1p(
-                -gate_pvalue
-            )
-            log_odds_eta = log_eta - torch.log(-torch.expm1(log_eta))
+            if fit_eta:
+                # eta = sigmoid(z) (1 - gate_pvalue); in logs, finite as eta -> 0.
+                log_eta = torch.nn.functional.logsigmoid(extra[0]) + math.log1p(
+                    -gate_pvalue
+                )
+                log_odds_eta = log_eta - torch.log(-torch.expm1(log_eta))
+            else:
+                log_odds_eta = log_odds_eta_fixed
             lw = torch.cat((log_odds[li] + ls, log_odds_eta + lp))
             log1m = torch.log1p(-pi_i)
             lw_prior = log_odds_eta + log1m[da] + log1m[db]
@@ -828,7 +880,7 @@ def associate_blends(
                 group=group,
                 typical=typical,
                 objective=objective,
-                extra0=state["extra"],
+                extra0=state["extra"] if fit_eta else None,
             )
 
         pi_c, scale, floor, log_nu_cell, rejected = A._fit_all(
@@ -849,10 +901,11 @@ def associate_blends(
             break
 
     # Per edge: single-hypothesis metric at the final calibration.
-    delta_e, tl_e, tr_e, psi_e = A.pair_frame(lx[edge_i], rx[edge_j])
+    xe, ce = epochs.left_at(edge_i, edge_j)
+    delta_e, tl_e, tr_e, psi_e = A.pair_frame(xe, rx[edge_j])
     be = rbin[edge_j]
     sig_e = (
-        tl_e @ lcov[edge_i] @ tl_e.mT
+        tl_e @ ce @ tl_e.mT
         + (scale[be] ** 2)[:, None, None] * (tr_e @ rcov[edge_j] @ tr_e.mT)
         + floor[be]
     )
@@ -904,7 +957,7 @@ def associate_blends(
         p_background=p_background,
         map_members=map_members,
         map_posterior=map_posterior,
-        blend_rate=float(torch.sigmoid(logit_eta[0])),
+        blend_rate=float(torch.sigmoid(logit_eta[0])) if fit_eta else rate,
         n_pair_sources=n_dim,
     )
     return A.Association(

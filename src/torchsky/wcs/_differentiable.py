@@ -168,6 +168,7 @@ class _DifferentiableMixin:
         higher-dimensional non-spatial axes use the existing linear FITS terms.
         """
         pixels_t = self._coerce_stacked_coord(pixels, "pixels")
+        pixels_t = self._pad_image_pixels(pixels_t, float(origin))
         original_shape = pixels_t.shape
         pixels_flat = self._contiguous_if_needed(pixels_t).reshape(-1, self.naxis)
         if self.naxis == 2 and self._is_spatial:
@@ -187,7 +188,7 @@ class _DifferentiableMixin:
         elif self._is_spatial:
             pix_result = self.world_to_pixel(world_flat, origin=origin)
             assert isinstance(pix_result, Tensor)
-            pix_flat = pix_result
+            return pix_result.view(*original_shape[:-1], self.pixel_n_dim)
         else:
             # Non-spatial (including nonlinear -TAB): same inverse as world_to_pixel.
             linear_world = world_flat.clone()
@@ -198,7 +199,7 @@ class _DifferentiableMixin:
                 )
             rel_flat = torch.matmul(self.cd_inv_full, (linear_world - self.crval).T).T
             pix_flat = rel_flat + self.crpix + (float(origin) - 1.0)
-        return pix_flat.view(original_shape)
+        return pix_flat.view(original_shape)[..., : self.pixel_n_dim]
 
     def pixel_to_world_jacobian(
         self,

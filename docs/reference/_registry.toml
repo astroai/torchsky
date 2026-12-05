@@ -45,6 +45,7 @@ operators = "Observation operators"
 pixel_calibration = "Pixel calibration"
 product = "Products and stacking"
 query = "Linear queries"
+reciprocal = "Mutual best matches"
 regions = "Spherical regions"
 residual = "Residual models"
 shared_nuisance_likelihood = "Shared-nuisance likelihood"
@@ -240,7 +241,7 @@ name = "torchsky.map.exposure_fit"
 slug = "map-exposure-fit"
 tier = "experimental"
 related = ["models/exposure_fit.md"]
-intro = "Item-sky fit to individual exposures of several instruments: load_exposures, fit_sky, SkyFit, predict_exposure, the sky product with its standard deviation (SkyFit.product, SkyProduct, half_difference) and the response readers (catalogues are not available yet)."
+intro = "Item-sky fit to individual exposures of several instruments: load_exposures, fit_sky, SkyFit, predict_exposure, the sky product with its standard deviation (SkyFit.product, SkyProduct, ProductSolver) and its check on two halves of the exposures (split_halves, half_difference) and the response readers (catalogues are not available yet)."
 
 [[namespace]]
 name = "torchsky.scene"
@@ -260,6 +261,36 @@ name = "torchsky.spectral"
 slug = "spectral"
 tier = "core"
 related = ["spectra/spectral-axes.md"]
+
+[[namespace]]
+name = "torchsky.spectral_response"
+slug = "spectral-response"
+tier = "core"
+related = ["spectra/responses.md", "spectra/spectral-axes.md"]
+
+[[namespace]]
+name = "torchsky.spectral_measure"
+slug = "spectral-measure"
+tier = "core"
+related = ["spectra/responses.md", "maps/cubes.md"]
+
+[[namespace]]
+name = "torchsky.spectral_fit"
+slug = "spectral-fit"
+tier = "core"
+related = ["spectra/responses.md"]
+
+[[namespace]]
+name = "torchsky.spectral_batch"
+slug = "spectral-batch"
+tier = "core"
+related = ["spectra/survey-spectra.md"]
+
+[[namespace]]
+name = "torchsky.spectral_survey"
+slug = "spectral-survey"
+tier = "core"
+related = ["spectra/survey-spectra.md"]
 
 [[namespace]]
 name = "torchsky.spectrophotometry"

@@ -72,6 +72,8 @@ _INTERNAL_SETTINGS: Mapping[str, Any] = MappingProxyType(
         "coarse_reg_min_ratio": 1.5,  # refuse an exposure whose peak is less than this times the second peak
         "coarse_reg_block": 0.6,  # background block [arcsec] of the high-pass
         "coarse_reg_smooth": 0.1,  # Gaussian width [arcsec] smoothing the high-passed images
+        "coarse_reg_reference": "instrument",  # starting sky of the coarse registration: the reference 'instrument', or the 'visit' with the most training exposures
+        "coarse_reg_refused": "error",  # an exposure the coarse registration refused: 'error' stops the fit, 'visit' takes its visit's median shift (not for a peak at the search boundary), 'keep' leaves it where it was
         "affine_prior": 0.01,  # scale of the prior on the per-exposure affine matrix
         "nuisance_steps": "exposure",  # 'exposure': Adam step of background and stripes scaled by each exposure's own median sigma; 'mean': by the mean sigma
         "stripes": 1,  # row / column stripes for instruments that have them (1 = on)
