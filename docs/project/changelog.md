@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - N-way association uses bounded hypothesis counts and log-domain residual
   bounds in crowded fields, preserves the no-counterpart hypothesis for a
   survey with zero completeness, and returns completeness in input order.
+- `one_plus_z_from_codes` validates each row only as its own velocity kind,
+  so a batch mixing km/s, redshift and beta rows no longer raises.
 
 ### Added
 
