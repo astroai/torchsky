@@ -12,11 +12,13 @@
     "map",
     "quality",
     "redshift",
+    "redshift_scan",
     "scene",
     "spectral",
     "spectral_batch",
     "spectral_fit",
     "spectral_measure",
+    "spectral_operator",
     "spectral_response",
     "spectral_survey",
     "spectrophotometry",
@@ -418,6 +420,15 @@
     "zeta_from_redshift",
     "zeta_from_velocity_kms"
   ],
+  "torchsky.redshift_scan": [
+    "NotPositiveDefiniteError",
+    "ParabolicMinimum",
+    "ScanResult",
+    "direct_chi2",
+    "local_minima",
+    "parabolic_minimum",
+    "profile_scan"
+  ],
   "torchsky.scene": [
     "BandpassSpec",
     "ContinuousFieldModel",
@@ -502,6 +513,23 @@
     "jy_per_beam_to_kelvin",
     "kelvin_to_jy_per_beam",
     "spectral_moments"
+  ],
+  "torchsky.spectral_operator": [
+    "BandOperator",
+    "KernelQuadrature",
+    "NativeOperator",
+    "PixelResponse",
+    "apply_response",
+    "band_width_bound",
+    "bspline_basis",
+    "evaluate_spline",
+    "kernel_quadrature",
+    "knot_breakpoints",
+    "knot_vector",
+    "native_model",
+    "native_operator",
+    "pixel_response",
+    "sigma_u_from_wdisp"
   ],
   "torchsky.spectral_response": [
     "SpectralCovariance",

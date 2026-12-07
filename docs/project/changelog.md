@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `torchsky.spectral_operator`: the exact operator from a B-spline spectrum
+  in `u = ln λ` to observed pixels at any rapidity, integrating the Gaussian
+  line-spread function and the pixel boxcar in closed form, with its
+  rapidity derivative, sparse and banded layouts, and their adjoints.
+- `torchsky.redshift_scan`: float64 FFT profile-likelihood scan of a linear
+  template model over integer shifts, with its brute-force oracle and
+  sub-lag minima.
 - Torch-native spectral response plans for conservative rebinning, point
   interpolation, and banded line-spread functions, with adjoints, support,
   flags, and matrix-free covariance. Spectrum and cube methods use these

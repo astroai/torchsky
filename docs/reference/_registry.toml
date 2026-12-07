@@ -275,6 +275,12 @@ tier = "core"
 related = ["spectra/responses.md", "maps/cubes.md"]
 
 [[namespace]]
+name = "torchsky.spectral_operator"
+slug = "spectral-operator"
+tier = "core"
+related = ["spectra/responses.md", "spectra/spectral-axes.md"]
+
+[[namespace]]
 name = "torchsky.spectral_fit"
 slug = "spectral-fit"
 tier = "core"
@@ -315,6 +321,12 @@ name = "torchsky.redshift"
 slug = "redshift"
 tier = "core"
 related = ["spectra/spectral-axes.md"]
+
+[[namespace]]
+name = "torchsky.redshift_scan"
+slug = "redshift-scan"
+tier = "core"
+related = ["spectra/kinematics.md"]
 
 [[namespace]]
 name = "torchsky.log_lambda"
