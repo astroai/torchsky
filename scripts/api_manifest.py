@@ -43,6 +43,8 @@ NAMESPACES = (
     "torchsky.field",
     "torchsky.catalogs",
     "torchsky.coords",
+    "torchsky.psf",
+    "torchsky.guide",
     "torchsky.encoders",
     "torchsky.filter_profiles",
     "torchsky.map.likelihood",

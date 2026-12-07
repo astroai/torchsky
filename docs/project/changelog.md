@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `torchsky.redshift_scan`: float64 FFT profile-likelihood scan of a linear
   template model over integer shifts, with its brute-force oracle and
   sub-lag minima.
+- `python -m torchsky.guide` prints a one-page guide that matches the
+  installed version. Its WCS, catalogue matching, HEALPix and PSF examples
+  run in the test suite against astropy WCS, brute-force matching and
+  injected stars. Existing imports, defaults and units are unchanged.
+- `torchsky.psf.fit_star` fits flux, background, centroid and optionally
+  the width of one star with the existing pixel-integrated Gaussian
+  response, and returns marginal uncertainties from the inverse Fisher
+  matrix. `torchsky.psf` also re-exports the native-pixel stamp and
+  profile API from `torchsky.map.operators.epsf`.
 - Torch-native spectral response plans for conservative rebinning, point
   interpolation, and banded line-spread functions, with adjoints, support,
   flags, and matrix-free covariance. Spectrum and cube methods use these

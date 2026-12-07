@@ -8,8 +8,10 @@
     "encoders",
     "extinction",
     "field",
+    "guide",
     "log_lambda",
     "map",
+    "psf",
     "quality",
     "redshift",
     "redshift_scan",
@@ -217,6 +219,10 @@
     "photon_quadrature",
     "resolve_field_bandpass"
   ],
+  "torchsky.guide": [
+    "main",
+    "text"
+  ],
   "torchsky.instrument": [
     "ACSWFCDataQuality",
     "InstrumentDescription",
@@ -377,6 +383,16 @@
     "harmonic_dense_covariance",
     "lsqr",
     "make_diagonal_preconditioner"
+  ],
+  "torchsky.psf": [
+    "GaussianPixelResponse",
+    "NativePixelStamp",
+    "NativeStarFit",
+    "PixelIntegratedResponse",
+    "StarFit",
+    "fit_star",
+    "native_pixel_stamp",
+    "profile_native_star"
   ],
   "torchsky.quality": [
     "CONFIDENCE_SEMANTICS",
