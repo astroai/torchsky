@@ -2,10 +2,7 @@
 
 # `torchsky.redshift_scan`
 
-!!! warning "Experimental surface"
-    These APIs are under active development. Names, defaults, and result
-    objects may change between minor releases; pin a version if you depend
-    on them in production.
+**Stability: core.** Names on this page are public API; changes to them are listed in the [changelog](../project/changelog.md).
 
 Profile-likelihood scan over integer shifts on a uniform `u = ln(λ/Å)` grid.
 

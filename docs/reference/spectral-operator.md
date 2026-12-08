@@ -2,14 +2,11 @@
 
 # `torchsky.spectral_operator`
 
-!!! warning "Experimental surface"
-    These APIs are under active development. Names, defaults, and result
-    objects may change between minor releases; pin a version if you depend
-    on them in production.
+**Stability: core.** Names on this page are public API; changes to them are listed in the [changelog](../project/changelog.md).
 
 Native per-pixel spectral operator on a B-spline in `u = ln(λ/Å)`.
 
-**Guides:** [spectral-axes](../spectra/spectral-axes.md)
+**Guides:** [responses](../spectra/responses.md), [spectral-axes](../spectra/spectral-axes.md)
 
 ---
 
