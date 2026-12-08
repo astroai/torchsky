@@ -40,6 +40,8 @@ _NAMESPACES: dict[str, str] = {
     "catalogs": "torchsky.catalogs",
     "coords": "torchsky.coords",
     "quality": "torchsky.quality",
+    "psf": "torchsky.psf",
+    "guide": "torchsky.guide",
 }
 
 __all__ = (
@@ -68,6 +70,8 @@ __all__ = (
     "catalogs",
     "coords",
     "quality",
+    "psf",
+    "guide",
 )
 
 
@@ -101,8 +105,10 @@ if TYPE_CHECKING:
         encoders as encoders,
         extinction as extinction,
         field as field,
+        guide as guide,
         log_lambda as log_lambda,
         map as map,
+        psf as psf,
         quality as quality,
         redshift as redshift,
         redshift_scan as redshift_scan,
