@@ -2296,6 +2296,8 @@ def _best_first(
     heap = [(-sum(o[0][0] for o in options), start)]
     seen = {start}
     chosen, bounds = [], []
+    # The loop runs at least once and sets both before any exit.
+    log_exact = log_rem = -math.inf
     while heap:
         nb, combo = heapq.heappop(heap)
         chosen.append([options[c][j][1] for c, j in enumerate(combo)])
