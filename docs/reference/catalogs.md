@@ -58,8 +58,11 @@ namespace `torchsky.catalogs` unless the group text says otherwise.
     options:
       members:
         - Astrometry
+        - CovarianceSanitizeReport
         - MotionPrior
+        - MotionPriorAccumulator
         - propagate_astrometry
+        - sanitize_covariance
       heading_level: 3
       show_root_heading: false
       show_root_toc_entry: false
@@ -268,6 +271,18 @@ namespace `torchsky.catalogs` unless the group text says otherwise.
       heading_level: 3
       show_root_heading: true
       show_root_toc_entry: true
+      filters: []
+
+## Mutual best matches
+
+::: torchsky.catalogs
+    options:
+      members:
+        - ReciprocalMatchResult
+        - match_reciprocal_astrometric
+      heading_level: 3
+      show_root_heading: false
+      show_root_toc_entry: false
       filters: []
 
 ## Sky index
