@@ -35,8 +35,10 @@ namespaces keep imports light: they load on first access.
 | `torchsky.encoders` | experimental | [reference](encoders.md) |
 | `torchsky.extinction` | core | [reference](extinction.md) |
 | `torchsky.field` | experimental | [reference](field.md) |
+| `torchsky.guide` | core | [reference](guide.md) |
 | `torchsky.log_lambda` | core | [reference](log-lambda.md) |
 | `torchsky.map` | core | [reference](map.md) |
+| `torchsky.psf` | experimental | [reference](psf.md) |
 | `torchsky.quality` | core | [reference](quality.md) |
 | `torchsky.redshift` | core | [reference](redshift.md) |
 | `torchsky.redshift_scan` | core | [reference](redshift-scan.md) |

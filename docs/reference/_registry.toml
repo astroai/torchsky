@@ -76,6 +76,7 @@ rows = [
   { goal = "FLRW distances and AP scaling", entry = "torchsky.cosmology.comoving_distance", page = "cosmology", guide = "spectra/cosmology.md" },
   { goal = "Display and training transforms", entry = "torchsky.transforms.Compose", page = "transforms", guide = "models/encoders.md" },
   { goal = "Quality and inverse-variance contracts", entry = "torchsky.quality.build_weight_product", page = "quality", guide = "maps/coadds.md" },
+  { goal = "Fit one star's flux and centroid", entry = "torchsky.psf.fit_star", page = "psf", guide = "models/psf-conventions.md" },
   { goal = "Pixel likelihood and forced photometry", entry = "torchsky.map.likelihood.GaussianLikelihoodFactor", page = "map-likelihood", guide = "models/likelihoods.md" },
   { goal = "Browser viewer", entry = "torchsky.viz.serve", page = "viz", guide = "introduction/viz.md" },
 ]
@@ -174,6 +175,13 @@ name = "torchsky.map.operators.epsf"
 slug = "map-operators-epsf"
 tier = "experimental"
 related = ["models/psf-conventions.md"]
+
+[[namespace]]
+name = "torchsky.psf"
+slug = "psf"
+tier = "experimental"
+related = ["models/psf-conventions.md"]
+intro = "Two levels for point-spread functions. `fit_star` fits one star's flux, background, centroid and optionally Gaussian width, with marginal 1-sigma errors from the inverse Fisher matrix. Pixel coordinates are 0-based detector pixels, flux is in image data units summed over the whole PSF, and `mask=True` keeps a pixel. The native-pixel stamp and profile API from `torchsky.map.operators.epsf` is re-exported here for full observation models."
 
 [[namespace]]
 name = "torchsky.map.operators.lensing"
@@ -365,6 +373,13 @@ name = "torchsky.quality"
 slug = "quality"
 tier = "core"
 related = ["maps/coadds.md"]
+
+[[namespace]]
+name = "torchsky.guide"
+slug = "guide"
+tier = "core"
+related = ["introduction/quickstart.md"]
+intro = "`python -m torchsky.guide` prints a one-page guide stamped with the installed version: WCS, catalogue matching, HEALPix and PSF fitting, with the units of every argument. The examples run in the test suite with numerical assertions."
 
 [[namespace]]
 name = "torchsky.viz"

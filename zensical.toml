@@ -113,6 +113,7 @@ nav = [
       "reference/encoders.md",
       "reference/quality.md",
       "reference/instrument.md",
+      "reference/guide.md",
     ]},
     {"Experimental" = [
       "reference/scene.md",
@@ -124,6 +125,7 @@ nav = [
       "reference/map-solvers.md",
       "reference/map-operators-continuous-response.md",
       "reference/map-operators-detector-response.md",
+      "reference/psf.md",
       "reference/map-operators-epsf.md",
       "reference/map-operators-lensing.md",
       "reference/map-operators-nuisance.md",
