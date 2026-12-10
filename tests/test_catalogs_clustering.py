@@ -222,3 +222,74 @@ def test_clustering_redshift_recovers_the_slice_fractions_of_a_toy_sky():
         clustering_redshift(*unk, *rand, *ref, [0.0, 0.5, 1.0, 1.5, 9.0], (10.0, 200.0))
     with pytest.raises(ValueError, match="0 < min < max"):
         clustering_redshift(*unk, *rand, *ref, [0.0, 1.5], (200.0, 10.0))
+
+
+def test_labelled_pair_counts_split_the_unlabelled_counts_by_sample():
+    rng = np.random.default_rng(4)
+    ra1, dec1 = _sky(90, rng)
+    ra2, dec2 = _sky(110, rng)
+    edges = [5.0, 80.0, 400.0]
+    a, b = torch.tensor(rng.integers(0, 3, 90)), torch.tensor(rng.integers(0, 2, 110))
+    f = _quad()
+    got = angular_pair_counts(ra1, dec1, ra2, dec2, edges, region_of=f, n_regions=4,
+                              left_label=a, n_left_labels=3, right_label=b,
+                              n_right_labels=2, chunk_size=7)  # fmt: skip
+    assert got.shape == (3, 2, 4, 4, 2)
+    for i in range(3):
+        for j in range(2):
+            ref = angular_pair_counts(ra1[a == i], dec1[a == i], ra2[b == j], dec2[b == j],
+                                      edges, region_of=f, n_regions=4)  # fmt: skip
+            torch.testing.assert_close(got[i, j], ref, rtol=1e-12, atol=0)
+    one = angular_pair_counts(
+        ra1, dec1, ra2, dec2, edges, right_label=b, n_right_labels=2
+    )
+    assert one.shape == (2, 2)
+    torch.testing.assert_close(
+        one.sum(0), angular_pair_counts(ra1, dec1, ra2, dec2, edges)
+    )
+    with pytest.raises(ValueError, match="n_right_labels"):
+        angular_pair_counts(ra1, dec1, ra2, dec2, edges, right_label=b)
+    with pytest.raises(ValueError, match="lie in"):
+        angular_pair_counts(
+            ra1, dec1, ra2, dec2, edges, right_label=b, n_right_labels=1
+        )
+    with pytest.raises(ValueError, match="one integer per row"):
+        angular_pair_counts(ra1, dec1, ra2, dec2, edges, left_label=b, n_left_labels=2)
+
+
+def test_clustering_redshift_bins_match_separate_calls_on_each_bin():
+    rng = np.random.default_rng(5)
+    unk, rand, ref = _toy_sky(rng, np.array([0.3, 0.4, 0.3]), n_unknown=3000)
+    lab = torch.tensor(rng.integers(0, 2, unk[0].numel()))
+    w = torch.tensor(rng.uniform(0.5, 1.5, unk[0].numel()), requires_grad=True)
+    kw = {"region_of": _quad(150.0, 2.0, 1.0), "n_regions": 4,
+          "reference_randoms_lon_deg": rand[0], "reference_randoms_lat_deg": rand[1]}  # fmt: skip
+    z_edges = [0.0, 0.5, 1.0, 1.5]
+    both = clustering_redshift(*unk, *rand, *ref, z_edges, (10.0, 200.0), unknown_weight=w,
+                               unknown_label=lab, n_unknown_labels=2, chunk_size=64, **kw)  # fmt: skip
+    assert both.amplitude.shape == (2, 3) and both.jackknife.shape == (4, 2, 3)
+    assert both.covariance.shape == (6, 6)
+    for s in range(2):
+        m = lab == s
+        one = clustering_redshift(unk[0][m], unk[1][m], *rand, *ref, z_edges, (10.0, 200.0),
+                                  unknown_weight=w.detach()[m], **kw)  # fmt: skip
+        torch.testing.assert_close(
+            both.w_ur[s].detach(), one.w_ur, rtol=1e-10, atol=1e-12
+        )
+        torch.testing.assert_close(
+            both.amplitude[s].detach(), one.amplitude, rtol=1e-10, atol=1e-12
+        )
+        torch.testing.assert_close(
+            both.jackknife[:, s].detach(), one.jackknife, rtol=1e-10, atol=1e-12
+        )
+    both.amplitude.sum().backward()
+    assert w.grad is not None and bool(torch.isfinite(w.grad).all())
+    with pytest.raises(ValueError, match="nonzero total weight"):
+        clustering_redshift(*unk, *rand, *ref, z_edges, (10.0, 200.0),
+                            unknown_label=torch.zeros_like(lab), n_unknown_labels=2)  # fmt: skip
+    # reference rows outside z_edges are ignored
+    far = (torch.cat([ref[0], ref[0][:5]]), torch.cat([ref[1], ref[1][:5]]),
+           torch.cat([ref[2], torch.full((5,), 7.0, dtype=torch.float64)]))  # fmt: skip
+    a = clustering_redshift(*unk, *rand, *ref, z_edges, (10.0, 200.0))
+    b = clustering_redshift(*unk, *rand, *far, z_edges, (10.0, 200.0))
+    torch.testing.assert_close(a.w_ur, b.w_ur)

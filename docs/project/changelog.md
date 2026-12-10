@@ -23,7 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   second sample), `angular_auto_correlation` (Landy-Szalay), exact
   leave-one-region-out jackknife, and `clustering_redshift`
   (`w_ur / sqrt(dz w_rr)` on reference slices; angular scales only, so no
-  fiducial cosmology). Guide: `docs/catalogs/clustering.md`.
+  fiducial cosmology). Sample labels split the counts in one pass over the
+  pairs, so `clustering_redshift(unknown_label=...)` measures tomographic bins
+  that share randoms and references, with a joint jackknife covariance.
+  Guide: `docs/catalogs/clustering.md`.
 - `torchsky.spectral_operator`: the exact operator from a B-spline spectrum
   in `u = ln λ` to observed pixels at any rapidity, integrating the Gaussian
   line-spread function and the pixel boxcar in closed form, with its

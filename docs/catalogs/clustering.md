@@ -35,6 +35,10 @@ counts = angular_pair_counts(ra, dec, ra, dec, [10.0, 60.0, 120.0], same=True)
 assert counts.tolist() == [2.0, 4.0]
 ```
 
+`left_label` and `right_label` (integers in `[0, n_left_labels)` and
+`[0, n_right_labels)`) split the counts by sample in one pass over the pairs and
+add leading axes `[n_left_labels, n_right_labels, ...]`, each only when given.
+
 ## Jackknife Regions
 
 `region_of(lon, lat)` returns an integer label in `[0, n_regions)` for every row.
@@ -61,3 +65,8 @@ where \(A(z)\) is the matter clustering projected onto the annulus. The
 reference bias cancels and slices may differ in width; \(b_u(z)\sqrt{A(z)}\) is
 smooth and belongs to a nuisance model, for example a power law in \(1 + z\).
 References: Newman (2008), Menard et al. (2013), Schmidt et al. (2013).
+
+`unknown_label` splits the unknown sample into tomographic bins that share the
+randoms and one pass over the pairs: every (reference slice, bin) pair count
+comes from a single search, so `amplitude` is `[n_unknown_labels, n_z]` and the
+jackknife covariance spans all bins, as needed when bins share references.

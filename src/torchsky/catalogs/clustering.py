@@ -110,6 +110,23 @@ def _labels(
     return r
 
 
+def _classes(label, n, rows: int, device: torch.device, name: str) -> Tensor | None:
+    """Integer class per row in ``[0, n)``, or ``None`` when no label is given."""
+    if label is None:
+        if n is not None:
+            raise ValueError(f"n_{name}s needs {name}")
+        return None
+    if n is None or int(n) < 1:
+        raise ValueError(f"{name} needs n_{name}s >= 1")
+    t = torch.as_tensor(label).reshape(-1)
+    if int(t.numel()) != rows or t.is_floating_point() or t.dtype == torch.bool:
+        raise ValueError(f"{name} must hold one integer per row")
+    t = t.to(device=device, dtype=torch.long)
+    if rows and bool(((t < 0) | (t >= int(n))).any()):
+        raise ValueError(f"{name} values must lie in [0, n_{name}s)")
+    return t
+
+
 def angular_pair_counts(
     left_lon_deg: Tensor,
     left_lat_deg: Tensor,
@@ -121,6 +138,10 @@ def angular_pair_counts(
     right_weight: Tensor | None = None,
     region_of: RegionOf | None = None,
     n_regions: int | None = None,
+    left_label: Tensor | None = None,
+    n_left_labels: int | None = None,
+    right_label: Tensor | None = None,
+    n_right_labels: int | None = None,
     same: bool = False,
     separation_power: float = 0.0,
     index: SkyIndex | None = None,
@@ -130,7 +151,12 @@ def angular_pair_counts(
 
     Bin ``k`` holds pairs with ``edges[k] <= theta < edges[k + 1]``. Returns float64
     ``[n_bins]``, or ``[n_regions, n_regions, n_bins]`` (left region, right region)
-    with ``region_of``. ``same=True`` declares the right sample to be the left one:
+    with ``region_of``. ``left_label`` and ``right_label`` (integers in
+    ``[0, n_left_labels)`` and ``[0, n_right_labels)``) split the counts by sample
+    in one pass over the pairs, adding leading axes ``[n_left_labels,
+    n_right_labels, ...]`` (each only when given): reference redshift slices
+    against tomographic bins share every pair search and every random.
+    ``same=True`` declares the right sample to be the left one:
     ``i == j`` is dropped and each unordered pair counts twice (ordered pairs).
     ``separation_power`` ``p`` weights pairs by ``(theta / edges[0])^-p`` (Menard
     et al. 2013 use ``p ~ 1`` to raise the signal to noise); it needs
@@ -156,11 +182,19 @@ def angular_pair_counts(
     wr = _weights(right_weight, m, dev, "right_weight")
     rl = _labels(region_of, n_regions, lon, lat)
     rr = None if rl is None else _labels(region_of, n_regions, rlon, rlat)
+    cl = _classes(left_label, n_left_labels, n, dev, "left_label")
+    cr = _classes(right_label, n_right_labels, m, dev, "right_label")
     nb = int(e.numel()) - 1
     nr = 1 if rl is None else int(n_regions)
-    out = torch.zeros(nr * nr * nb, dtype=torch.float64, device=dev)
+    shape = (
+        *(() if cl is None else (int(n_left_labels),)),
+        *(() if cr is None else (int(n_right_labels),)),
+        *(() if rl is None else (nr, nr)),
+        nb,
+    )
+    out = torch.zeros(math.prod(shape), dtype=torch.float64, device=dev)
     if n == 0 or m == 0:
-        return out.reshape((nr, nr, nb) if rl is not None else (nb,))
+        return out.reshape(shape)
     if index is None:
         index = SkyIndex.build(rlon, rlat, zone_height_deg=float(e[-1]) / 3600.0)
     elif len(index) != m:
@@ -181,18 +215,25 @@ def angular_pair_counts(
         pw = wl[li] * wr[rj]
         if p != 0.0:
             pw = pw * (sep / e[0]).pow(-p)
+        stride = nb
         if rl is not None:
             b = (rl[li] * nr + rr[rj]) * nb + b
+            stride *= nr * nr
+        if cr is not None:
+            b = cr[rj] * stride + b
+            stride *= int(n_right_labels)
+        if cl is not None:
+            b = cl[li] * stride + b
         out = out.index_add(0, b, pw)
-    return out.reshape((nr, nr, nb) if rl is not None else (nb,))
+    return out.reshape(shape)
 
 
 def _leave_one_out(counts: Tensor) -> Tensor:
-    """``[R, R, B]`` region-pair counts -> ``[R, B]`` totals without region ``k``."""
-    total = counts.sum((0, 1))
-    row, col = counts.sum(1), counts.sum(0)
-    diag = torch.diagonal(counts, dim1=0, dim2=1).transpose(0, 1)
-    return total - row - col + diag
+    """``[..., R, R, B]`` region-pair counts -> ``[R, ..., B]`` totals without region ``k``."""
+    total = counts.sum((-3, -2)).unsqueeze(-2)
+    row, col = counts.sum(-2), counts.sum(-3)
+    diag = torch.diagonal(counts, dim1=-3, dim2=-2).transpose(-1, -2)
+    return (total - row - col + diag).movedim(-2, 0)
 
 
 def _sums(w: Tensor, r: Tensor | None, n_regions: int | None):
@@ -343,6 +384,24 @@ def _ratio(w_ur: Tensor, w_rr: Tensor, dz: Tensor) -> Tensor:
     return torch.where(w_rr > 0, w_ur / torch.sqrt(safe), torch.nan)
 
 
+def _label_sums(
+    w: Tensor,
+    label: Tensor | None,
+    n_labels: int,
+    region: Tensor | None,
+    n_regions: int | None,
+):
+    """Weight per label ``[S]`` and, with regions, without each region ``[R, S]``."""
+    lab = torch.zeros_like(w, dtype=torch.long) if label is None else label
+    tot = torch.zeros(n_labels, dtype=w.dtype, device=w.device).index_add(0, lab, w)
+    if region is None:
+        return tot, None
+    nr = int(n_regions)
+    per = torch.zeros(n_labels * nr, dtype=w.dtype, device=w.device)
+    per = per.index_add(0, lab * nr + region, w).reshape(n_labels, nr)
+    return tot, (tot[:, None] - per).transpose(0, 1)
+
+
 def clustering_redshift(
     unknown_lon_deg: Tensor,
     unknown_lat_deg: Tensor,
@@ -360,9 +419,12 @@ def clustering_redshift(
     unknown_randoms_weight: Tensor | None = None,
     reference_weight: Tensor | None = None,
     reference_randoms_weight: Tensor | None = None,
+    unknown_label: Tensor | None = None,
+    n_unknown_labels: int | None = None,
     region_of: RegionOf | None = None,
     n_regions: int | None = None,
     separation_power: float = 1.0,
+    chunk_size: int = 16384,
 ) -> ClusteringRedshift:
     """Redshift distribution of an unknown sample from its clustering with a reference.
 
@@ -371,7 +433,8 @@ def clustering_redshift(
     of the unknown sample), averaged over one annulus ``theta_arcsec`` with pair
     weights ``theta^-separation_power``; ``w_rr`` is the slice's Landy-Szalay
     autocorrelation over the same annulus (needs reference randoms, which sample
-    the reference footprint and selection).
+    the reference footprint and selection). Reference rows outside ``z_edges``
+    are ignored.
 
     In the Limber approximation, for top-hat slices of width ``dz``,
     ``w_ur = n_u(z) b_u b_r A(z)`` and ``w_rr = b_r^2 A(z) / dz``, where ``A(z)`` is
@@ -382,6 +445,14 @@ def clustering_redshift(
     assumed because only angular scales enter. A slice with ``w_rr <= 0`` gets NaN.
     Without reference randoms ``amplitude`` is ``w_ur`` (reference bias and
     ``A(z)`` left in). The unknown sample's weights may carry gradients.
+
+    ``unknown_label`` (integers in ``[0, n_unknown_labels)``) splits the unknown
+    sample into tomographic bins that share the randoms and one pass over the
+    pairs; ``w_ur`` and ``amplitude`` are then ``[n_unknown_labels, n_z]``,
+    ``jackknife`` ``[n_regions, n_unknown_labels, n_z]`` and ``covariance`` that
+    of ``amplitude.reshape(-1)``. Every bin needs a nonzero total weight.
+    ``chunk_size`` bounds the reference rows searched at once (pairs held in
+    memory scale with it times the neighbours within ``theta_arcsec[1]``).
     """
     lo, hi = (float(t) for t in theta_arcsec)
     if not 0.0 < lo < hi:
@@ -400,67 +471,96 @@ def clustering_redshift(
         raise ValueError("reference_z must have one entry per reference row")
     wref = _weights(reference_weight, int(rlon.numel()), dev, "reference_weight")
     ze = ze.to(dev)
+    nz = int(ze.numel()) - 1
+    inside = (z >= ze[0]) & (z < ze[-1])
+    rlon, rlat, z, wref = rlon[inside], rlat[inside], z[inside], wref[inside]
+    zk = torch.bucketize(z, ze, right=True) - 1
+    per_slice = torch.bincount(zk, minlength=nz)
+    for k in range(nz):
+        if int(per_slice[k]) == 0:
+            raise ValueError(
+                f"reference slice {k} ({float(ze[k]):g}-{float(ze[k + 1]):g}) is empty"
+            )
     kw = {"region_of": region_of, "n_regions": n_regions,
-          "separation_power": separation_power}  # fmt: skip
-    ulon, ulat = _coords(unknown_lon_deg, unknown_lat_deg, dev)
-    ralon, ralat = _coords(unknown_randoms_lon_deg, unknown_randoms_lat_deg, dev)
-    h = hi / 3600.0
-    if ulon.numel() == 0 or ralon.numel() == 0:
+          "separation_power": separation_power, "chunk_size": chunk_size}  # fmt: skip
+    u = _sample(unknown_lon_deg, unknown_lat_deg, unknown_weight, region_of,
+                n_regions, dev, "unknown")  # fmt: skip
+    ra = _sample(unknown_randoms_lon_deg, unknown_randoms_lat_deg,
+                 unknown_randoms_weight, region_of, n_regions, dev, "unknown randoms")  # fmt: skip
+    if u[0].numel() == 0 or ra[0].numel() == 0:
         raise ValueError("the unknown sample and its randoms must not be empty")
-    u_index = SkyIndex.build(ulon, ulat, zone_height_deg=h)
-    r_index = SkyIndex.build(ralon, ralat, zone_height_deg=h)
-    if has_rr:  # the reference randoms' pairs do not depend on the slice
+    labelled = unknown_label is not None
+    ul = _classes(unknown_label, n_unknown_labels, int(u[0].numel()), dev,
+                  "unknown_label")  # fmt: skip
+    ns = int(n_unknown_labels) if labelled else 1
+    w_u, w_u_k = _label_sums(u[2], ul, ns, u[3], n_regions)
+    if bool((w_u.detach() == 0).any()):
+        raise ValueError("every unknown bin needs a nonzero total weight")
+    w_r, w_r_k = _label_sums(ra[2], None, 1, ra[3], n_regions)
+    # one pass over the pairs for every (slice, bin); DR does not depend on the bin
+    du = angular_pair_counts(rlon, rlat, u[0], u[1], edges, left_weight=wref,
+                             right_weight=u[2], left_label=zk, n_left_labels=nz,
+                             right_label=ul, n_right_labels=n_unknown_labels, **kw)  # fmt: skip
+    dr = angular_pair_counts(rlon, rlat, ra[0], ra[1], edges, left_weight=wref,
+                             right_weight=ra[2], left_label=zk, n_left_labels=nz, **kw)  # fmt: skip
+    if not labelled:
+        du = du.unsqueeze(1)
+    # Davis-Peebles: the reference weights cancel; w_ur [S, K]
+    regions = region_of is not None
+    du_t = du.sum((-3, -2)) if regions else du
+    dr_t = dr.sum((-3, -2)) if regions else dr
+    w_ur = (du_t[..., 0] * w_r[0] / (dr_t[:, None, 0] * w_u[None, :]) - 1.0).T
+    jk_ur = None
+    if regions:  # [R, K, S] -> [R, S, K]
+        jk_ur = (
+            _leave_one_out(du)[..., 0] * w_r_k[:, None, :1]
+            / (_leave_one_out(dr)[..., 0][:, :, None] * w_u_k[:, None, :])
+            - 1.0
+        ).transpose(1, 2)  # fmt: skip
+    w_rr = amp = jk = None
+    if has_rr:
         rr_s = _sample(reference_randoms_lon_deg, reference_randoms_lat_deg,
                        reference_randoms_weight, region_of, n_regions, dev, "randoms")  # fmt: skip
         if rr_s[0].numel() == 0:
             raise ValueError("reference randoms must not be empty")
-        rr_index = SkyIndex.build(rr_s[0], rr_s[1], zone_height_deg=h)
+        kw_rr = {
+            **kw,
+            "index": SkyIndex.build(rr_s[0], rr_s[1], zone_height_deg=hi / 3600.0),
+        }
         rr_counts = angular_pair_counts(rr_s[0], rr_s[1], rr_s[0], rr_s[1], edges,
                                         left_weight=rr_s[2], right_weight=rr_s[2],
-                                        same=True, index=rr_index, **kw)  # fmt: skip
-    e = _edges(edges, dev)
-    w_ur, w_rr, amp, jk = [], [], [], []
-    for k in range(int(ze.numel()) - 1):
-        sel = (z >= ze[k]) & (z < ze[k + 1])
-        if not bool(sel.any()):
-            raise ValueError(
-                f"reference slice {k} ({float(ze[k]):g}-{float(ze[k + 1]):g}) is empty"
-            )
-        ur = angular_cross_correlation(
-            rlon[sel], rlat[sel], ulon, ulat, ralon, ralat, edges,
-            data_weight=wref[sel], other_weight=unknown_weight,
-            randoms_weight=unknown_randoms_weight, other_index=u_index,
-            randoms_index=r_index, **kw,
-        )  # fmt: skip
-        w_ur.append(ur.w[0])
-        if not has_rr:
-            amp.append(ur.w[0])
-            jk.append(None if ur.jackknife is None else ur.jackknife[:, 0])
-            continue
-        ds = (rlon[sel], rlat[sel], wref[sel],
-              None if region_of is None else _labels(region_of, n_regions, rlon[sel], rlat[sel]))  # fmt: skip
-        dd = angular_pair_counts(ds[0], ds[1], ds[0], ds[1], edges, left_weight=ds[2],
-                                 right_weight=ds[2], same=True, **kw)  # fmt: skip
-        dr = angular_pair_counts(ds[0], ds[1], rr_s[0], rr_s[1], edges, left_weight=ds[2],
-                                 right_weight=rr_s[2], index=rr_index, **kw)  # fmt: skip
-        rr = _landy_szalay(dd, dr, rr_counts, ds, rr_s, n_regions, e)
-        dz = ze[k + 1] - ze[k]
-        w_rr.append(rr.w[0])
-
-        amp.append(_ratio(ur.w[0], rr.w[0], dz))
-        jk.append(
-            None
-            if ur.jackknife is None
-            else _ratio(ur.jackknife[:, 0], rr.jackknife[:, 0], dz)
-        )
-    jk_t = None if jk[0] is None else torch.stack(jk, 1)
+                                        same=True, **kw_rr)  # fmt: skip
+        dr_ref = angular_pair_counts(rlon, rlat, rr_s[0], rr_s[1], edges, left_weight=wref,
+                                     right_weight=rr_s[2], left_label=zk,
+                                     n_left_labels=nz, **kw_rr)  # fmt: skip
+        e = _edges(edges, dev)
+        reg = None if not regions else _labels(region_of, n_regions, rlon, rlat)
+        rr_w, rr_jk = [], []
+        for k in range(nz):
+            sel = zk == k
+            ds = (rlon[sel], rlat[sel], wref[sel], None if reg is None else reg[sel])
+            dd = angular_pair_counts(ds[0], ds[1], ds[0], ds[1], edges, left_weight=ds[2],
+                                     right_weight=ds[2], same=True, **kw)  # fmt: skip
+            ls = _landy_szalay(dd, dr_ref[k], rr_counts, ds, rr_s, n_regions, e)
+            rr_w.append(ls.w[0])
+            rr_jk.append(None if ls.jackknife is None else ls.jackknife[:, 0])
+        w_rr = torch.stack(rr_w)
+        dz = ze[1:] - ze[:-1]
+        amp = _ratio(w_ur, w_rr, dz)
+        if regions:
+            jk = _ratio(jk_ur, torch.stack(rr_jk, 1)[:, None, :], dz)
+    else:
+        amp, jk = w_ur, jk_ur
+    if not labelled:
+        w_ur, amp = w_ur[0], amp[0]
+        jk = None if jk is None else jk[:, 0]
     return ClusteringRedshift(
         z_edges=ze,
-        w_ur=torch.stack(w_ur),
-        w_rr=torch.stack(w_rr) if has_rr else None,
-        amplitude=torch.stack(amp),
-        jackknife=jk_t,
-        covariance=_jackknife(jk_t),
+        w_ur=w_ur,
+        w_rr=w_rr,
+        amplitude=amp,
+        jackknife=jk,
+        covariance=None if jk is None else _jackknife(jk.reshape(jk.shape[0], -1)),
     )
 
 

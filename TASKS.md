@@ -29,10 +29,21 @@ Done:
   Pixi is not installed in the cloud session, so `pixi run ci-local`,
   `typecheck` and the strict docs build did not run (scratch venv instead).
 
+- Tomographic bins (same day): `angular_pair_counts` takes `left_label` and
+  `right_label`, splitting the counts by sample in one pass over the pairs;
+  `clustering_redshift(unknown_label=...)` measures every bin against every
+  reference slice from one search for `DU` and one for `DR` (bins share the
+  randoms), with a jackknife covariance across bins, and ignores reference
+  rows outside `z_edges`. Checked against per-label counts, against separate
+  calls per bin (amplitude and jackknife to 1e-10), gradients and fail-closed
+  cases. Torch path throughput: about 3 M pairs/s on 4 CPU cores
+  (`TORCHSKY_DISABLE_CPP=1`); a COSMOS-size run (~4e9 pairs) is minutes per
+  measurement on a CANFAR CPU node.
+
 Next:
 
-- cosmodist stage 2 script: registry sources in held-out COSMOS patches by
-  i bin against zensus spec-z slices, randoms from patch footprints and
-  masks, shuffled-position null first.
+- cosmodist `scripts/p2c_clustering_z.py` uses it (stage 2, validator B1).
+- If clustering-z becomes a training loss (stage 4), a native pair kernel is
+  worth measuring first.
 
 Open questions: none.
