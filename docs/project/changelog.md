@@ -37,6 +37,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`torch.func`, `torch.OutOfMemoryError` and the `torch.mps` RNG and memory
   helpers are used directly), and two stray FITS files under `tests/data/`.
 
+### Fixed
+
+- The within-radius crossmatch queries (`match_within`, `count_within`,
+  `crossmatch_sky` and the zone index under them) no longer drop pairs whose
+  separation equals the radius to within float64 rounding; about half of such
+  pairs were lost, on both the torch and the native path. The chord prefilter
+  in front of the exact atan2 test was padded only relatively; it is now
+  padded by a few ulp of 1 as well, so the atan2 test alone decides.
+
 ## [0.6.0] - 2026-11-21
 
 ### Added
