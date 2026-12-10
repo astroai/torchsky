@@ -125,7 +125,7 @@ related = ["sphere/healpix.md", "sphere/sht.md", "sphere/moc.md"]
 name = "torchsky.catalogs"
 slug = "catalogs"
 tier = "core"
-related = ["catalogs/crossmatch.md"]
+related = ["catalogs/crossmatch.md", "catalogs/clustering.md"]
 
 [[namespace]]
 name = "torchsky.map"

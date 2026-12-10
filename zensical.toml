@@ -50,6 +50,7 @@ nav = [
   {"Catalogs" = [
     "catalogs/index.md",
     "catalogs/crossmatch.md",
+    "catalogs/clustering.md",
     "catalogs/containers.md",
   ]},
   {"Images and Maps" = [
