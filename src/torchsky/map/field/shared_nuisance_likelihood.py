@@ -1,4 +1,4 @@
-"""Joint native-field Gaussian evidence with shared additive nuisance modes."""
+"""Joint source-quadrature Gaussian evidence with shared additive nuisance modes."""
 
 from __future__ import annotations
 
@@ -17,15 +17,18 @@ from ..operators.nuisance import (
 )
 from ..solvers import BoundObservationOperator
 from ..target import TargetRenderSpec
-from .native_response import NativeFieldResponse, bind_native_field_likelihood
+from .source_quadrature import (
+    SourceQuadratureResponse,
+    bind_source_quadrature_likelihood,
+)
 from .types import FieldObservation
 
 
-def _shared_state(responses: tuple[NativeFieldResponse, ...]) -> None:
+def _shared_state(responses: tuple[SourceQuadratureResponse, ...]) -> None:
     reference = responses[0]
     for response in responses:
-        if not isinstance(response, NativeFieldResponse):
-            raise TypeError("responses must contain NativeFieldResponse objects")
+        if not isinstance(response, SourceQuadratureResponse):
+            raise TypeError("responses must contain SourceQuadratureResponse objects")
         response.validate_evidence()
         if (
             response.state_shape != reference.state_shape
@@ -60,9 +63,9 @@ def _shared_state(responses: tuple[NativeFieldResponse, ...]) -> None:
             )
 
 
-def bind_joint_native_likelihood(
+def bind_shared_nuisance_likelihood(
     observations: tuple[FieldObservation, ...],
-    responses: tuple[NativeFieldResponse, ...],
+    responses: tuple[SourceQuadratureResponse, ...],
     *,
     measurement_ids: tuple[tuple[str, ...], ...],
     nuisance_bases: tuple[Tensor, ...],
@@ -78,9 +81,9 @@ def bind_joint_native_likelihood(
     dependencies: EvidenceSnapshot | None = None,
     revision: Callable[[], object] | None = None,
 ) -> GaussianLikelihoodFactor:
-    """Eliminate shared nuisance coordinates once across native observations.
+    """Eliminate shared nuisance coordinates once across source-quadrature observations.
 
-    Each observation is first bound by ``bind_native_field_likelihood`` as
+    Each observation is first bound by ``bind_source_quadrature_likelihood`` as
     conditional diagonal Gaussian evidence. These conditional noise terms
     must be independent across observations; shared covariance is introduced
     only through the declared nuisance basis. Other cross-instrument correlated
@@ -138,8 +141,8 @@ def bind_joint_native_likelihood(
             raise ValueError(f"{name} must have one entry per observation")
     if any(not isinstance(value, FieldObservation) for value in observations):
         raise TypeError("observations must contain FieldObservation objects")
-    if any(not isinstance(value, NativeFieldResponse) for value in responses):
-        raise TypeError("responses must contain NativeFieldResponse objects")
+    if any(not isinstance(value, SourceQuadratureResponse) for value in responses):
+        raise TypeError("responses must contain SourceQuadratureResponse objects")
     _shared_state(responses)
     _identifiers(nuisance_ids, name="nuisance_ids", required=True)
     for ids in measurement_ids:
@@ -201,7 +204,7 @@ def bind_joint_native_likelihood(
         raise ValueError("inference-mode joint evidence requires an explicit revision")
 
     parents = tuple(
-        bind_native_field_likelihood(
+        bind_source_quadrature_likelihood(
             observation,
             response,
             measurement_ids=group,
@@ -308,7 +311,7 @@ def bind_joint_native_likelihood(
     operator = BoundObservationOperator(
         ObservationOperatorBundle(),
         TargetRenderSpec(
-            header={}, shape=(1, sum(sizes)), band_label="joint_native_likelihood"
+            header={}, shape=(1, sum(sizes)), band_label="shared_nuisance_likelihood"
         ),
         apply_operator=forward,
         apply_adjoint=adjoint,
@@ -327,4 +330,4 @@ def bind_joint_native_likelihood(
     )
 
 
-__all__ = ["bind_joint_native_likelihood"]
+__all__ = ["bind_shared_nuisance_likelihood"]
