@@ -3,6 +3,30 @@
 Handoff log for work driven from the pixels-to-cosmo project (cosmodist,
 torchsky, torchregress). Newest first.
 
+## 2026-12-12: compressed-image headers (torchsky/torchfits audit)
+
+Done:
+
+- `WCS(header)` uses `ZNAXIS`/`ZNAXISi` when the header is a tile-compressed
+  image (`ZIMAGE = T`): `_image_header_view` in `wcs/_header_parse.py`, a
+  read-only view that replaces only the `NAXIS` cards. Found by the cosmodist
+  audit of numpy/astropy code that torchsky or torchfits should own
+  (cosmodist `notes/2026-12-12-torchsky-torchfits-audit.md`); cosmodist works
+  around it in `hsc_calexp._plain_wcs_header`, which can go once every
+  environment has this torchsky.
+- Checks: `tests/test_wcs_compressed_header.py` (fails without the fix; real
+  PDR3 calexp header checked by hand: `pixel_shape` (32, 4200) before, (4100,
+  4100) after); all `tests/test_*wcs*.py`, `test_distortions_real_headers.py`
+  and `test_torchfits_public_boundary.py` pass except three native TPV tests
+  that need the compiled extension (`TORCHSKY_DISABLE_CPP=1` scratch venv, no
+  pixi in the cloud session). ruff 0.15 check and format.
+
+Open:
+
+- torchfits could return the image view of a compressed HDU header itself
+  (astropy's `CompImageHDU.header` does); then neither torchsky nor
+  cosmodist needs to know about `ZNAXIS`.
+
 ## 2026-12-10: angular correlations and clustering redshifts
 
 Done:
