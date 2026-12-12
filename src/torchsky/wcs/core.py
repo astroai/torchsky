@@ -25,9 +25,18 @@ from ._rotation import _RotationMixin
 from .tpv import TPV
 from ._header_parse import WCSHeaderWarning as WCSHeaderWarning
 from .sip import SIP
+from .spectral import (
+    SpectralTransform,
+    _SPECTRAL_HEADER_KEYS,
+    _default_spectral_unit,
+    _translate_aips_spectral_ctype,
+    canonical_spectral_type,
+    rest_frequency_from_header,
+)
 from .tabular import (
     CoupledTabularLookupWCS,
     TabularAxis,
+    _CoupledFitsLookup,
 )
 from ..device import _as_tensor, _to
 
@@ -45,6 +54,7 @@ from ._core_support import (  # noqa: F401
 )
 from ._header_parse import (  # noqa: F401
     _HeaderParseMixin,
+    _image_header_view,
 )
 from ._wcs_state import (  # noqa: F401
     _WCSStateMixin,
@@ -246,6 +256,7 @@ class WCS(
         cpdis2: DistortionLookupTable | Any | None = None,
         det2im1: DistortionLookupTable | Any | None = None,
         det2im2: DistortionLookupTable | Any | None = None,
+        _extra_coupled_tabular: tuple[_CoupledFitsLookup, ...] = (),
         **kwargs: Any,
     ):
         """
@@ -273,6 +284,7 @@ class WCS(
         self.wat_data = {}
         self.wcs_key = self._normalize_wcs_key(key)
         self._pixel_shape: tuple[int, ...] | None = None
+        self._image_naxis: int | None = None
         self.tabular_axes: dict[int, TabularAxis] = {}
         self.coupled_tabular: CoupledTabularLookupWCS | None = None
         self.coupled_tabular_axes: tuple[int, ...] = ()
@@ -284,7 +296,10 @@ class WCS(
         self._pixel_affine_inv_offset: Tensor | None = None
 
         if header is not None:
+            header = _image_header_view(header)
             self.naxis = self._infer_wcs_naxis(header)
+            if int(header.get("NAXIS", 0)) > 0:
+                self._image_naxis = int(header["NAXIS"])
             self._pixel_shape = self._infer_pixel_shape(header)
             self._parse_header(header)
         else:
@@ -334,89 +349,65 @@ class WCS(
         # Move parameters to appropriate buffers/tensors
         self._setup_tensors()
 
+        coupled_fits: tuple[_CoupledFitsLookup, ...] = ()
         if header is not None and tabular_axes is None and tables is not None:
-            from .tabular import (
-                coupled_tabular_wcs_and_axes_from_fits,
-                tabular_axes_from_fits,
+            from .tabular import _load_tabular_wcs_groups_from_fits
+
+            tabular_axes, coupled_fits = _load_tabular_wcs_groups_from_fits(
+                header, tables, key=self.wcs_key
             )
 
-            try:
-                tabular_axes = tabular_axes_from_fits(header, tables, key=self.wcs_key)
-            except ValueError as exc:
-                if "coupled multidimensional coordinate array" not in str(exc):
-                    raise
-                coupled_tabular, coupled_tabular_axes, coupled_tabular_pixel_axes = (
-                    coupled_tabular_wcs_and_axes_from_fits(
-                        header, tables, key=self.wcs_key
-                    )
-                )
-
         self._setup_tabular_axes(tabular_axes)
-        self._setup_coupled_tabular(
-            coupled_tabular,
-            coupled_tabular_axes,
-            coupled_tabular_pixel_axes,
+        groups = tuple(
+            self._bind_coupled_tabular(*group)
+            for group in (coupled_fits or _extra_coupled_tabular)
         )
+        if not coupled_fits and coupled_tabular is not None:
+            primary = self._bind_coupled_tabular(
+                coupled_tabular, coupled_tabular_axes, coupled_tabular_pixel_axes
+            )
+            groups = (primary, *groups)
+        self._set_coupled_tabular_groups(groups)
         self._validate_required_tabular_axes()
 
-        # Build spectral transforms
-        from .spectral import SpectralTransform, canonical_spectral_type
-
         self.spectral_transforms = {}
-
-        # We need restfrq/restwav if present
-        restfrq = self.wcs_params.get("RESTFRQ", self.wcs_params.get("RESTFREQ"))
-        restwav = self.wcs_params.get("RESTWAV")
+        restfrq = rest_frequency_from_header(self.wcs_params)
+        velref = int(self.wcs_params.get("VELREF", 0))
 
         for axis_idx in range(self.naxis):
             axis_number = axis_idx + 1
             ctype = str(self.wcs_params.get(f"CTYPE{axis_number}", "")).strip().upper()
+            ctype, frame = _translate_aips_spectral_ctype(ctype, velref)
             try:
                 canonical_spectral_type(ctype)
-                is_spectral = True
             except ValueError:
-                is_spectral = False
+                continue
 
-            if is_spectral:
-                crval = float(self.wcs_params.get(f"CRVAL{axis_number}", 0.0))
-                cunit = self.wcs_params.get(f"CUNIT{axis_number}")
+            self.wcs_params[f"CTYPE{axis_number}"] = ctype
+            if frame:
+                self.wcs_params.setdefault("SPECSYS", frame)
+            cunit = self.wcs_params.get(
+                f"CUNIT{axis_number}"
+            ) or _default_spectral_unit(ctype)
+            self.wcs_params[f"CUNIT{axis_number}"] = cunit
+            pv_list: list[float | None] = []
+            if ctype.endswith(("-GRI", "-GRA")):
+                for j in range(7):
+                    pv_key = f"PV{axis_number}_{j}"
+                    value = self.wcs_params.get(pv_key)
+                    if value is None and header is not None:
+                        value = self._header_get(header, pv_key)
+                    pv_list.append(None if value is None else float(value))
+                    if value is not None:
+                        self.wcs_params[pv_key] = float(value)
 
-                # Extract PV keywords for this axis
-                max_j = -1
-                keys_to_search = set()
-                if header is not None:
-                    keys_to_search.update(header.keys())
-                keys_to_search.update(self.wcs_params.keys())
-
-                prefix = f"PV{axis_number}_"
-                for k in keys_to_search:
-                    if str(k).upper().startswith(prefix):
-                        try:
-                            j = int(str(k)[len(prefix) :])
-                            if j > max_j:
-                                max_j = j
-                        except ValueError:
-                            pass
-                pv_list = None
-                if max_j >= 0:
-                    pv_list = [0.0] * (max_j + 1)
-                    for j in range(max_j + 1):
-                        pv_key = f"PV{axis_number}_{j}"
-                        if pv_key in self.wcs_params:
-                            pv_list[j] = float(self.wcs_params[pv_key])
-                        elif header is not None and self._header_has(header, pv_key):
-                            val = float(self._header_get(header, pv_key))
-                            self.wcs_params[pv_key] = val
-                            pv_list[j] = val
-
-                self.spectral_transforms[axis_idx] = SpectralTransform(
-                    ctype=ctype,
-                    crval=crval,
-                    cunit=cunit,
-                    restfrq=restfrq,
-                    restwav=restwav,
-                    pv=pv_list,
-                )
+            self.spectral_transforms[axis_idx] = SpectralTransform(
+                ctype=ctype,
+                crval=float(self.wcs_params.get(f"CRVAL{axis_number}", 0.0)),
+                cunit=cunit,
+                restfrq=restfrq,
+                pv=pv_list,
+            )
         self._compiled_transform_fn = None
         self._compiled_pixel_to_world_2d_fn = None
         self._compiled_world_to_pixel_2d_fn = None
@@ -427,6 +418,40 @@ class WCS(
         self._compiled_stack_world_to_pixel: (
             dict[float, Callable[[Tensor], Tensor]] | None
         ) = None
+
+    @classmethod
+    def from_table_header(
+        cls,
+        header: Mapping[str, Any],
+        columns: int | Sequence[int],
+        *,
+        key: str = "",
+        tables: Any = None,
+    ) -> WCS:
+        """Build a WCS for FITS vector-image or pixel-list table columns.
+
+        Pass a single one-based column number for a vector-image cell. Pass a
+        sequence of one-based column numbers in pixel-axis order for a pixel
+        list. ``key`` selects the table's alternate WCS. A ``tables`` mapping
+        may supply named Greenbank values and ``-TAB`` cells from one selected
+        row. ``WCST`` and ``WCSX`` labels refer to WCS definitions in that same
+        table and row. External coordinate extensions use the regular resolver.
+        The returned WCS serializes to equivalent FITS image-header cards.
+        """
+        from ._table_header import _normalize_table_wcs_header
+
+        normalized = _normalize_table_wcs_header(
+            header,
+            columns,
+            cls._normalize_wcs_key(key),
+            row=tables if isinstance(tables, Mapping) else None,
+        )
+        descriptive = {
+            card: value
+            for card, value in normalized.items()
+            if card == "WCSNAME" or card.startswith(("CRDER", "CSYER"))
+        }
+        return cls(normalized, tables=tables, **descriptive)
 
     def __setattr__(self, name: str, value: Any) -> None:
         object.__setattr__(self, name, value)
@@ -653,10 +678,16 @@ class WCS(
             axis: _to(tabular, device=self.device, dtype=tabular_dtype)
             for axis, tabular in self.tabular_axes.items()
         }
-        if self.coupled_tabular is not None:
-            self.coupled_tabular = _to(
-                self.coupled_tabular, device=self.device, dtype=tabular_dtype
+        self._set_coupled_tabular_groups(
+            tuple(
+                (
+                    _to(lookup, device=self.device, dtype=tabular_dtype),
+                    world_axes,
+                    pixel_axes,
+                )
+                for lookup, world_axes, pixel_axes in self._coupled_tabular_groups
             )
+        )
         if self._pixel_affine_matrix is not None:
             assert self._pixel_affine_offset is not None
             self._set_pixel_affine(self._pixel_affine_matrix, self._pixel_affine_offset)
@@ -727,22 +758,14 @@ class WCS(
         return header
 
     def _clone_preserving_wcs_state(self) -> "WCS":
-        tabular_axes = {
-            axis + 1: tabular for axis, tabular in self.tabular_axes.items()
-        }
         clone = WCS(
             self.to_header(relax=True, include_naxis=True),
             key=self.wcs_key,
-            tabular_axes=tabular_axes,
-            coupled_tabular=self.coupled_tabular,
-            coupled_tabular_axes=tuple(axis + 1 for axis in self.coupled_tabular_axes),
-            coupled_tabular_pixel_axes=tuple(
-                axis + 1 for axis in self.coupled_tabular_pixel_axes
-            ),
             cpdis1=self.cpdis1,
             cpdis2=self.cpdis2,
             det2im1=self.det2im1,
             det2im2=self.det2im2,
+            **self._wcs_state_constructor_kwargs(),
         ).to(self.device)
         if self._pixel_affine_matrix is not None:
             assert self._pixel_affine_offset is not None
@@ -780,6 +803,14 @@ class WCS(
             ),
             "coupled_tabular_pixel_axes": tuple(
                 axis + 1 for axis in self.coupled_tabular_pixel_axes
+            ),
+            "_extra_coupled_tabular": tuple(
+                (
+                    lookup,
+                    tuple(axis + 1 for axis in world_axes),
+                    tuple(axis + 1 for axis in pixel_axes),
+                )
+                for lookup, world_axes, pixel_axes in self._coupled_tabular_groups[1:]
             ),
         }
 
@@ -1261,13 +1292,7 @@ class WCS(
             "RADECSYS",
             "EQUINOX",
             "EPOCH",
-            "RESTFRQ",
-            "RESTFREQ",
-            "RESTWAV",
-            "SPECSYS",
-            "SSYSOBS",
-            "SSYSSRC",
-            "VELREF",
+            *_SPECTRAL_HEADER_KEYS,
         )
         for key in global_keys:
             if key in self.wcs_params:
@@ -1397,11 +1422,21 @@ class WCS(
     def _coerce_stacked_coord(self, value: Any, name: str) -> Tensor:
         tensor = self._as_wcs_coord(value)
         self._require_wcs_device(tensor, name)
-        if tensor.shape == ():
-            raise ValueError(f"{name} must have trailing dimension {self.naxis}")
-        if tensor.shape[-1] != self.naxis:
-            raise ValueError(f"{name} must have trailing dimension {self.naxis}")
+        ndim = self.pixel_n_dim if name == "pixels" else self.world_n_dim
+        if tensor.shape[-1:] != (ndim,):
+            raise ValueError(f"{name} must have trailing dimension {ndim}")
         return tensor
+
+    def _pad_image_pixels(self, pixels: Tensor, origin: float) -> Tensor:
+        """Append coordinates of implicit length-one FITS image axes."""
+        if self.pixel_n_dim == self.naxis or pixels.shape[-1:] == (self.naxis,):
+            return pixels
+        if pixels.shape[-1:] != (self.pixel_n_dim,):
+            raise ValueError(f"pixels must have trailing dimension {self.pixel_n_dim}")
+        fixed = pixels.new_full(
+            (*pixels.shape[:-1], self.naxis - self.pixel_n_dim), origin
+        )
+        return torch.cat((pixels, fixed), dim=-1)
 
     def pixel_to_world(self, *args, **kwargs) -> Union[Tensor, Tuple[Tensor, ...]]:
         """
@@ -1410,7 +1445,7 @@ class WCS(
             origin: FITS origin (default 0). Set to 1 for FITS 1-based indexing.
         """
         origin = float(kwargs.get("origin", 0))
-        if len(args) == 2 and self.naxis == 2:
+        if len(args) == 2 and self.naxis == 2 and self._is_spatial:
             x_t = self._as_wcs_coord(args[0])
             y_t = self._as_wcs_coord(args[1])
             x_t, y_t = torch.broadcast_tensors(x_t, y_t)
@@ -1440,6 +1475,7 @@ class WCS(
                 dim=-1,
             )
 
+        pixels = self._pad_image_pixels(pixels, origin)
         original_shape = pixels.shape
         pixels_flat = self._contiguous_if_needed(pixels).reshape(-1, self.naxis)
 
@@ -1589,6 +1625,48 @@ class WCS(
             return self._world_from_celestial_pair(ra, dec)
         return self._transform_optimized(rel)
 
+    def _intermediate_to_relative_pixel(self, intermediate: Tensor) -> Tensor:
+        if self.pixel_n_dim == self.naxis or not self._coupled_tabular_groups:
+            return intermediate @ self.cd_inv_full.T
+
+        # A singleton coordinate-array dimension supplies no inverse equation.
+        # Pixel axes beyond NAXIS are fixed at FITS pixel 1, even when their
+        # offsets contribute to an active coordinate through PC or CD.
+        collapsed = {
+            row
+            for _, world_axes, index_axes in self._coupled_tabular_groups
+            for row in world_axes
+            if row not in index_axes
+        }
+        rows = [axis for axis in range(self.naxis) if axis not in collapsed]
+        n = self.pixel_n_dim
+        fixed = 1.0 - self.crpix[n:]
+        matrix = self.cd_full[rows, :n]
+        rhs = intermediate[:, rows] - fixed @ self.cd_full[rows, n:].T
+        if len(rows) < n:
+            solved = torch.full_like(intermediate[:, :n], torch.nan)
+        elif len(rows) == n:
+            solution, info = torch.linalg.solve_ex(matrix, rhs.T)
+            solved = torch.where(info == 0, solution.T, torch.nan)
+        else:
+            # Scale the world rows before solving an overdetermined system.
+            # Otherwise mixing e.g. spectral and angular units can lose rank.
+            scale = matrix.abs().amax(dim=-1)
+            scale = torch.where(scale > 0, scale, 1.0)
+            matrix = matrix / scale[:, None]
+            inverse = torch.linalg.pinv(matrix)
+            solved = (rhs / scale) @ inverse.T
+            eps = torch.finfo(matrix.dtype).eps
+            identity = torch.eye(n, dtype=matrix.dtype, device=matrix.device)
+            full_rank = ((inverse @ matrix - identity).abs() <= 64 * eps).all()
+            predicted = solved @ matrix.T
+            roundoff = (64 * eps) * (
+                self.crval[rows].abs() / scale + predicted.abs() + 1.0
+            )
+            on_manifold = ((predicted - rhs / scale).abs() <= roundoff).all(dim=-1)
+            solved = torch.where((full_rank & on_manifold)[:, None], solved, torch.nan)
+        return torch.cat((solved, fixed.expand(intermediate.shape[0], -1)), dim=-1)
+
     def world_to_pixel(self, *args, **kwargs) -> Union[Tensor, Tuple[Tensor, ...]]:
         """
         World -> Pixel.
@@ -1596,7 +1674,7 @@ class WCS(
         iterative = kwargs.get("iterative", True)
         origin = float(kwargs.get("origin", 0))
 
-        if len(args) == 2 and self.naxis == 2:
+        if len(args) == 2 and self.naxis == 2 and self._is_spatial:
             world_args = [self._as_wcs_coord(args[0]), self._as_wcs_coord(args[1])]
             ra_t = world_args[self._celestial_lon_axis]
             dec_t = world_args[self._celestial_lat_axis]
@@ -1647,7 +1725,7 @@ class WCS(
                 linear_world[:, i] = self._coupled_or_tabular_linear_world(
                     coupled_pixel, world_flat, i
                 )
-            rel_flat = torch.matmul(self.cd_inv_full, (linear_world - self.crval).T).T
+            rel_flat = self._intermediate_to_relative_pixel(linear_world - self.crval)
             pix_internal_flat = rel_flat + self.crpix
         else:
             lon = world_flat[:, self._celestial_lon_axis]
@@ -1668,7 +1746,7 @@ class WCS(
             intermediate = linear_world - self.crval
             intermediate[:, self._celestial_lon_axis] = xi
             intermediate[:, self._celestial_lat_axis] = eta
-            rel_flat = torch.matmul(intermediate, self.cd_inv_full.T)
+            rel_flat = self._intermediate_to_relative_pixel(intermediate)
             if self.cpdis1 is not None or self.cpdis2 is not None:
                 rel0, rel1 = self._apply_cpdis_inverse(rel_flat[:, 0], rel_flat[:, 1])
                 rel_flat = rel_flat.clone()
@@ -1706,7 +1784,12 @@ class WCS(
             pix_flat[:, axis0] = cx
             pix_flat[:, axis1] = cy
 
-        pix = pix_flat.view(original_shape)
+        if self.pixel_n_dim == self.naxis:
+            pix = pix_flat.view(original_shape)
+        else:
+            pix = pix_flat[:, : self.pixel_n_dim].reshape(
+                *original_shape[:-1], self.pixel_n_dim
+            )
         if len(args) > 1:
-            return tuple(pix[..., i] for i in range(self.naxis))
+            return tuple(pix[..., i] for i in range(self.pixel_n_dim))
         return pix

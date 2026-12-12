@@ -7,7 +7,7 @@
     objects may change between minor releases; pin a version if you depend
     on them in production.
 
-Item-sky fit to individual exposures of several instruments: load_exposures, fit_sky, SkyFit, predict_exposure, the sky product with its standard deviation (SkyFit.product, SkyProduct, half_difference) and the response readers (catalogues are not available yet).
+Item-sky fit to individual exposures of several instruments: load_exposures, fit_sky, SkyFit, predict_exposure, the sky product with its standard deviation (SkyFit.product, SkyProduct, ProductSolver) and its check on two halves of the exposures (split_halves, half_difference) and the response readers (catalogues are not available yet).
 
 **Guides:** [exposure fit](../models/exposure_fit.md)
 
@@ -67,8 +67,10 @@ namespace `torchsky.map.exposure_fit` unless the group text says otherwise.
 ::: torchsky.map.exposure_fit
     options:
       members:
+        - ProductSolver
         - SkyProduct
         - half_difference
+        - split_halves
       heading_level: 3
       show_root_heading: false
       show_root_toc_entry: false

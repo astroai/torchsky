@@ -36,7 +36,7 @@ class _AxesFramesMixin:
     @property
     def pixel_n_dim(self) -> int:
         """Number of pixel axes."""
-        return self.naxis
+        return self._image_naxis or self.naxis
 
     @property
     def world_n_dim(self) -> int:
@@ -51,11 +51,15 @@ class _AxesFramesMixin:
 
     @property
     def world_axis_names(self) -> tuple[str, ...]:
-        """World axis names from ``CTYPE`` with blanks filled by FITS axis labels."""
+        """World axis names from ``CNAME`` or ``CTYPE`` and FITS axis labels."""
         names: list[str] = []
         for i in range(1, self.naxis + 1):
             ctype = str(self.wcs_params.get(f"CTYPE{i}", "")).strip()
-            names.append(ctype or f"WORLD{i}")
+            names.append(
+                str(self.wcs_params.get(f"CNAME{i}", "")).strip()
+                or ctype
+                or f"WORLD{i}"
+            )
         return tuple(names)
 
     @property
@@ -88,7 +92,18 @@ class _AxesFramesMixin:
             elif ctype.startswith(("HLAT", "SLAT")):
                 result.append("pos.bodyrc.lat")
             elif ctype.startswith(
-                ("FREQ", "ENER", "WAVN", "WAVE", "AWAV", "VELO", "VRAD", "VOPT", "ZOPT")
+                (
+                    "FREQ",
+                    "ENER",
+                    "WAVN",
+                    "WAVE",
+                    "AWAV",
+                    "VELO",
+                    "VRAD",
+                    "VOPT",
+                    "ZOPT",
+                    "BETA",
+                )
             ):
                 result.append("em." + ctype.split("-")[0].lower())
             elif ctype.startswith(("TIME", "MJD", "JD")):

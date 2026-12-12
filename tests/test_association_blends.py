@@ -514,3 +514,330 @@ def test_blends_run_on_device(device: str) -> None:
     assert res.posterior.device.type == device
     assert res.blend is not None and res.blend.map_members.device.type == device
     torch.testing.assert_close(res.posterior.cpu(), ref.posterior, rtol=1e-6, atol=1e-8)
+
+
+# ------------------------------------------------------------ pair epochs
+
+
+def _moving_scene(
+    seed: int,
+    n_left: int,
+    *,
+    density: float = 0.05,
+    frac_det: float = 0.5,
+    frac_blend: float = 0.4,
+    blend_radius: float = 4.0,
+    fast_frac: float = 0.2,
+):
+    """Gaia-like primaries at J2017.5 with proper motions (``fast_frac`` of them
+    at 300 mas/yr, the rest ~30 mas/yr) and 0.1 mas errors. A CatWISE-like
+    secondary observes each detection at its own epoch in 2012-2019: a
+    primary alone or, with probability ``frac_blend``, blended with a
+    neighbour within the blend radius at that epoch and at the median epoch,
+    at the flux-weighted centroid; 5 % background; errors 100-200 mas.
+    Returns the catalogues, the true members per secondary (``[M, 2]``,
+    ascending, ``-1`` padded) and the footprint."""
+    from torchsky.catalogs import propagate_astrometry
+    from torchsky.catalogs._zones import separation_arcsec
+
+    g = _gen(seed)
+    side = math.sqrt(n_left / density) / 3600.0
+    lon = 150 + torch.rand(n_left, generator=g, dtype=D) * side
+    lat = 2 + torch.rand(n_left, generator=g, dtype=D) * side
+    pm = 30.0 * torch.randn(n_left, 2, generator=g, dtype=D)
+    fast = torch.rand(n_left, generator=g, dtype=D) < fast_frac
+    ang = 2 * math.pi * torch.rand(n_left, generator=g, dtype=D)
+    pm[fast] = 300.0 * torch.stack((torch.cos(ang), torch.sin(ang)), -1)[fast]
+    cov = torch.full((n_left, 6, 6), math.nan, dtype=D)
+    cov[:, :4, :4] = 0.01 * torch.eye(4, dtype=D)
+    left = Catalog(
+        lon=lon,
+        lat=lat,
+        epoch=2017.5,
+        pm_lon_coslat_mas_yr=pm[:, 0],
+        pm_lat_mas_yr=pm[:, 1],
+        astrometry=Astrometry(cov),
+    )
+    a = 0.35 * math.log(10)
+    u = torch.rand(n_left, generator=g, dtype=D)
+    mag = torch.log(math.exp(a * 12) + u * (math.exp(a * 18) - math.exp(a * 12))) / a
+    flux = 10 ** (-0.4 * mag)
+    n_det = int(frac_det * n_left)
+    n_bg = n_det // 20
+    seeds = torch.randperm(n_left, generator=g)[:n_det]
+    want_pair = torch.rand(n_det, generator=g) < frac_blend
+    t = 2012.0 + 7.0 * torch.rand(n_det + n_bg, generator=g, dtype=D)
+    t_med = torch.median(t)
+    state = left.to_state()
+    at_med, _ = propagate_astrometry(state, left.astrometry, t_med)
+    nb = match_within(at_med.lon, at_med.lat, at_med.lon, at_med.lat, blend_radius)
+    li, rj = nb.left_index, nb.right_index
+    li, rj = li[li != rj], rj[li != rj]
+    used = torch.zeros(n_left, dtype=torch.bool)
+    used[seeds] = True
+    members, centres = [], []
+    for k, (s, wp) in enumerate(zip(seeds.tolist(), want_pair.tolist())):
+        cand = rj[li == s]
+        cand = cand[~used[cand]] if wp else cand[:0]
+        rows = torch.cat((torch.tensor([s]), cand))
+        sub = left.take(rows)
+        at_t, _ = propagate_astrometry(sub.to_state(), sub.astrometry, t[k])
+        x = unit_vectors(at_t.lon, at_t.lat)
+        near = separation_arcsec(x[:1].expand_as(x), x) <= blend_radius
+        near[0] = False
+        partner = -1
+        if bool(near.any()):
+            pick = torch.nonzero(near, as_tuple=True)[0]
+            p = int(pick[torch.randint(0, int(pick.numel()), (1,), generator=g)])
+            partner = int(rows[p])
+            used[partner] = True
+            fa, fb = flux[s], flux[partner]
+            c = (fa * x[0] + fb * x[p]) / (fa + fb)
+        else:
+            c = x[0]
+        members.append(sorted((s, partner)) if partner >= 0 else (s, -1))
+        centres.append(c / c.norm())
+    c = torch.stack(centres)
+    clon = torch.cat(
+        (
+            torch.rad2deg(torch.atan2(c[:, 1], c[:, 0])) % 360,
+            150 + torch.rand(n_bg, generator=g, dtype=D) * side,
+        )
+    )
+    clat = torch.cat(
+        (
+            torch.rad2deg(torch.asin(c[:, 2])),
+            2 + torch.rand(n_bg, generator=g, dtype=D) * side,
+        )
+    )
+    truth = torch.cat(
+        (
+            torch.tensor(members, dtype=torch.int64),
+            torch.full((n_bg, 2), -1, dtype=torch.int64),
+        )
+    )
+    perr = 100.0 + 100.0 * torch.rand(len(clon), generator=g, dtype=D)
+    z = torch.randn(len(clon), 2, generator=g, dtype=D) * perr[:, None]
+    rlon, rlat = _offset(clon, clat, z[:, 0], z[:, 1])
+    right = Catalog(
+        lon=rlon, lat=rlat, epoch=t, astrometry=Astrometry.from_errors(perr, perr)
+    )
+    pad = 10.0 / 3600.0
+    box = MOC.from_polygon(
+        [150 - pad, 150 + side + pad, 150 + side + pad, 150 - pad],
+        [2 - pad, 2 - pad, 2 + side + pad, 2 + side + pad],
+        max_order=18,
+    )
+    return left, right, truth, box
+
+
+def _expected_hypotheses(left, right, box, *, radius: float, pvalue: float, cap: float):
+    """Brute force over every (left, right) pair and every (right, left pair)
+    triple, each evaluated at the right row's epoch: the single edges, the
+    blend triples ``(j, a, b)``, the pair sources and the window each needs at
+    the median epoch beyond the error gates (to show the drift is needed)."""
+    from torchsky.catalogs import propagate_astrometry
+    from torchsky.catalogs._zones import separation_arcsec
+    from torchsky.catalogs.association import (
+        _gather_state,
+        _lambda_max,
+        gate_k2,
+        mahalanobis2,
+        pair_frame,
+    )
+
+    k2 = gate_k2(pvalue)
+    t = torch.as_tensor(right.epoch, dtype=D)
+    t_med = torch.median(t)
+    state, ast = left.to_state(), left.astrometry
+    at_med, cov_med = propagate_astrometry(state, ast, t_med)
+    lam = _lambda_max(cov_med)
+    for t_end in (t.min(), t.max()):
+        lam = torch.maximum(
+            lam, _lambda_max(propagate_astrometry(state, ast, t_end)[1])
+        )
+    rcov = right.astrometry.position_cov()
+    rl = (math.sqrt(k2) * torch.sqrt(lam) / 1000.0).clamp(max=cap)
+    rr = (math.sqrt(k2) * torch.sqrt(_lambda_max(rcov)) / 1000.0).clamp(max=cap)
+    in_l = box.contains(at_med.lon, at_med.lat)
+    in_r = box.contains(right.lon, right.lat)
+    x_med = unit_vectors(at_med.lon, at_med.lat)
+    rx = unit_vectors(right.lon, right.lat)
+    n_l, n_r = len(left), len(right)
+
+    def at(rows, cols):
+        moved, cov = propagate_astrometry(
+            _gather_state(state, rows), ast.take(rows), t[cols]
+        )
+        return unit_vectors(moved.lon, moved.lat), cov
+
+    ii = torch.arange(n_l).repeat_interleave(n_r)
+    jj = torch.arange(n_r).repeat(n_l)
+    xl, cl = at(ii, jj)
+    delta, tl, tr, psi = pair_frame(xl, rx[jj])
+    d2, _ = mahalanobis2(delta, tl @ cl @ tl.mT + tr @ rcov[jj] @ tr.mT)
+    ok = (d2 <= k2) & (psi * 206264.80624709636 <= cap) & in_r[jj]
+    singles = set(zip(ii[ok].tolist(), jj[ok].tolist()))
+    sep_med = separation_arcsec(x_med[ii], rx[jj])
+    single_beyond = bool((ok & (sep_med > rl[ii] + rr[jj])).any())
+
+    a, b = torch.triu_indices(n_l, n_l, 1)
+    keep = in_l[a] & in_l[b] & (separation_arcsec(x_med[a], x_med[b]) <= radius)
+    a, b = a[keep], b[keep]
+    cols = torch.nonzero(in_r, as_tuple=True)[0]
+    A = a.repeat_interleave(cols.numel())
+    B = b.repeat_interleave(cols.numel())
+    J = cols.repeat(a.numel())
+    xa, ca = at(A, J)
+    xb, cb = at(B, J)
+    ua, ca = edge_geometry(xa, rx[J], ca)
+    ub, cb = edge_geometry(xb, rx[J], cb)
+    frac = torch.full(J.shape, math.nan, dtype=D)
+    _, q, _ = blend_log_density(ua, ub, ca, cb, rcov[J], frac)
+    ok = (q <= k2) & (separation_arcsec(xa, xb) <= radius)
+    triples = set(zip(J[ok].tolist(), A[ok].tolist(), B[ok].tolist()))
+    mid = x_med[A] + x_med[B]
+    mid = mid / mid.norm(dim=-1, keepdim=True)
+    h = 0.5 * separation_arcsec(x_med[A], x_med[B])
+    window = h + torch.maximum(rl[A], rl[B]) + rr[J]
+    triple_beyond = bool((ok & (separation_arcsec(mid, rx[J]) > window)).any())
+    return singles, triples, int(a.numel()), single_beyond, triple_beyond
+
+
+def test_pair_epoch_blends_are_sound_against_brute_force() -> None:
+    left, right, truth, box = _moving_scene(70, 220, frac_blend=0.6, fast_frac=0.4)
+    res = associate(
+        left,
+        right,
+        epoch="right",
+        gate_pvalue=1e-3,
+        max_radius_arcsec=15.0,
+        completeness=0.5,
+        right_footprint=box,
+        blends="pairs",
+        blend_radius_arcsec=4.0,
+        assign="none",
+    )
+    singles, triples, n_dimers, single_beyond, triple_beyond = _expected_hypotheses(
+        left, right, box, radius=4.0, pvalue=1e-3, cap=15.0
+    )
+    assert res.blend is not None
+    got = set(
+        zip(
+            res.blend.right_index.tolist(),
+            res.blend.members[:, 0].tolist(),
+            res.blend.members[:, 1].tolist(),
+        )
+    )
+    assert got == triples and len(triples) > 20
+    edges = set(zip(res.left_index.tolist(), res.right_index.tolist()))
+    members = {(a, j) for j, a, _ in triples} | {(b, j) for j, _, b in triples}
+    assert edges == singles | members
+    assert res.blend.n_pair_sources == n_dimers
+    # The scene needs the drift: some hypotheses lie outside the error windows
+    # at the median epoch.
+    assert single_beyond and triple_beyond
+    rows = res.p_none.index_add(0, res.left_index, res.posterior)
+    torch.testing.assert_close(rows, torch.ones(len(left), dtype=D))
+
+
+def test_pair_epochs_reduce_to_the_scalar_model() -> None:
+    from torchsky.catalogs import MotionPrior
+
+    left, right, _, box, _ = _blend_scene(62, 800)
+    still = MotionPrior.constant((0.0, 0.0), torch.zeros(2, 2, dtype=D))
+    kw = dict(
+        COMMON,
+        right_footprint=box,
+        blends="pairs",
+        blend_radius_arcsec=4.0,
+        motion_prior=still,
+        assign="none",
+    )
+    ref = associate(left, right, **kw)
+    jitter = 2016.0 + 1e-9 * (torch.arange(len(right), dtype=D) % 3 - 1)
+    shifted = Catalog(
+        lon=right.lon, lat=right.lat, epoch=jitter, astrometry=right.astrometry
+    )
+    res = associate(left, shifted, **kw)
+    assert ref.blend is not None and res.blend is not None
+    assert torch.equal(res.left_index, ref.left_index)
+    assert torch.equal(res.right_index, ref.right_index)
+    assert torch.equal(res.blend.members, ref.blend.members)
+    assert torch.equal(res.blend.right_index, ref.blend.right_index)
+    assert res.blend.n_pair_sources == ref.blend.n_pair_sources
+    torch.testing.assert_close(res.posterior, ref.posterior, rtol=0, atol=1e-9)
+    torch.testing.assert_close(
+        res.blend.posterior, ref.blend.posterior, rtol=0, atol=1e-9
+    )
+    assert res.blend.blend_rate == pytest.approx(ref.blend.blend_rate, rel=1e-6)
+    assert res.completeness == pytest.approx(ref.completeness, abs=1e-8)
+
+
+def test_pair_epoch_blends_recover_moving_blends() -> None:
+    left, right, truth, box = _moving_scene(71, 2000)
+    n_right = len(right)
+    kw = dict(COMMON, right_footprint=box, blend_radius_arcsec=4.0)
+    blend = associate(left, right, epoch="right", blends="pairs", **kw)
+    excl = associate(left, right, epoch="right", **kw)
+    still = associate(left, right, epoch=None, blends="pairs", **kw)
+    is_blend = truth[:, 1] >= 0
+    n_blends = int(is_blend.sum())
+    assert blend.blend is not None
+    assert abs(float(blend.blend.posterior.sum()) - n_blends) < 0.25 * n_blends
+    acc = (_state(blend, n_right) == truth).all(-1).double()
+    acc_excl = (_state(excl, n_right) == truth).all(-1).double()
+    acc_still = (_state(still, n_right) == truth).all(-1).double()
+    assert float(acc.mean()) > float(acc_excl.mean()) + 0.05
+    assert float(acc.mean()) > float(acc_still.mean()) + 0.05
+    assert float(acc[is_blend].mean()) > 0.5
+    # A zero blend rate is the exclusive model, with pair epochs too.
+    zero = associate(left, right, epoch="right", blends="pairs", blend_rate=0.0, **kw)
+    assert zero.blend is not None and zero.blend.posterior.numel() == 0
+    assert torch.equal(zero.left_index, excl.left_index)
+    assert torch.equal(zero.right_index, excl.right_index)
+    torch.testing.assert_close(zero.posterior, excl.posterior, rtol=0, atol=1e-9)
+
+
+def test_fixed_blend_rate_is_held_and_zero_is_the_exclusive_model() -> None:
+    left, right, _, box, _ = _blend_scene(63, 1000)
+    kw = dict(COMMON, right_footprint=box, assign="none")
+    pairs = dict(blends="pairs", blend_radius_arcsec=4.0)
+    ref = associate(left, right, **kw)
+    zero = associate(left, right, **kw, **pairs, blend_rate=0.0)
+    assert zero.blend is not None and zero.blend.blend_rate == 0.0
+    assert zero.blend.n_pair_sources > 0 and zero.blend.posterior.numel() == 0
+    assert torch.equal(zero.left_index, ref.left_index)
+    assert torch.equal(zero.right_index, ref.right_index)
+    torch.testing.assert_close(zero.posterior, ref.posterior, rtol=0, atol=1e-9)
+    torch.testing.assert_close(zero.p_none, ref.p_none, rtol=0, atol=1e-9)
+    assert zero.completeness == pytest.approx(ref.completeness, abs=1e-7)
+    # Held at the fitted value, the rest of the fit lands where it did.
+    fitted = associate(left, right, **kw, **pairs)
+    assert fitted.blend is not None
+    eta = fitted.blend.blend_rate
+    held = associate(left, right, **kw, **pairs, blend_rate=eta)
+    assert held.blend is not None and held.blend.blend_rate == eta
+    assert torch.equal(held.blend.members, fitted.blend.members)
+    torch.testing.assert_close(
+        held.blend.posterior, fitted.blend.posterior, rtol=0, atol=1e-4
+    )
+    mass = []
+    for rate in (0.01, 0.1, 0.5):
+        res = associate(left, right, **kw, **pairs, blend_rate=rate)
+        assert res.blend is not None and res.blend.blend_rate == rate
+        mass.append(float(res.blend.posterior.sum()))
+    assert mass[0] < mass[1] < mass[2]
+
+
+def test_blend_rate_is_validated() -> None:
+    left, right, _, box, _ = _blend_scene(56, 300)
+    kw = dict(COMMON, right_footprint=box)
+    with pytest.raises(ValueError, match="needs blends"):
+        associate(left, right, **kw, blend_rate=0.1)
+    for bad in (-0.1, 1.0, math.nan, math.inf, True, "0.1"):
+        with pytest.raises(ValueError, match="blend_rate"):
+            associate(
+                left, right, **kw, blends="pairs", blend_radius_arcsec=4.0,
+                blend_rate=bad,
+            )  # fmt: skip

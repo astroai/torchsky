@@ -18,6 +18,7 @@ from .tpv import TPV
 from .tabular import (
     CoupledTabularLookupWCS,
     TabularAxis,
+    _CoupledFitsLookup,
 )
 from ..device import _as_tensor, _to
 
@@ -56,17 +57,12 @@ class _WCSStateMixin:
             )
         self.tabular_axes = axes
 
-    def _setup_coupled_tabular(
+    def _bind_coupled_tabular(
         self,
-        coupled_tabular: CoupledTabularLookupWCS | None,
+        coupled_tabular: CoupledTabularLookupWCS,
         coupled_tabular_axes: Sequence[int] | None,
         coupled_tabular_pixel_axes: Sequence[int] | None = None,
-    ) -> None:
-        if coupled_tabular is None:
-            self.coupled_tabular = None
-            self.coupled_tabular_axes = ()
-            self.coupled_tabular_pixel_axes = ()
-            return
+    ) -> _CoupledFitsLookup:
         if not isinstance(coupled_tabular, CoupledTabularLookupWCS):
             raise TypeError("coupled_tabular must be a CoupledTabularLookupWCS")
         if coupled_tabular_axes is None:
@@ -106,13 +102,41 @@ class _WCSStateMixin:
                 "coupled_tabular pixel_n_dim must match coupled_tabular_pixel_axes "
                 f"({coupled_tabular.pixel_n_dim} != {len(pixel_axes)})"
             )
-        self.coupled_tabular = _to(
+        lookup = _to(
             coupled_tabular,
             device=self.device,
             dtype=self._wcs_coord_dtype(self.device),
         )
-        self.coupled_tabular_axes = tuple(axis - 1 for axis in world_axes)
-        self.coupled_tabular_pixel_axes = tuple(axis - 1 for axis in pixel_axes)
+        return (
+            lookup,
+            tuple(axis - 1 for axis in world_axes),
+            tuple(axis - 1 for axis in pixel_axes),
+        )
+
+    def _set_coupled_tabular_groups(
+        self, groups: tuple[_CoupledFitsLookup, ...]
+    ) -> None:
+        world_seen: set[int] = set()
+        pixel_seen: set[int] = set()
+        for _, world_axes, pixel_axes in groups:
+            if world_seen.intersection(world_axes) or pixel_seen.intersection(
+                pixel_axes
+            ):
+                raise ValueError("coupled FITS -TAB groups require disjoint WCS axes")
+            world_seen.update(world_axes)
+            pixel_seen.update(pixel_axes)
+        self._coupled_tabular_groups = groups
+        self._coupled_world_axes = frozenset(world_seen)
+        if groups:
+            (
+                self.coupled_tabular,
+                self.coupled_tabular_axes,
+                self.coupled_tabular_pixel_axes,
+            ) = groups[0]
+        else:
+            self.coupled_tabular = None
+            self.coupled_tabular_axes = ()
+            self.coupled_tabular_pixel_axes = ()
 
     def _required_tabular_axis_numbers(self) -> set[int]:
         axes: set[int] = set()
@@ -127,9 +151,8 @@ class _WCSStateMixin:
         if not required:
             return
         supplied = {axis + 1 for axis in self.tabular_axes}
-        if self.coupled_tabular is not None:
-            supplied.update(axis + 1 for axis in self.coupled_tabular_axes)
-            supplied.update(axis + 1 for axis in self.coupled_tabular_pixel_axes)
+        for _, world_axes, pixel_axes in self._coupled_tabular_groups:
+            supplied.update(axis + 1 for axis in (*world_axes, *pixel_axes))
         missing = sorted(required.difference(supplied))
         if missing:
             axes = ", ".join(str(axis) for axis in missing)
@@ -146,17 +169,12 @@ class _WCSStateMixin:
     def _apply_coupled_tabular_pixel_to_world(
         self, linear_world: Tensor
     ) -> dict[int, Tensor]:
-        if self.coupled_tabular is None:
-            return {}
-        query = torch.stack(
-            [linear_world[:, axis] for axis in self.coupled_tabular_pixel_axes],
-            dim=-1,
-        )
-        coupled_world = self.coupled_tabular.pixel_to_world(query)
-        return {
-            axis: coupled_world[:, index]
-            for index, axis in enumerate(self.coupled_tabular_axes)
-        }
+        result = {}
+        for lookup, world_axes, pixel_axes in self._coupled_tabular_groups:
+            query = torch.stack([linear_world[:, axis] for axis in pixel_axes], dim=-1)
+            coupled_world = lookup.pixel_to_world(query)
+            result.update(zip(world_axes, coupled_world.unbind(dim=-1)))
+        return result
 
     def _apply_tabular_world_to_pixel(self, world: Tensor, axis: int) -> Tensor:
         tabular = self.tabular_axes.get(axis)
@@ -402,23 +420,19 @@ class _WCSStateMixin:
     ) -> Tensor:
         if axis in coupled_pixel:
             return coupled_pixel[axis]
-        if axis in self.coupled_tabular_axes:
+        if axis in self._coupled_world_axes:
             return _to(self.crval[axis], device=world.device, dtype=world.dtype).expand(
                 world.shape[0]
             )
         return self._apply_tabular_world_to_pixel(world[:, axis], axis)
 
     def _apply_coupled_tabular_world_to_pixel(self, world: Tensor) -> dict[int, Tensor]:
-        if self.coupled_tabular is None:
-            return {}
-        query = torch.stack(
-            [world[:, axis] for axis in self.coupled_tabular_axes], dim=-1
-        )
-        coupled_pixel = self.coupled_tabular.world_to_pixel(query)
-        return {
-            axis: coupled_pixel[:, index]
-            for index, axis in enumerate(self.coupled_tabular_pixel_axes)
-        }
+        result = {}
+        for lookup, world_axes, pixel_axes in self._coupled_tabular_groups:
+            query = torch.stack([world[:, axis] for axis in world_axes], dim=-1)
+            coupled_pixel = lookup.world_to_pixel(query)
+            result.update(zip(pixel_axes, coupled_pixel.unbind(dim=-1)))
+        return result
 
     def _axis_algorithm_code(self, axis: int) -> str:
         ctype = str(self.wcs_params.get(f"CTYPE{axis + 1}", "")).strip().upper()

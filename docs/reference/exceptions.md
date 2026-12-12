@@ -17,6 +17,12 @@ A WCS runs in float32 (MPS) with an expected error of half a pixel or more.
 
 Unspecified run-time error.
 
+## `torchsky.redshift_scan`
+
+**[`NotPositiveDefiniteError`](redshift-scan.md#torchsky.redshift_scan.NotPositiveDefiniteError)**
+
+The normal matrix `A` is not certifiably positive definite at some lags.
+
 ## `torchsky.sphere`
 
 **[`ModeCouplingError`](sphere.md#torchsky.sphere.ModeCouplingError)**

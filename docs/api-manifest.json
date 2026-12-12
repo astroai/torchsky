@@ -8,18 +8,28 @@
     "encoders",
     "extinction",
     "field",
+    "guide",
     "log_lambda",
     "map",
+    "psf",
     "quality",
     "redshift",
+    "redshift_scan",
     "scene",
     "spectral",
+    "spectral_batch",
+    "spectral_fit",
+    "spectral_measure",
+    "spectral_operator",
+    "spectral_response",
+    "spectral_survey",
     "spectrophotometry",
     "sphere",
     "transforms",
     "wcs"
   ],
   "torchsky.catalogs": [
+    "AngularCorrelation",
     "Association",
     "Astrometry",
     "BackgroundModel",
@@ -28,6 +38,8 @@
     "BlockSparseCovariance",
     "Catalog",
     "CatalogStreamDataset",
+    "ClusteringRedshift",
+    "CovarianceSanitizeReport",
     "CrossmatchResult",
     "FactorizationBlendDiagnostics",
     "FailurePolicy",
@@ -39,6 +51,7 @@
     "ManyMatchResult",
     "MorphologySpectrumDeblendResult",
     "MotionPrior",
+    "MotionPriorAccumulator",
     "NWayAssociation",
     "NearestResult",
     "ParametricBlendDiagnostics",
@@ -46,14 +59,19 @@
     "ParametricDeblendResult",
     "PartitionPlan",
     "PhotometrySolver",
+    "ReciprocalMatchResult",
     "SelfMatchResult",
     "SkyIndex",
     "SourceGrouping",
+    "angular_auto_correlation",
+    "angular_cross_correlation",
+    "angular_pair_counts",
     "assign_one_to_one",
     "associate",
     "associate_many",
     "build_source_groups",
     "cap_covering_pixels",
+    "clustering_redshift",
     "count_within",
     "crossmatch",
     "crossmatch_exact",
@@ -67,9 +85,11 @@
     "join_rows",
     "margin_arcsec",
     "match_nearest",
+    "match_reciprocal_astrometric",
     "match_within",
     "nside_for_cap",
-    "propagate_astrometry"
+    "propagate_astrometry",
+    "sanitize_covariance"
   ],
   "torchsky.coords": [
     "CatalogState",
@@ -205,6 +225,10 @@
     "photon_quadrature",
     "resolve_field_bandpass"
   ],
+  "torchsky.guide": [
+    "main",
+    "text"
+  ],
   "torchsky.instrument": [
     "ACSWFCDataQuality",
     "InstrumentDescription",
@@ -271,6 +295,7 @@
   ],
   "torchsky.map.exposure_fit": [
     "ExposurePrediction",
+    "ProductSolver",
     "ReferenceCatalogue",
     "SkyFit",
     "SkyFitConfig",
@@ -278,7 +303,8 @@
     "fit_sky",
     "half_difference",
     "load_exposures",
-    "predict_exposure"
+    "predict_exposure",
+    "split_halves"
   ],
   "torchsky.map.field.chromatic": [
     "ChromaticPSFField",
@@ -364,6 +390,16 @@
     "lsqr",
     "make_diagonal_preconditioner"
   ],
+  "torchsky.psf": [
+    "GaussianPixelResponse",
+    "NativePixelStamp",
+    "NativeStarFit",
+    "PixelIntegratedResponse",
+    "StarFit",
+    "fit_star",
+    "native_pixel_stamp",
+    "profile_native_star"
+  ],
   "torchsky.quality": [
     "CONFIDENCE_SEMANTICS",
     "CONTRACT_VERSION",
@@ -405,6 +441,15 @@
     "zeta_from_beta",
     "zeta_from_redshift",
     "zeta_from_velocity_kms"
+  ],
+  "torchsky.redshift_scan": [
+    "NotPositiveDefiniteError",
+    "ParabolicMinimum",
+    "ScanResult",
+    "direct_chi2",
+    "local_minima",
+    "parabolic_minimum",
+    "profile_scan"
   ],
   "torchsky.scene": [
     "BandpassSpec",
@@ -461,6 +506,74 @@
     "spectral_bin_edges_from_header",
     "spectral_unit_scale",
     "write_cube_fits"
+  ],
+  "torchsky.spectral_batch": [
+    "SpectralBatch",
+    "iter_packed_spectra",
+    "iter_spectral_batches"
+  ],
+  "torchsky.spectral_fit": [
+    "SpectralExtraction",
+    "SpectralGaussianFit",
+    "SpectralLinearFit",
+    "SpectralPolynomialFit",
+    "SpectralTemplateSearch",
+    "extract_aperture",
+    "fit_gaussian_line",
+    "fit_spectral_polynomial",
+    "fit_spectral_templates",
+    "gaussian_line_profile",
+    "search_spectral_templates"
+  ],
+  "torchsky.spectral_measure": [
+    "GaussianBeam",
+    "SpectralIntegral",
+    "SpectralMoments",
+    "equivalent_width",
+    "gaussian_beam_solid_angle",
+    "integrate_spectral",
+    "jy_per_beam_to_kelvin",
+    "kelvin_to_jy_per_beam",
+    "spectral_moments"
+  ],
+  "torchsky.spectral_operator": [
+    "BandOperator",
+    "KernelQuadrature",
+    "NativeOperator",
+    "PixelResponse",
+    "apply_response",
+    "band_width_bound",
+    "bspline_basis",
+    "evaluate_spline",
+    "kernel_quadrature",
+    "knot_breakpoints",
+    "knot_vector",
+    "native_model",
+    "native_operator",
+    "pixel_response",
+    "sigma_u_from_wdisp"
+  ],
+  "torchsky.spectral_response": [
+    "SpectralCovariance",
+    "SpectralProjection",
+    "SpectralResponsePlan",
+    "plan_spectral_interpolation",
+    "plan_spectral_lsf",
+    "plan_spectral_rebin"
+  ],
+  "torchsky.spectral_survey": [
+    "GaiaSampledSpectra",
+    "GaiaXPCoefficients",
+    "GaiaXPProjection",
+    "SPHEREX_MOSAIC_REJECT_FLAGS",
+    "SpherexEPSF",
+    "SpherexExposure",
+    "adapt_gaia_rvs",
+    "adapt_gaia_xp",
+    "adapt_gaia_xp_epochs",
+    "read_gaia_dr3_rvs_fits",
+    "read_gaia_xp_fits",
+    "read_spherex_exposure"
   ],
   "torchsky.spectrophotometry": [
     "Passband",
