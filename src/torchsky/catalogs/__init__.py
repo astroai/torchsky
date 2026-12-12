@@ -40,6 +40,14 @@ from .core import (
     CrossmatchResult,
     crossmatch_sky,
 )
+from .clustering import (
+    AngularCorrelation,
+    ClusteringRedshift,
+    angular_auto_correlation,
+    angular_cross_correlation,
+    angular_pair_counts,
+    clustering_redshift,
+)
 from .sky_index import (
     NearestResult,
     SkyIndex,
@@ -167,6 +175,10 @@ def crossmatch(
 
 
 __all__ = [
+    "AngularCorrelation",
+    "angular_auto_correlation",
+    "angular_cross_correlation",
+    "angular_pair_counts",
     "Association",
     "BlendAssociation",
     "Astrometry",
@@ -206,6 +218,8 @@ __all__ = [
     "SourceGrouping",
     "build_source_groups",
     "cap_covering_pixels",
+    "ClusteringRedshift",
+    "clustering_redshift",
     "count_within",
     "crossmatch",
     "crossmatch_exact",

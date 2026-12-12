@@ -6,7 +6,7 @@
 
 Catalog streaming, indexing, and crossmatching helpers.
 
-**Guides:** [crossmatch](../catalogs/crossmatch.md)
+**Guides:** [crossmatch](../catalogs/crossmatch.md), [clustering](../catalogs/clustering.md)
 
 ---
 
@@ -74,6 +74,22 @@ namespace `torchsky.catalogs` unless the group text says otherwise.
     options:
       members:
         - Catalog
+      heading_level: 3
+      show_root_heading: false
+      show_root_toc_entry: false
+      filters: []
+
+## Clustering
+
+::: torchsky.catalogs
+    options:
+      members:
+        - AngularCorrelation
+        - ClusteringRedshift
+        - angular_auto_correlation
+        - angular_cross_correlation
+        - angular_pair_counts
+        - clustering_redshift
       heading_level: 3
       show_root_heading: false
       show_root_toc_entry: false
