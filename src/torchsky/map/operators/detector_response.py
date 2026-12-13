@@ -273,9 +273,43 @@ def integrated_detector_moments(
     )
 
 
+def finite_source_pixel_response(
+    predict_mean: Callable[[Tensor], Tensor],
+    scene: Tensor,
+    unit_source: Tensor,
+    incident_flux: Tensor | float,
+) -> Tensor:
+    """Measure a source's finite response against a fixed surrounding scene.
+
+    The two evaluations must start from the same exposure and readout state.
+    The caller defines the incident units and normalizes the unit source in
+    its own discretization. The result has delivered units per incident flux
+    and may have signed entries (e.g. when a source displaces charge from a
+    neighbouring pixel). No aperture normalization is applied.
+    """
+    _nonnegative(scene, name="scene")
+    _matching(unit_source, scene, name="unit_source")
+    _nonnegative(unit_source, name="unit_source")
+    if isinstance(incident_flux, bool):
+        raise ValueError("incident_flux must be a positive finite scalar")
+    flux = torch.as_tensor(incident_flux, dtype=scene.dtype, device=scene.device)
+    if flux.ndim != 0 or not bool(torch.isfinite(flux) & (flux > 0)):
+        raise ValueError("incident_flux must be a positive finite scalar")
+    injected = scene + flux * unit_source
+    _nonnegative(injected, name="scene with source")
+    baseline = predict_mean(scene)
+    _tensor(baseline, name="predicted scene mean")
+    with_source = predict_mean(injected)
+    _matching(with_source, baseline, name="predicted mean with source")
+    response = (with_source - baseline) / flux
+    _tensor(response, name="finite source response")
+    return response
+
+
 __all__ = [
     "IntegratedDetectorMoments",
     "LinearDetectorResponse",
+    "finite_source_pixel_response",
     "integrated_detector_moments",
     "integrated_photoelectron_mean",
 ]

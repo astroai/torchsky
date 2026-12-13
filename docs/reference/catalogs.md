@@ -108,6 +108,28 @@ namespace `torchsky.catalogs` unless the group text says otherwise.
       show_root_toc_entry: false
       filters: []
 
+## Crowded
+
+::: torchsky.catalogs
+    options:
+      members:
+        - CrowdedEPSFField
+        - CrowdedEPSFFit
+        - CrowdedFieldExposure
+        - CrowdedFieldFit
+        - CrowdedFieldProfile
+        - CrowdedVisitEPSFFit
+        - CrowdedVisitField
+        - fit_crowded_epsf
+        - fit_crowded_field
+        - fit_visit_epsf
+        - profile_crowded_field
+        - surface_brightness_fluctuation_nll
+      heading_level: 3
+      show_root_heading: false
+      show_root_toc_entry: false
+      filters: []
+
 ## Deblending
 
 <a id="torchsky.catalogs.FactorizationBlendDiagnostics"></a>
