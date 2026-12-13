@@ -98,6 +98,9 @@ def _predict_record(
         valid=exposure.valid.to(dev),
         X=exposure.X.to(dev),
         Y=exposure.Y.to(dev),
+        detector_wcs=exposure.wcs_on(dev)
+        if model.spatial_psf
+        else exposure.detector_wcs,
     )
     snaps = fit._stage["snaps"] if cross_fit else {"all": fit._stage["snaps"]["all"]}
     cfg = model.cfg
@@ -237,6 +240,7 @@ def _predict_unseen(
             valid=rec.valid.to(dev),
             X=rec.X.to(dev),
             Y=rec.Y.to(dev),
+            detector_wcs=rec.wcs_on(dev) if op.spatial_psf else rec.detector_wcs,
         )
         pix = float(abs(np.linalg.det(np.asarray(r2.extra["J"]))) ** 0.5)
         make_patches(r2, max(16, int(round(cfg.patch_arcsec / pix))))

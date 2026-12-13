@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -35,6 +36,62 @@ class WCSHeaderWarning(UserWarning):
     emitting this warning. Turn it into an error with
     ``warnings.simplefilter("error", WCSHeaderWarning)``.
     """
+
+
+def _is_true_card(value: Any) -> bool:
+    if isinstance(value, str):
+        return value.strip().upper() in ("T", "TRUE")
+    return value is True
+
+
+class _CompressedImageHeader(Mapping):
+    """Image view of a tile-compressed image HDU header.
+
+    A tile-compressed image (``ZIMAGE = T``) is stored in a binary table, so
+    its ``NAXIS``/``NAXISi`` describe that table (row width, number of tile
+    rows) and the image axes live in ``ZNAXIS``/``ZNAXISi`` (FITS 4.0, section
+    10.1). Readers that return the stored header (torchfits) would otherwise
+    give the WCS a wrong ``pixel_shape``. Every other card passes through.
+    """
+
+    def __init__(self, header: Any, override: Dict[str, int]) -> None:
+        self._header = header
+        self._override = override
+
+    def __getitem__(self, key: str) -> Any:
+        if key in self._override:
+            return self._override[key]
+        return self._header[key]
+
+    def __contains__(self, key: object) -> bool:
+        return key in self._override or key in self._header
+
+    def __iter__(self):
+        seen = set(self._override)
+        yield from self._override
+        for key in self._header.keys():
+            if key not in seen:
+                yield key
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
+
+
+def _image_header_view(header: Any) -> Any:
+    """``header``, or its image view when it is a tile-compressed image HDU."""
+    try:
+        compressed = _is_true_card(header.get("ZIMAGE", False))
+    except AttributeError:
+        return header
+    if not compressed or "ZNAXIS" not in header:
+        return header
+    naxis = int(header["ZNAXIS"])
+    keys = [f"ZNAXIS{i}" for i in range(1, naxis + 1)]
+    if any(key not in header for key in keys):
+        return header
+    override = {"NAXIS": naxis}
+    override.update({f"NAXIS{i}": int(header[k]) for i, k in enumerate(keys, 1)})
+    return _CompressedImageHeader(header, override)
 
 
 class _HeaderParseMixin:

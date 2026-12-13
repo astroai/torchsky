@@ -24,6 +24,7 @@ namespace `torchsky.map.operators.detector_response` unless the group text says 
       members:
         - IntegratedDetectorMoments
         - LinearDetectorResponse
+        - finite_source_pixel_response
         - integrated_detector_moments
         - integrated_photoelectron_mean
       heading_level: 3

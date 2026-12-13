@@ -43,6 +43,20 @@ Calibrated exposures, one `FieldObservation` per exposure and detector chip, cut
   throughput (the reference instrument's mean log-throughput, gains included, is zero at every node, so its curve is the published one up to the
   small gains); `fit.response.noise_terms()` gives the learned fractional floors and scales. `fit.bands` and `fit.instruments` list the names.
 
+`SkyFitConfig(psf_mode="chromatic")` evaluates the kernel at each quadrature
+wavelength. Use `"chromatic_spatial"` to also learn four normalized kernels
+per detector and blend them bilinearly at the **source** position. The spatial
+mode uses the native header WCS on CPU or CUDA. The `"pivot"` default uses the
+filter pivot for the kernel shape in every wavelength bin.
+
+In either chromatic mode, pass `wavelength_um=` to `fit.response.kernel` for a
+monochromatic readout. The default is a filter-weighted stamp. In the spatial
+mode, pass `detector_xy=(column, row)` with coordinates scaled to ([-1,1])
+across the detector. Choose an exposure to identify its detector and include
+the fitted exposure term. The reader returns the model's correlation offsets.
+The calibration data determine which spectral and spatial changes can be
+estimated with precision.
+
 ## The Model
 
 For pixel \(\boldsymbol\xi\) of exposure \(e\):
@@ -60,13 +74,14 @@ scale and fractional floor.
 
 ## Stated Approximations
 
-- The numerics are those of the research prototype, moved unchanged; internal settings that are not in `SkyFitConfig` keep the prototype's
-  defaults (a test pins them). The kernel is the same for every position on the detector within an exposure's learned code; no distortion
-  beyond the header solution, no detector pattern, no non-linearity, no per-pixel gain.
+- The direct imaging response uses a finite, multilevel rendering quadrature.
+  The geometry uses the header solution and a fitted affine correction.
+  Measured pixel and detector nonlinearities need a response calibrated for
+  the instrument and input data product.
 - One tile only (a single square box). `reference_instrument` fixes the absolute flux scale with the published curves of that instrument.
 - The astrometric frame: the learned translations of the training exposures have zero mean, but nothing fixes the centroid of the learned
   kernels, so a shift of the kernels against the sky and the translations leaves every prediction unchanged and two fits can differ by a
-  common sky shift (about 20 milliarcseconds between half fits of SMACS 0723). An optional convention, the private setting
+  common sky shift (about 20 milliarcseconds between half fits of SMACS 0723). In pivot mode an optional convention, the private setting
   `kernel_centroid_gauge` (off by default: on SMACS 0723 half fits of 19 November 2026 it worsened held-out prediction and did not clearly reduce the 3 to 5 milliarcsecond difference between two fits), holds the windowed first moment of each band's mean
   kernel at zero by an exact projection after every optimiser step that puts the shift into the translations and the sky.
 - `background_order` must be 2: the moved code fits six Legendre terms.

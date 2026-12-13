@@ -54,6 +54,7 @@ from ._core_support import (  # noqa: F401
 )
 from ._header_parse import (  # noqa: F401
     _HeaderParseMixin,
+    _image_header_view,
 )
 from ._wcs_state import (  # noqa: F401
     _WCSStateMixin,
@@ -295,11 +296,12 @@ class WCS(
         self._pixel_affine_inv_offset: Tensor | None = None
 
         if header is not None:
-            self.naxis = self._infer_wcs_naxis(header)
-            if int(header.get("NAXIS", 0)) > 0:
-                self._image_naxis = int(header["NAXIS"])
-            self._pixel_shape = self._infer_pixel_shape(header)
-            self._parse_header(header)
+            image_header = _image_header_view(header)
+            self.naxis = self._infer_wcs_naxis(image_header)
+            if int(image_header.get("NAXIS", 0)) > 0:
+                self._image_naxis = int(image_header["NAXIS"])
+            self._pixel_shape = self._infer_pixel_shape(image_header)
+            self._parse_header(image_header)
         else:
             self.naxis = int(
                 kwargs.get("NAXIS", kwargs.get("WCSAXES", kwargs.get("naxis", 2)))
