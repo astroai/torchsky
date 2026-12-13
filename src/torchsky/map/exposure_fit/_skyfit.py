@@ -78,7 +78,9 @@ def _module_state(domain=None, item_chunk=None):
         _items.ITEM_CHUNK = old_chunk
 
 
-def _prepare(exposures: Sequence[Exposure], dev: torch.device) -> list[Exposure]:
+def _prepare(
+    exposures: Sequence[Exposure], dev: torch.device, *, spatial_psf: bool
+) -> list[Exposure]:
     """Shallow copies of the exposures with the bookkeeping ids set and the pixel tensors on ``dev``; the caller's objects are not changed."""
     if not len(exposures):
         raise ValueError("fit_sky needs at least one exposure")
@@ -107,6 +109,7 @@ def _prepare(exposures: Sequence[Exposure], dev: torch.device) -> list[Exposure]
             valid=e.valid.to(dev),
             X=e.X.to(dev),
             Y=e.Y.to(dev),
+            detector_wcs=e.wcs_on(dev) if spatial_psf else e.detector_wcs,
         )
         out.append(c)
     if not any(e.split == "train" for e in out):
@@ -470,21 +473,25 @@ class _Response:
         *,
         pitch_arcsec: float | None = None,
         half_size_arcsec: float | None = None,
+        detector_xy: tuple[float, float] = (0.0, 0.0),
+        wavelength_um: float | None = None,
     ) -> "KernelStamp":
         """The fitted kernel (point-spread function) of an instrument and band, as a :class:`KernelStamp` (``stamp [n, n]``, ``pitch_arcsec``).
 
         The kernel is the bandpass-weighted mean of the kernels at the filter's wavelength nodes, each normalised to unit integral inside the
         normalisation radius ``config.kernel_norm_radius`` (a smooth window, 1 inside 0.85 of the radius and 0 beyond it; no window when the radius
         is 0), on the model's own quadrature. So the stamp summed over that window times the pixel area is 1 to the quadrature accuracy. The unit is
-        1 / arcsec^2. It is in the detector-aligned frame (columns along X, rows along Y of the detector), with the blur-gauge dilation applied, as
-        the renderer uses it.
+        1 / arcsec^2. The detector-aligned axes are correlation offsets from the output pixel to the source, with the blur-gauge dilation applied.
 
         Args:
             instrument: instrument name (see ``SkyFit.instruments``). band: filter name (``SkyFit.bands``).
             exposure: name of an exposure of that instrument and band to include its kernel code (a training or held-out one); None gives the
-                mean kernel of the band (code at the pivot wavelength, no per-exposure term).
+                kernel with zero exposure effect, using the first matching detector for a spatial PSF.
             pitch_arcsec: grid spacing [arcsec]; None takes the render pitch of the instrument's channel.
             half_size_arcsec: half side of the stamp [arcsec]; None takes the normalisation radius, or the kernel extent when that is smaller or the radius is 0.
+            detector_xy: source column and row normalized to [-1, 1] across the whole detector, for a spatial PSF. The default is its centre.
+            wavelength_um: wavelength in micrometres for a monochromatic kernel. None uses the band's quadrature weights. The pivot mode uses
+                the same shape at every wavelength.
         """
         from ._readers import kernel_stamp
 
@@ -495,6 +502,8 @@ class _Response:
             exposure,
             pitch_arcsec=pitch_arcsec,
             half_size_arcsec=half_size_arcsec,
+            detector_xy=detector_xy,
+            wavelength_um=wavelength_um,
         )
 
     def throughput(self, instrument: str, band: str):
@@ -561,7 +570,17 @@ def _fit_exposures(
         k: getattr(cfg, k) for k in _INTERNAL_SETTINGS
     }  # every private setting in force: a saved fit does not depend on later defaults
     dev = _resolve_device(cfg.device)
-    exps = _prepare(exposures, dev)
+    spatial_psf = cfg.psf_mode == "chromatic_spatial"
+    if spatial_psf:
+        if dev.type not in ("cpu", "cuda"):
+            raise ValueError(
+                "chromatic_spatial PSF requires float64 WCS on CPU or CUDA"
+            )
+        if any(e.detector_wcs is None for e in exposures):
+            raise ValueError(
+                "chromatic_spatial PSF requires a header WCS for each exposure"
+            )
+    exps = _prepare(exposures, dev, spatial_psf=spatial_psf)
     fset = _filters_of(exps)
     meta, insts = _meta_of(exps)
     half = (

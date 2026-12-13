@@ -31,6 +31,7 @@ namespace `torchsky.map.operators.continuous_response` unless the group text say
     options:
       members:
         - AchromaticPixelResponse
+        - InterpolatedSpectralPixelResponse
         - NativeQuadratureResponseOp
       heading_level: 3
       show_root_heading: false

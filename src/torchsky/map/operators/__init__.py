@@ -104,23 +104,45 @@ from .covariance import (
 )
 from .continuous_response import (
     AchromaticPixelResponse,
+    InterpolatedSpectralPixelResponse,
     NativeQuadratureResponseOp,
     NativeSpectralPixelResponse,
+)
+from .affine_psf import (
+    AffineGaussianMixtureResponse,
+    affine_gaussian_mixture_pixel_integral,
+    elliptical_gaussian_pixel_integral,
+)
+from .brighter_fatter import (
+    BrighterFatterCalibration,
+    BrighterFatterResult,
+    ccd_brighter_fatter,
+)
+from .charge_transfer import (
+    ChargeTransferResult,
+    ChargeTrapCalibration,
+    ccd_charge_transfer,
 )
 from .detector_response import (
     IntegratedDetectorMoments,
     LinearDetectorResponse,
+    finite_source_pixel_response,
     integrated_detector_moments,
     integrated_photoelectron_mean,
 )
 from .epsf import (
+    BilinearSplinePixelResponse,
+    CauchyPixelResponse,
     GaussianPixelResponse,
     NativePixelStamp,
     NativeStarFit,
     PixelIntegratedResponse,
+    SourceConditionedPixelResponse,
     native_pixel_stamp,
     profile_native_star,
 )
+from .empirical_psf import EmpiricalNeuralPSF
+from .psf_optical import FocalPlanePSF, hybrid_psf_mass
 from .nuisance import CalibratedNuisancePrecision, ProfiledNuisancePrecision
 from .geometry import (
     ConservativePolygonRemapOp,
@@ -290,6 +312,7 @@ def __getattr__(name: str) -> Any:
 
 __all__ = [
     "AchromaticPixelResponse",
+    "AffineGaussianMixtureResponse",
     "AdditiveComponent",
     "AdditiveFrame",
     "AdditiveProcessingState",
@@ -297,10 +320,16 @@ __all__ = [
     "CalibratedNuisancePrecision",
     "AutogradMapping",
     "BilinearResponsePlan",
+    "BilinearSplinePixelResponse",
+    "CauchyPixelResponse",
     "BlockDiagonalCovariance",
     "BlockPlan",
+    "BrighterFatterCalibration",
+    "BrighterFatterResult",
     "CallableLinearOperator",
     "ChainPlan",
+    "ChargeTransferResult",
+    "ChargeTrapCalibration",
     "CovarianceAction",
     "DiagonalAction",
     "DiagonalCovariance",
@@ -308,18 +337,28 @@ __all__ = [
     "DirectCopyResponsePlan",
     "DomainSpec",
     "DrizzleResponsePlan",
+    "EmpiricalNeuralPSF",
     "Fingerprinted",
+    "FocalPlanePSF",
     "GaussianPixelResponse",
     "IntegratedDetectorMoments",
+    "InterpolatedSpectralPixelResponse",
     "LinearDetectorResponse",
     "NativeQuadratureResponseOp",
     "NativeSpectralPixelResponse",
     "NativePixelStamp",
     "NativeStarFit",
     "PixelIntegratedResponse",
+    "SourceConditionedPixelResponse",
     "PixelCalibrationOp",
     "ProfiledNuisancePrecision",
     "apply_calibrated_additive_response",
+    "affine_gaussian_mixture_pixel_integral",
+    "ccd_brighter_fatter",
+    "ccd_charge_transfer",
+    "elliptical_gaussian_pixel_integral",
+    "finite_source_pixel_response",
+    "hybrid_psf_mass",
     "native_pixel_stamp",
     "integrated_detector_moments",
     "integrated_photoelectron_mean",

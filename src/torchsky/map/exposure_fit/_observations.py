@@ -27,6 +27,7 @@ from ._bandpass import Filter, finish_filter
 from ._exposures import Exposure, mean_jacobian, rotation_of
 
 _SCALE = 0.01  # arcsec per pixel of the projection plane (the prototype's value)
+_TANGENT_REFERENCE = 3.5  # zero-based pixel at the tangent point
 _REQUIRED = ("TSINST", "TSBOXRA", "TSBOXDE", "TSDETNX", "TSDETNY")
 
 
@@ -41,37 +42,51 @@ def _card(obs, key, default=None):
     return default
 
 
-def tangent_positions(header: dict, shape: tuple[int, int], ra: float, dec: float):
-    """X (west) and Y (north) [arcsec] of every pixel of a cut, float64 arrays of ``shape``."""
-    ny, nx = shape
-    size = 8
+def _detector_wcs(header: dict, ra: float, dec: float) -> tuple[WCS, WCS]:
     thead = {
         "NAXIS": 2,
-        "NAXIS1": size,
-        "NAXIS2": size,
+        "NAXIS1": 8,
+        "NAXIS2": 8,
         "CTYPE1": "RA---TAN",
         "CTYPE2": "DEC--TAN",
         "CUNIT1": "deg",
         "CUNIT2": "deg",
         "CRVAL1": ra,
         "CRVAL2": dec,
-        "CRPIX1": size / 2 + 0.5,
-        "CRPIX2": size / 2 + 0.5,
+        "CRPIX1": _TANGENT_REFERENCE + 1,
+        "CRPIX2": _TANGENT_REFERENCE + 1,
         "CD1_1": -_SCALE / 3600.0,
         "CD1_2": 0.0,
         "CD2_1": 0.0,
         "CD2_2": _SCALE / 3600.0,
     }
-    wd, wt = WCS(header=header), WCS(header=thead)
+    return WCS(header=header), WCS(header=thead)
+
+
+def tangent_positions(header: dict, shape: tuple[int, int], ra: float, dec: float):
+    """X (west) and Y (north) [arcsec] of every pixel of a cut, float64 arrays of ``shape``."""
+    return _tangent_positions(*_detector_wcs(header, ra, dec), shape)
+
+
+def _tangent_positions(wd: WCS, wt: WCS, shape: tuple[int, int]):
+    ny, nx = shape
     rr, cc = np.mgrid[0:ny, 0:nx]
     pc = torch.tensor(np.stack([cc.ravel(), rr.ravel()], 1), dtype=torch.float64)
     tp = wt.world_to_pixel_differentiable(
         wd.pixel_to_world_differentiable(pc, origin=0), origin=0
     ).numpy()
-    c = (size - 1) / 2
+    c = _TANGENT_REFERENCE
     return ((tp[:, 0] - c) * _SCALE).reshape(ny, nx), ((tp[:, 1] - c) * _SCALE).reshape(
         ny, nx
     )
+
+
+def tangent_to_detector(wcs: tuple[WCS, WCS], tangent_arcsec: torch.Tensor):
+    """Undo the header projection at arbitrary tangent-plane positions to get (col, row) within the cut."""
+    wd, wt = wcs
+    tp = tangent_arcsec.to(torch.float64) / _SCALE + _TANGENT_REFERENCE
+    sky = wt.pixel_to_world_differentiable(tp, origin=0)
+    return wd.world_to_pixel_differentiable(sky, origin=0)
 
 
 def _bandpass(obs, n_lambda: int) -> Filter:
@@ -108,7 +123,8 @@ def observation_to_record(
         raise ValueError(f"observation {obs.band_name!r} needs err and mask")
     desc = instrument_description(str(_card(obs, "TSINST")))
     ra, dec = float(_card(obs, "TSBOXRA")), float(_card(obs, "TSBOXDE"))
-    X, Y = tangent_positions(obs.header, tuple(obs.image.shape), ra, dec)
+    wcs = _detector_wcs(obs.header, ra, dec)
+    X, Y = _tangent_positions(*wcs, tuple(obs.image.shape))
     valid = obs.mask.detach().cpu().bool()
     img = obs.image.detach().cpu().float()
     err = obs.err.detach().cpu().float()
@@ -159,6 +175,7 @@ def observation_to_record(
         inst_name=desc.name,
         det_name=str(_card(obs, "DETECTOR", desc.name)),
         chan_name=desc.channel_of(str(_card(obs, "DETECTOR", ""))),
+        detector_wcs=wcs,
     )
 
 
