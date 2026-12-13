@@ -778,14 +778,18 @@ class ItemSky(nn.Module):
         ps = [self.pos, self.lw, self.ang, self.lc]
         if self.latent_d:
             ps = ps[:3] + [self.la, self.z] + list(self.dec.parameters())
-        # version counters miss writes through .data, so the key also holds two content checksums per parameter
-        with torch.no_grad():
-            sums = tuple((float(t.sum()), float((t * t).sum())) for t in ps)
-        return (
-            (view, self._mut, str(self.pos.device))
-            + tuple((t._version, t.data_ptr()) for t in ps)
-            + sums
+        # No content checksum: reading one back (float(t.sum())) waits for the device on every call. In-place updates of a parameter
+        # (optimiser steps, copy_ under no_grad, load_state_dict) bump its version counter, and a swap of its storage changes data_ptr.
+        # A write through .data bumps neither, so every such writer calls mark_modified() (or bumps _mut) after it.
+        return (view, self._mut, str(self.pos.device)) + tuple(
+            (t._version, t.data_ptr()) for t in ps
         )
+
+    def mark_modified(self):
+        """Tell the raster caches that a parameter was written in a way its version counter does not see (through .data)."""
+        self._mut += 1
+        self._cache = None
+        self._cache_split = None
 
     def plan(self):
         """Pyramid geometry (F40), built once: the number of levels follows from the largest possible item variance
