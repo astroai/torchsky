@@ -15,6 +15,7 @@
     "redshift_scan",
     "scene",
     "spectral",
+    "spectral_hermite",
     "spectral_operator",
     "spectrophotometry",
     "sphere",

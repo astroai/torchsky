@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `torchsky.spectral_hermite`: the band operator of a Gauss–Hermite LSF with
+  a Gaussian wing over each pixel's response box
+  (`hermite_operator`, with `ζ` and response derivatives in
+  `RESPONSE_DERIVATIVES` order), its profile's integrals (`hermite_cdf`,
+  `hermite_integrals`, `hermite_repeated_integrals`) and the boxes of
+  dithered pixels (`pixel_bounds`). Each entry is a closed sum over the
+  B-spline's knot jumps of the profile's repeated integrals. With
+  `TORCHSKY_NATIVE=1` the run-time C kernel `hermite` fills the rows on
+  the CPU when no gradient is needed (to `1e-11` of the torch rows); the
+  torch rows build the core on its own reach and take the wing from
+  `native_operator`.
 - `f99_k_derivatives(wave, r_v)` returns F99's `k(λ) = A(λ)/E(B−V)` with its
   first and second derivatives in `ln λ`, in closed form within each piece of
   the curve. A redshift fit's second-order terms in a dust screen then cost
