@@ -50,6 +50,7 @@ nav = [
   {"Catalogs" = [
     "catalogs/index.md",
     "catalogs/crossmatch.md",
+    "catalogs/clustering.md",
     "catalogs/containers.md",
   ]},
   {"Images and Maps" = [
@@ -98,6 +99,7 @@ nav = [
       "reference/map.md",
       "reference/spectral.md",
       "reference/spectral-response.md",
+      "reference/spectral-operator.md",
       "reference/spectral-measure.md",
       "reference/spectral-fit.md",
       "reference/spectral-batch.md",
@@ -106,11 +108,13 @@ nav = [
       "reference/extinction.md",
       "reference/cosmology.md",
       "reference/redshift.md",
+      "reference/redshift-scan.md",
       "reference/log-lambda.md",
       "reference/transforms.md",
       "reference/encoders.md",
       "reference/quality.md",
       "reference/instrument.md",
+      "reference/guide.md",
     ]},
     {"Experimental" = [
       "reference/scene.md",
@@ -124,6 +128,7 @@ nav = [
       "reference/map-operators-detector-response.md",
       "reference/map-operators-brighter-fatter.md",
       "reference/map-operators-charge-transfer.md",
+      "reference/psf.md",
       "reference/map-operators-epsf.md",
       "reference/map-operators-background.md",
       "reference/map-operators-stellar-photometry.md",

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `WCS` built from the stored header of a tile-compressed image HDU (a
+  binary table with `ZIMAGE = T`, as `torchfits.read_header` returns it) takes
+  its image axes from `ZNAXIS`/`ZNAXISi`. It used the table's `NAXISi`, so
+  `pixel_shape`, `array_shape`, `footprint`, `in_image` and `slice` saw a
+  wrong image size (an HSC-SSP PDR3 calexp read as 32 x 4200 pixels instead
+  of 4100 x 4100). World coordinates were not affected.
+- N-way association uses bounded hypothesis counts and log-domain residual
+  bounds in crowded fields, preserves the no-counterpart hypothesis for a
+  survey with zero completeness, and returns completeness in input order.
+- `one_plus_z_from_codes` validates each row only as its own velocity kind,
+  so a batch mixing km/s, redshift and beta rows no longer raises.
+
 ### Added
 
 - Neural ePSFs can fit detector-specific trends in selected conditioning
@@ -85,6 +99,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Differentiable angular-spectrum propagation with exact scalar Helmholtz
   phase at each sampled spatial frequency and evanescent decay.
 
+- `torchsky.catalogs` clustering: `angular_pair_counts` (exact weighted pair
+  counts in angular annuli from the zone index, per region pair, differentiable
+  in the weights), `angular_cross_correlation` (Davis-Peebles, randoms of the
+  second sample), `angular_auto_correlation` (Landy-Szalay), exact
+  leave-one-region-out jackknife, and `clustering_redshift`
+  (`w_ur / sqrt(dz w_rr)` on reference slices; angular scales only, so no
+  fiducial cosmology). Sample labels split the counts in one pass over the
+  pairs, so `clustering_redshift(unknown_label=...)` measures tomographic bins
+  that share randoms and references, with a joint jackknife covariance.
+  Guide: `docs/catalogs/clustering.md`.
+- `torchsky.spectral_operator`: the exact operator from a B-spline spectrum
+  in `u = ln λ` to observed pixels at any rapidity, integrating the Gaussian
+  line-spread function and the pixel boxcar in closed form, with its
+  rapidity derivative, sparse and banded layouts, and their adjoints.
+- `torchsky.redshift_scan`: float64 FFT profile-likelihood scan of a linear
+  template model over integer shifts, with its brute-force oracle and
+  sub-lag minima.
+- `python -m torchsky.guide` prints a one-page guide that matches the
+  installed version. Its WCS, catalogue matching, HEALPix and PSF examples
+  run in the test suite against astropy WCS, brute-force matching and
+  injected stars. Existing imports, defaults and units are unchanged.
+- `torchsky.psf.fit_star` fits flux, background, centroid and optionally
+  the width of one star with the existing pixel-integrated Gaussian
+  response, and returns marginal uncertainties from the inverse Fisher
+  matrix. `torchsky.psf` also re-exports the native-pixel stamp and
+  profile API from `torchsky.map.operators.epsf`.
 - Torch-native spectral response plans for conservative rebinning, point
   interpolation, and banded line-spread functions, with adjoints, support,
   flags, and matrix-free covariance. Spectrum and cube methods use these
@@ -125,6 +165,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Two optional header cards are read: `TSVISIT` (exposures that share a
   pointing error) and `TSSHIFTX`, `TSSHIFTY` (a known correction in arcsec
   added to the header positions before anything is fitted).
+- `render_gaussian_items` and `GaussianItemScene` (experimental) accept
+  `pixel_integration="quadrature"`: each fine-grid pixel's cell integral is
+  evaluated with 4x4 Gauss-Legendre nodes instead of the 1/12 pixel^2
+  covariance term, within 2e-4 of the peak down to a width of 0.35 pixels and
+  5e-6 at 0.5 pixels, where the covariance term is off by about 2%. Items on
+  coarser pyramid levels keep the covariance term. `True`/`"variance"` stays
+  the default and `False`/`"none"` point-samples.
 
 - `torchsky.catalogs.match_reciprocal_astrometric` and `ReciprocalMatchResult`:
   pairs that are each other's nearest in Mahalanobis distance within the

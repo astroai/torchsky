@@ -756,7 +756,10 @@ class GaussianItemScene(SceneRepresentation, nn.Module):
             ``sqrt(floor**2 + sigma**2)`` when rendering.  ``None`` means no floor.
         mode: ``"direct"`` or ``"pyramid"`` (see :func:`render_gaussian_items`).
         pixel_integration: approximate the pixel cell integral by adding ``1/12``
-            pixel^2 to the covariance (default); ``False`` point-samples the Gaussian.
+            pixel^2 to the covariance (``True`` or ``"variance"``, default),
+            integrate it with 4x4 Gauss-Legendre nodes (``"quadrature"``, see
+            :func:`render_gaussian_items`), or point-sample the Gaussian (``False`` or
+            ``"none"``).
         chunk_elements: elements (items x patch nodes x K) held per chunk.
         truncation_sigma: patch half-size in larger principal widths.
         patch_cap: largest patch half-size [nodes]; see :func:`render_gaussian_items`

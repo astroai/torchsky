@@ -36,6 +36,7 @@ you can gather any column of either table with them.
 | All pairs, one-to-one, groups, per-row error radii (STILTS modes) | [Crossmatch](crossmatch.md#stilts-style-matching) | `find=` on [`crossmatch_sky`](../reference/catalogs.md#torchsky.catalogs.crossmatch_sky) |
 | k nearest neighbours, all pairs within a radius, neighbour counts | [Crossmatch](crossmatch.md#per-row-radii-nearest-neighbours-and-counts) | [`match_nearest`](../reference/catalogs.md#torchsky.catalogs.match_nearest), [`match_within`](../reference/catalogs.md#torchsky.catalogs.match_within), [`count_within`](../reference/catalogs.md#torchsky.catalogs.count_within) |
 | Reuse one index for many queries | [Crossmatch](crossmatch.md#per-row-radii-nearest-neighbours-and-counts) | [`SkyIndex`](../reference/catalogs.md#torchsky.catalogs.SkyIndex) |
+| Weighted pair counts, angular correlations with jackknife regions, clustering redshifts | [Clustering](clustering.md) | [`angular_pair_counts`](../reference/catalogs.md#torchsky.catalogs.angular_pair_counts), [`clustering_redshift`](../reference/catalogs.md#torchsky.catalogs.clustering_redshift) |
 | Hold columns with frame and epoch; cone, footprint, and frame operations | [Catalog containers](containers.md) | [`Catalog`](../reference/catalogs.md#torchsky.catalogs.Catalog), [`HealpixIndex`](../reference/catalogs.md#torchsky.catalogs.HealpixIndex) |
 | Propagate proper motion to another epoch before matching | [Frames and time](../coordinates/frames.md) | [`CatalogState`](../reference/coords.md#torchsky.coords.CatalogState) |
 
