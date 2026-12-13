@@ -9,6 +9,82 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Neural ePSFs can fit detector-specific trends in selected conditioning
+  variables and integrate rectangular pixel grids with separate axis
+  contractions. Both features retain the common core and wing flux scale.
+
+- Crowded-field discovery and fixed-position photometry can account for
+  the same unresolved stellar light across dithered exposures, including
+  additional correlations learned from calibration residuals. Fixed
+  profiles can return the conditional flux covariance after sky fitting.
+- Iterative stellar fits can update neighbours while holding sky fixed
+  between chosen passes, estimate sky on robustly weighted residuals and
+  return star-subtracted pixels for background learning.
+- Learn shared background templates from batches of calibration patches
+  with optional matched-filter removal of bright stars. The modes feed
+  the native crowded-field fitter directly.
+- Crowded-field detection and photometry can profile structured background
+  templates across native exposures together with per-visit offsets and
+  blended stellar fluxes.
+
+- Joint scene and background profiling fits overlapping sources and
+  shared sky terms from the same pixels. It propagates common background
+  uncertainty into correlations between the fitted sources.
+- Batched stellar flux fits propagate the covariance of an independently
+  measured sky plane. Optional profile modes fit local shifts and shape
+  errors while preserving stamp flux. Huber weighting can reduce the
+  influence of unusually large pixel residuals.
+- Batched local sky planes for masked calibration-star cutouts, with
+  inverse-variance weighting, outlier clipping, and coefficient covariance.
+- Empirical neural PSFs can start from a calibration mass grid and learn
+  scaled corrections to the core and faint wings with `reference_mass_yx`.
+- A pixel-integrated Cauchy response for extended power-law PSF wings,
+  including finite-aperture flux loss and gradients in scale and position.
+- Native-pixel surface-brightness fluctuation likelihood for small patches
+  with shared unresolved stars across masked dithers, exposure-specific
+  PSFs and gradients in the PSF and fluctuation flux.
+- Exposure and wavelength quadrature for source-conditioned native PSFs,
+  with field dependence evaluated along each source trajectory.
+- Response ensembles for crowded-field discovery and photometry using a
+  shared scene and mean profiled pixel loss across plausible native PSFs.
+- Native pixel integration for rotated elliptical Gaussians and shared
+  Gaussian mixture templates with continuous source-position deformation.
+- Data-only neural ePSFs with exact spline-pixel integration, detector
+  coordinates and optional external conditioning. An optional coarse wing
+  grid learns a wider response alongside the finely sampled core. Mosaic
+  fits can share focal-plane shape modes with shrinkable detector offsets
+  and start from a calibrated Gaussian core width.
+- Opt-in split, merge and removal proposals for native-pixel crowding,
+  including the discovery passes of joint spline calibration.
+
+- Bilinear detector-position spline ePSFs for native-pixel crowded-field
+  calibration and rendering, and interpolation between monochromatic native
+  response calibrations before wavelength integration.
+- Stationary initialization and optional corner-mass regularization for
+  crowded-field bilinear spline ePSF calibration.
+- Exposure-level ePSF adaptation from disjoint native calibration stamps,
+  with shared pointing correction, profiled flux scale and optional shape fit.
+- Conservative integration of sampled optical PSFs into physical pixels,
+  with a throughput-preserving hybrid shape correction.
+- Differentiable conditional CCD charge transfer with trap occupancy,
+  overscan and charge accounting, and finite source responses evaluated
+  against a complete scene.
+- Differentiable, conservative brighter-fatter reference for time-resolved
+  CCD collection and an opt-in preceding-frame context for learned detector
+  residuals.
+
+- Native-pixel crowded-field discovery and shared spline ePSF calibration
+  across dithered exposures, with continuous centroid refinement. The PSF
+  operators include explicit wavelength and shutter quadrature and local
+  Gaussian diagnostics for flux and other science measurements.
+- Experimental node-resolved chromatic PSFs in `fit_sky`, with optional
+  source-position weighting of detector-corner kernels and monochromatic
+  kernel readouts.
+- Differentiable monochromatic pupil propagation with optical path errors,
+  off-axis sources, complex focal-plane masks, and Lyot stops.
+- Differentiable angular-spectrum propagation with exact scalar Helmholtz
+  phase at each sampled spatial frequency and evanescent decay.
+
 - Torch-native spectral response plans for conservative rebinning, point
   interpolation, and banded line-spread functions, with adjoints, support,
   flags, and matrix-free covariance. Spectrum and cube methods use these

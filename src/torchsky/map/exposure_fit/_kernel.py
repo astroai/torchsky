@@ -5,7 +5,10 @@
   l(v, h) = FiLM-MLP( enc(v); h ),   enc = multi-scale log-radius x angle encoding (LogPolarEncoding)
   Z       = sum over the RENDERING quadrature of exp(l) * window * cell area   (unit integral, F7)
 
-  h = hbar(lambda_pivot, filter input, instrument) + tau_exp z_e,        z_e ~ N(0, I)
+  h = hbar(lambda, filter input, instrument) + tau_exp z_e,        z_e ~ N(0, I)
+
+For the pivot baseline, lambda is the filter pivot at every node. The spatial mode adds a detector-specific code to each corner
+and blends the resulting normalised kernels at the source position.
 
 tau is the amplitude of the per-exposure variability in code space; tau = 0 freezes it.  The filter enters as an INPUT: either its published
 transmission curve sampled on a fixed log-lambda grid (`curve`) or a learned token (`token`).
@@ -180,6 +183,7 @@ class Codes(nn.Module):
         filter_input="curve",
         dh=16,
         hidden=64,
+        spatial=False,
     ):
         super().__init__()
         self.dh, self.filter_input = dh, filter_input
@@ -194,6 +198,9 @@ class Codes(nn.Module):
             nn.Embedding(n_det, 8), mlp(8 + 10, hidden, dh, 2), mlp(5 + 4, 32, dh, 2)
         )  # code of the detector position (deleted)
         self.z = nn.Parameter(torch.zeros(n_exp, dh))
+        self.corner_offsets = (
+            nn.Parameter(torch.zeros(n_det, 4, dh)) if spatial else None
+        )
 
     def filt(self, f_idx):
         if self.filter_input == "curve":

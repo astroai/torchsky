@@ -170,8 +170,46 @@ tier = "experimental"
 related = ["models/likelihoods.md"]
 
 [[namespace]]
+name = "torchsky.map.operators.brighter_fatter"
+slug = "map-operators-brighter-fatter"
+tier = "experimental"
+related = ["models/psf-conventions.md"]
+
+[[namespace]]
+name = "torchsky.map.operators.charge_transfer"
+slug = "map-operators-charge-transfer"
+tier = "experimental"
+related = ["models/psf-conventions.md"]
+
+[[namespace]]
 name = "torchsky.map.operators.epsf"
 slug = "map-operators-epsf"
+tier = "experimental"
+related = ["models/psf-conventions.md"]
+
+[[module]]
+name = "torchsky.map.operators.background"
+slug = "map-operators-background"
+tier = "experimental"
+related = ["models/psf-conventions.md"]
+members = ["fit_local_background_planes", "LocalBackgroundFit", "learn_background_templates"]
+
+[[module]]
+name = "torchsky.map.operators.stellar_photometry"
+slug = "map-operators-stellar-photometry"
+tier = "experimental"
+related = ["models/psf-conventions.md"]
+members = ["fit_stellar_fluxes", "stellar_shape_modes", "StellarFluxFit", "profile_scene_background", "SceneBackgroundFit", "fit_iterative_stellar_scene", "IterativeStellarFit"]
+
+[[namespace]]
+name = "torchsky.map.operators.affine_psf"
+slug = "map-operators-affine-psf"
+tier = "experimental"
+related = ["models/psf-conventions.md"]
+
+[[namespace]]
+name = "torchsky.map.operators.empirical_psf"
+slug = "map-operators-empirical-psf"
 tier = "experimental"
 related = ["models/psf-conventions.md"]
 
@@ -181,6 +219,19 @@ slug = "map-operators-lensing"
 tier = "experimental"
 related = ["models/scenes.md"]
 intro = "Opt-in weak-lensing magnification operators: convergence to magnification under an explicit linear or exponential law, flux magnification, size dilation, and magnification bias. Import from this module; `torchsky.map.operators` does not re-export them."
+
+[[namespace]]
+name = "torchsky.map.operators.waveoptics"
+slug = "map-operators-waveoptics"
+tier = "experimental"
+related = ["models/psf-conventions.md"]
+intro = "Differentiable monochromatic pupil propagation and coherent focal-plane masks and Lyot stops."
+
+[[namespace]]
+name = "torchsky.map.operators.psf_optical"
+slug = "map-operators-psf-optical"
+tier = "experimental"
+related = ["models/psf-conventions.md"]
 
 [[namespace]]
 name = "torchsky.map.operators.nuisance"

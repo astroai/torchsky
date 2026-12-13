@@ -32,7 +32,7 @@ reference pages carry the contracts.
 | Namespace | Tier | Names | Reference |
 |---|---|---|---|
 | `torchsky` | core | 23 | [reference](torchsky.md) |
-| `torchsky.catalogs` | core | 55 | [reference](catalogs.md) |
+| `torchsky.catalogs` | core | 67 | [reference](catalogs.md) |
 | `torchsky.coords` | core | 16 | [reference](coords.md) |
 | `torchsky.cosmology` | core | 21 | [reference](cosmology.md) |
 | `torchsky.extinction` | core | 18 | [reference](extinction.md) |
@@ -62,12 +62,18 @@ reference pages carry the contracts.
 | `torchsky.map.field.source_quadrature` | experimental | 3 | [reference](map-field-source-quadrature.md) |
 | `torchsky.map.field.source_quadrature_read` | experimental | 2 | [reference](map-field-source-quadrature-read.md) |
 | `torchsky.map.likelihood` | experimental | 4 | [reference](map-likelihood.md) |
-| `torchsky.map.operators.continuous_response` | experimental | 3 | [reference](map-operators-continuous-response.md) |
-| `torchsky.map.operators.detector_response` | experimental | 4 | [reference](map-operators-detector-response.md) |
-| `torchsky.map.operators.epsf` | experimental | 6 | [reference](map-operators-epsf.md) |
+| `torchsky.map.operators.affine_psf` | experimental | 3 | [reference](map-operators-affine-psf.md) |
+| `torchsky.map.operators.brighter_fatter` | experimental | 3 | [reference](map-operators-brighter-fatter.md) |
+| `torchsky.map.operators.charge_transfer` | experimental | 3 | [reference](map-operators-charge-transfer.md) |
+| `torchsky.map.operators.continuous_response` | experimental | 4 | [reference](map-operators-continuous-response.md) |
+| `torchsky.map.operators.detector_response` | experimental | 5 | [reference](map-operators-detector-response.md) |
+| `torchsky.map.operators.empirical_psf` | experimental | 1 | [reference](map-operators-empirical-psf.md) |
+| `torchsky.map.operators.epsf` | experimental | 11 | [reference](map-operators-epsf.md) |
 | `torchsky.map.operators.lensing` | experimental | 5 | [reference](map-operators-lensing.md) |
-| `torchsky.map.operators.nuisance` | experimental | 2 | [reference](map-operators-nuisance.md) |
+| `torchsky.map.operators.nuisance` | experimental | 4 | [reference](map-operators-nuisance.md) |
 | `torchsky.map.operators.pixel_calibration` | experimental | 1 | [reference](map-operators-pixel-calibration.md) |
+| `torchsky.map.operators.psf_optical` | experimental | 2 | [reference](map-operators-psf-optical.md) |
+| `torchsky.map.operators.waveoptics` | experimental | 3 | [reference](map-operators-waveoptics.md) |
 | `torchsky.map.query` | experimental | 2 | [reference](map-query.md) |
 | `torchsky.map.solvers` | experimental | 18 | [reference](map-solvers.md) |
 | `torchsky.scene` | experimental | 38 | [reference](scene.md) |
@@ -79,6 +85,8 @@ reference pages carry the contracts.
 |---|---|---|
 | `torchsky.sphere.compat` | compatibility | [reference](sphere-compat.md) |
 | `torchsky.sphere.healpix` | core | [reference](sphere-healpix.md) |
+| `torchsky.map.operators.background` | experimental | [reference](map-operators-background.md) |
+| `torchsky.map.operators.stellar_photometry` | experimental | [reference](map-operators-stellar-photometry.md) |
 | `torchsky.map.operators.noise` | experimental | [reference](map-operators-noise.md) |
 
 Every public name in these namespaces is listed exactly once. The

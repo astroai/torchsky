@@ -390,6 +390,7 @@ def training_records(fit, observations) -> tuple[list, str]:
                 valid=rec.valid.to(dev),
                 X=rec.X.to(dev),
                 Y=rec.Y.to(dev),
+                detector_wcs=rec.wcs_on(dev) if op.spatial_psf else rec.detector_wcs,
             )
         )
     if len(units) > 1:

@@ -6,7 +6,8 @@ import torch
 import torch.nn.functional as F
 
 from torchsky.map.exposure_fit._items import ItemSky, RBFBasis
-from torchsky.map.exposure_fit._render import correlate_same
+from torchsky.map.exposure_fit._render import Levels, correlate_same, render_fft_batch
+from torchsky.map.exposure_fit._response import detector_corner_weights
 
 
 def test_correlate_same_matches_direct_convolution():
@@ -33,6 +34,47 @@ def test_correlate_same_adjoint():
         x * correlate_same(y, ker.flip(-2, -1))
     ).sum()  # adjoint of correlation with an odd kernel: correlation with the flipped kernel
     assert abs(float(lhs - rhs)) < 1e-10 * max(1.0, abs(float(lhs)))
+
+
+def test_source_weighted_chromatic_transport_preserves_flux_at_equal_incident_counts():
+    class DeltaSky:
+        pitch = 1.0
+        x0 = 0.0
+
+        def sample_coeffs(self, amplitudes, x, y):
+            return amplitudes[:, None, None] * ((x == 0) & (y == 0))
+
+    # At the source, the left and right corners each get half the flux.
+    # The second wavelength gives the right-hand corner a shifted response.
+    levels = Levels(p_r=1, factor=2, n_h=1, r_ext=1)
+    amplitude = torch.ones(1, dtype=torch.float64, requires_grad=True)
+    kernels = torch.zeros((1, 4, 2, 3, 3), dtype=amplitude.dtype)
+    kernels[..., 1, 1] = 1
+    kernels[0, [1, 3], 1, 1, 1] = 0
+    kernels[0, [1, 3], 1, 1, 0] = 1
+    axis = torch.arange(-3.0, 5.0, dtype=amplitude.dtype)
+    positions = torch.stack((axis, torch.zeros_like(axis)), -1)
+
+    def weights(x, y):
+        return detector_corner_weights(torch.stack((x, y), -1)).movedim(-1, 0)
+
+    output = render_fft_batch(
+        DeltaSky(),
+        amplitude,
+        amplitude.new_ones((1, 2, 1)),
+        levels,
+        [kernels],
+        None,
+        positions[None, None].expand(1, 2, -1, -1),
+        source_weights=[weights],
+    )[0]
+    expected = torch.zeros_like(output)
+    expected[0, 3] = 1
+    expected[1, 3:5] = 0.5
+    torch.testing.assert_close(output, expected, atol=1e-12, rtol=0)
+    torch.testing.assert_close(
+        torch.autograd.grad(output.sum(), amplitude)[0], amplitude.new_tensor([2])
+    )
 
 
 def _one_item_sky(N, x, y, a, th, K=3):

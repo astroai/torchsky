@@ -9,6 +9,7 @@ No pixel covariance or implicit information-restoring regularizer is formed.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 import math
 
 import torch
@@ -16,6 +17,93 @@ from torch import Tensor
 
 
 PrecisionAction = Callable[[Tensor], Tensor]
+
+
+@dataclass(frozen=True)
+class LocalGaussianQueryUncertainty:
+    """Local standard errors, estimability and rank for linearized queries.
+
+    `standard_error` is infinite for a query with a component outside the
+    retained row space. `null_gradient_norm` measures that component in
+    the supplied parameter coordinates. `singular_values` are those of the
+    whitened measurement Jacobian, before applying the rank cutoff.
+    """
+
+    standard_error: Tensor
+    estimable: Tensor
+    null_gradient_norm: Tensor
+    singular_values: Tensor
+    rank: int
+
+
+@torch.no_grad()
+def local_gaussian_query_uncertainty(
+    whitened_jacobian: Tensor, query_gradients: Tensor, *, rcond: float | None = None
+) -> LocalGaussianQueryUncertainty:
+    """Profile all free local directions for each scalar science measurement.
+
+    Pass the whitened derivative of the native mean with respect to *all*
+    fitted parameters, shaped [measurements, parameters], and the gradients of
+    the requested fluxes, separations or other scalar quantities, [queries,
+    parameters]. For independent fixed Gaussian noise divide each Jacobian
+    row by its measurement standard deviation. Independent calibration data
+    add their own whitened rows. Including columns for the fitted sky, PSF
+    and registration propagates their local degeneracies into each query.
+
+    For an estimable gradient g, the variance is ||diag(1/s) V.T g||²
+    in the retained right-singular subspace of the Jacobian. Relative rank
+    cutoff `rcond` defaults to eps * max(matrix dimensions). Scale parameters
+    to meaningful units before interpreting singular values. A separate
+    floating-point projection tolerance tests membership in the retained
+    space. Missing constraints yield infinite standard error for affected
+    queries, including in underdetermined systems.
+
+    This dense diagnostic is meant for bounded blends or calibration patches
+    and returns detached tensors. It assumes a fixed source list, an interior
+    solution and a valid local linearization. Selection, model error and
+    nonlinear boundaries require independent coverage tests. MPS uses a CPU
+    factorization and returns diagnostics on the input device.
+    """
+    if whitened_jacobian.ndim != 2 or whitened_jacobian.shape[1] == 0:
+        raise ValueError(
+            "whitened_jacobian must have shape [measurements, parameters] with positive parameter count"
+        )
+    if whitened_jacobian.dtype not in (torch.float32, torch.float64):
+        raise ValueError("whitened_jacobian must have float32 or float64 dtype")
+    if (
+        query_gradients.ndim != 2
+        or query_gradients.shape[1] != whitened_jacobian.shape[1]
+        or query_gradients.dtype != whitened_jacobian.dtype
+        or query_gradients.device != whitened_jacobian.device
+    ):
+        raise ValueError(
+            "query_gradients must have shape [queries, parameters] on the Jacobian dtype and device"
+        )
+    if not bool(torch.isfinite(whitened_jacobian).all()) or not bool(
+        torch.isfinite(query_gradients).all()
+    ):
+        raise ValueError("Jacobian and query gradients must be finite")
+    eps = torch.finfo(whitened_jacobian.dtype).eps
+    if rcond is None:
+        rcond = eps * max(whitened_jacobian.shape)
+    if not math.isfinite(rcond) or not 0 <= rcond < 1:
+        raise ValueError("rcond must be finite in [0,1)")
+    device = whitened_jacobian.device
+    jac = whitened_jacobian.cpu() if device.type == "mps" else whitened_jacobian
+    _, singular, vh = torch.linalg.svd(jac, full_matrices=False)
+    rank = int((singular > rcond * singular[:1]).sum().item())
+    basis = vh[:rank].to(device)
+    singular = singular.to(device)
+    coordinates = query_gradients @ basis.mT
+    null_norm = torch.linalg.vector_norm(query_gradients - coordinates @ basis, dim=-1)
+    tolerance = (
+        eps * max(1, jac.shape[1]) * torch.linalg.vector_norm(query_gradients, dim=-1)
+    )
+    estimable = null_norm <= tolerance
+    error = torch.linalg.vector_norm(coordinates / singular[:rank], dim=-1)
+    return LocalGaussianQueryUncertainty(
+        torch.where(estimable, error, torch.inf), estimable, null_norm, singular, rank
+    )
 
 
 class _NuisancePrecision:
@@ -327,4 +415,9 @@ class CalibratedNuisancePrecision(_NuisancePrecision):
         )
 
 
-__all__ = ["ProfiledNuisancePrecision", "CalibratedNuisancePrecision"]
+__all__ = [
+    "CalibratedNuisancePrecision",
+    "LocalGaussianQueryUncertainty",
+    "ProfiledNuisancePrecision",
+    "local_gaussian_query_uncertainty",
+]

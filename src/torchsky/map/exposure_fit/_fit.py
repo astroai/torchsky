@@ -268,9 +268,9 @@ def warm_kernel(model, cfg, filt_info, log=print):
             )
             mo = 0.5 / (math.pi * rw**2) * (1 + (r[None] / rw) ** 2) ** -1.5
             tgt = torch.log(0.85 * g + 0.15 * mo + 1e-12)
-            fq = torch.full((lam.numel(),), f, device=model.dev, dtype=torch.long)
-            iq = torch.full_like(fq, int(inf["inst"]))
-            h = model.codes.hbar_at(model.piv[f].expand(lam.numel()), fq, iq)
+            fi = torch.as_tensor(f, device=model.dev)
+            ii = torch.as_tensor(int(inf["inst"]), device=model.dev)
+            h = model.kernel_codes(fi, ii)
             lg = model.net(feats, h)
             loss = loss + ((lg - tgt) ** 2).mean()
         # filt_info has one entry per filter of a non-empty exposure list, so the sum above has at least one tensor term

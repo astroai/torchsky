@@ -5,9 +5,28 @@ import torch
 
 from torchsky.map.operators.detector_response import (
     LinearDetectorResponse,
+    finite_source_pixel_response,
     integrated_detector_moments,
     integrated_photoelectron_mean,
 )
+
+
+def test_finite_response_captures_scene_dependent_charge_exchange() -> None:
+    bright = torch.tensor([60.0, 1.0], dtype=torch.float64, requires_grad=True)
+    source = bright.new_tensor([0.0, 1.0])
+    flux = 2.5
+
+    def predict(charge):
+        transfer = 0.001 * charge[0] * charge[1]
+        return charge + charge.new_tensor([-1.0, 1.0]) * transfer
+
+    response = finite_source_pixel_response(predict, bright, source, flux)
+    torch.testing.assert_close(response, bright.new_tensor([-0.06, 1.06]))
+    torch.testing.assert_close(response.sum(), bright.new_tensor(1.0))
+    derivative = torch.autograd.grad(response[0], bright)[0]
+    torch.testing.assert_close(derivative, bright.new_tensor([-0.001, 0.0]))
+    with pytest.raises(ValueError, match="positive finite scalar"):
+        finite_source_pixel_response(predict, bright, source, 0)
 
 
 def _linear(matrix: torch.Tensor, shape: tuple[int, ...]) -> LinearDetectorResponse:

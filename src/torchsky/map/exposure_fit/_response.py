@@ -4,7 +4,7 @@ d_e(xi) = (1/Q) sum_q exp(gamma_e(lambda_q)) c_q(xi) + B_e(xi) + n_e(xi)
 c_q(xi) = int d^2u k_e(u; lambda_q) s(Omega_e(xi) + u, lambda_q)          (render.py)
 Omega_e(xi) = x'(xi) + M_e x'(xi) + t_e,    x' = X_wcs(xi) + shift0_e
 gamma_e(lambda) = gbar(lambda, filter input, instrument) + tau_ge u_e  -  m(lambda)                    (m = gauge projection, F17)
-k_e: kernel code h = hbar(lambda_pivot, filter input, instrument) + tau_ke z_e   (kernel.py)
+k_e: kernel code h = hbar(lambda, filter input, instrument) + tau_ke z_e, with optional source-position dependence (kernel.py)
 B_e(xi) = sum_6 b_ej P_j(xi) + rows_e[row] + cols_e[col] (stripes, where the instrument declares them)
 sigma^2 = (sigma_pipe exp(h_sigma[det, filter]))^2 + (f_floor[channel] |S|)^2
 """
@@ -12,6 +12,7 @@ sigma^2 = (sigma_pipe exp(h_sigma[det, filter]))^2 + (f_floor[channel] |S|)^2
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 import numpy as np
 import torch
@@ -30,6 +31,7 @@ from ._kernel import (
     lam_feats,
     mlp,
 )
+from ._observations import tangent_to_detector
 from ._render import (
     Levels,
     kernel_level_values,
@@ -41,6 +43,13 @@ from ._render import (
 LATTICE = torch.tensor(
     [[x, y] for y in (-0.8, 0.0, 0.8) for x in (-0.8, 0.0, 0.8)], dtype=torch.float32
 )
+_DETECTOR_CORNERS = ((-1, -1), (1, -1), (-1, 1), (1, 1))
+
+
+def detector_corner_weights(xi):
+    """Bilinear weights in normalized (col, row) order, held at the chip edge outside it."""
+    x, y = ((xi.clamp(-1, 1) + 1) * 0.5).unbind(-1)
+    return torch.stack([(1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y], -1)
 
 
 def legendre6(xi):
@@ -94,6 +103,15 @@ class FieldOperator(nn.Module):
         stripes (bool), plus inst_info [{name, diameter_m}], chan_pixel_arcsec, n_det, n_inst, n_chan, det_names."""
         super().__init__()
         self.cfg, self.fset, self.dev = cfg, fset, dev
+        self.psf_mode = getattr(cfg, "psf_mode", "pivot")
+        self.spatial_psf = self.psf_mode == "chromatic_spatial"
+        if self.spatial_psf and torch.device(dev).type not in ("cpu", "cuda"):
+            raise ValueError(
+                "chromatic_spatial PSF requires float64 WCS on CPU or CUDA"
+            )
+        self.kc_on = bool(int(getattr(cfg, "kernel_centroid_gauge", 0) or 0))
+        if self.kc_on and self.psf_mode != "pivot":
+            raise ValueError("kernel_centroid_gauge requires the pivot PSF mode")
         E = len(meta["filt"])
         self.E = E
 
@@ -120,6 +138,12 @@ class FieldOperator(nn.Module):
             [int(x) for x in meta["chan"]],
         )  # host copies: no device syncs in hot paths
         self.l_shape = [tuple(int(v) for v in x) for x in meta["det_shape"]]
+        if self.spatial_psf and any(min(shape) < 2 for shape in self.l_shape):
+            raise ValueError(
+                "chromatic_spatial PSF requires a two-dimensional detector"
+            )
+        if self.spatial_psf and cfg.amplitude == "free":
+            raise ValueError("chromatic_spatial PSF requires normalized kernels")
         self.meta = meta
         lam, w, curves, piv = fset.tensors(dev)
         self.register_buffer("lam", lam)  # (nf, Q)
@@ -178,7 +202,14 @@ class FieldOperator(nn.Module):
         )
         self.net = KernelNet(enc, dh=cfg.dh, hidden=cfg.k_hidden, layers=cfg.k_layers)
         self.codes = Codes(
-            len(fset), n_inst, n_det, E, curves, cfg.filter_input, dh=cfg.dh
+            len(fset),
+            n_inst,
+            n_det,
+            E,
+            curves,
+            cfg.filter_input,
+            dh=cfg.dh,
+            spatial=self.spatial_psf,
         )
         # ---- throughput (log) relative to T/(lambda N)
         self.gbar = mlp(9 + 16 + 4, 32, 1, 2, zero_last=True)
@@ -288,7 +319,6 @@ class FieldOperator(nn.Module):
         self.register_buffer("blur_r2", r2, persistent=False)
         self.register_buffer("blur_logw", -0.5 * r2 / Rw**2, persistent=False)
         # ---- kernel-centroid gauge (F43, kernel_centroid_gauge): nothing is made when it is off, so the default path is unchanged
-        self.kc_on = bool(int(getattr(cfg, "kernel_centroid_gauge", 0) or 0))
         if self.kc_on:
             self._init_kernel_centroid(meta, fpix, fdiam)
 
@@ -312,12 +342,21 @@ class FieldOperator(nn.Module):
 
     # ------------------------------------------------------------------ blur gauge
     def mean_codes(self, f):
-        """Mean kernel code of filter f (the code at its pivot wavelength, z = 0) at every lambda node: (Q, dh)."""
+        """Base kernel code of filter f at each lambda node (Q, dh), with zero exposure and spatial effects."""
         f = torch.as_tensor(f, device=self.dev)
-        Q = self.fset.Q
         ins = self.e_inst[(self.e_filt == f).nonzero()[0, 0]]
-        fq, iq = f.expand(Q), ins.expand(Q)
-        return self.codes.hbar_at(self.piv[f].expand(Q), fq, iq)
+        return self.kernel_codes(f, ins)
+
+    def kernel_codes(self, f, ins, e=None, *, wavelengths=None):
+        """Wavelength codes (Q, dh), with the exposure effect when a row is supplied."""
+        lam = self.lam[f] if wavelengths is None else wavelengths
+        if self.psf_mode == "pivot":
+            lam = self.piv[f].expand(lam.shape)
+        h = self.codes.hbar_at(lam, f.expand(lam.shape), ins.expand(lam.shape))
+        tk = self.tau("k_exp")
+        if e is not None and tk is not None:
+            h = h + tk * self.codes.z[e][None]
+        return h
 
     def blur_moment(self, dil=1.0, f=None):
         """Core second moment (Gaussian window of width 2 sqrt(floor)) of the mean kernel of filter f (default: the blur reference), averaged
@@ -555,9 +594,16 @@ class FieldOperator(nn.Module):
 
     # ------------------------------------------------------------------ components at points of one exposure
     def codes_at(self, e, xi, P):
-        """Kernel codes for exposure e at normalised positions xi (M, 2): (Q, M, dh)."""
+        """Kernel codes at normalised detector positions (Q, M, dh). Spatial rendering evaluates these only at the chip corners."""
         f, ins = self.e_filt[e], self.e_inst[e]
         Q, M = self.fset.Q, xi.shape[0]
+        if self.psf_mode != "pivot":
+            h = self.kernel_codes(f, ins, e)[:, None].expand(Q, M, -1)
+            if self.spatial_psf:
+                assert self.codes.corner_offsets is not None
+                offsets = self.codes.corner_offsets[self.e_det[e]]
+                h = h + (detector_corner_weights(xi) @ offsets)[None]
+            return h
         fq = f.expand(Q)
         iq = ins.expand(Q)
         h = self.codes.hbar_at(self.piv[f].expand(Q), fq, iq)  # (Q, dh) pivot code
@@ -604,6 +650,35 @@ class FieldOperator(nn.Module):
         )
         return x + Mx + a[4:6]
 
+    def source_weights(self, e, pix) -> Callable:
+        """Compute the four source-side PSF weights at a rendering level's sky grid."""
+        if "detector_wcs" not in pix:
+            raise ValueError("chromatic_spatial PSF requires the exposure's header WCS")
+        wcs = pix["detector_wcs"]
+        a = (self.affine[e] * self.aff_scale).to(torch.float64)
+        matrix = a[:4].view(2, 2)
+        inv = torch.linalg.inv(torch.eye(2, device=a.device, dtype=a.dtype) + matrix)
+        origin = a.new_tensor(pix.get("c0", (0.0, 0.0)))
+        if self.aff_ref is not None:
+            origin = origin - self.aff_ref[e]
+        shift = a[4:6] + matrix @ origin
+        cut_y, cut_x = pix["cut0"]
+        cut_origin = a.new_tensor((cut_x, cut_y))
+        # Convert back to whole-chip pixels before forming the weight for each source.
+        extent = self.e_shape[e].flip(0) - 1
+
+        def weights(X, Y):
+            sky = torch.stack([X, Y], -1).to(a.dtype)
+            tangent = (sky - shift) @ inv.T - self.shift0[e]
+            pixel = tangent_to_detector(wcs, tangent) + cut_origin
+            return (
+                detector_corner_weights(2 * pixel / extent - 1)
+                .movedim(-1, 0)
+                .to(X.dtype)
+            )
+
+        return weights
+
     def et(self, e):
         """Device scalar index tensor of exposure e (an int), made once: no host-to-device copy per patch and step."""
         if not isinstance(e, (int, np.integer)):
@@ -634,9 +709,43 @@ class FieldOperator(nn.Module):
             self.l_chan[int(e)] if isinstance(e, int) else int(self.e_chan[e])
         ]
 
+    def detector_frame_levels(self, levels):
+        if self.cfg.render_frame != "detector":
+            return ()
+        return tuple(
+            lvl
+            for lvl in range(levels.L + 1)
+            if not pooled_level(levels, self.sky.pitch, lvl)
+        )
+
     # ------------------------------------------------------------------ kernels at region nodes
     def node_kernels(self, e, xi_nodes, P):
-        """Discrete level kernels for the region nodes of exposure e: list over levels of (n, Q, kh, kw)."""
+        """Discrete kernels (n, Q, kh, kw) at n detector positions. For a spatial PSF logZ is per corner."""
+        if self.psf_mode != "pivot":
+            lv = self.levels_of(e)
+            nodes = (
+                xi_nodes.new_tensor(_DETECTOR_CORNERS)
+                if self.spatial_psf
+                else xi_nodes[:1]
+            )
+            h = self.codes_at(e, nodes, P).permute(1, 0, 2)
+            Ks, logZ = kernel_level_values_grouped(
+                self.net,
+                lv,
+                self.e_R[e][None],
+                h.flatten(0, 1)[None],
+                amp_free=(self.amp == "free"),
+                ckpt=bool(self.cfg.ckpt_kernel),
+                dil=P.get("dil"),
+                det_frame=self.detector_frame_levels(lv),
+            )
+            Ks = [K[0].unflatten(0, (h.shape[0], self.fset.Q)) for K in Ks]
+            if self.spatial_psf:
+                w = detector_corner_weights(xi_nodes)
+                Ks = [torch.einsum("nm,mqij->nqij", w, K) for K in Ks]
+            else:
+                Ks = [K.expand(xi_nodes.shape[0], -1, -1, -1) for K in Ks]
+            return Ks, logZ[0].view(h.shape[0], self.fset.Q)
         h = self.codes_at(e, xi_nodes, P)  # (Q, n, dh)
         Q, n, dh = h.shape
         Ks, logZ = kernel_level_values(
@@ -679,6 +788,7 @@ class FieldOperator(nn.Module):
         for ch, ks in groups.items():
             lv = self.levels_ch[ch]
             poss, wts, codes, Rs, Phis, nps = [], [], [], [], [], []
+            source_weights = []
             for k in ks:
                 e, pix = items[k]
                 e_t = self.et(e)
@@ -687,16 +797,27 @@ class FieldOperator(nn.Module):
                 )
                 if self.kc_on:  # kernel-centroid gauge (F43): the kernel moved by d_c in the detector frame = every read position moved by R_e d_c
                     pos = pos + self.e_R[e_t] @ self.kc_off[self.kc_class_host[e]]
-                ny, nx = self.l_shape[e]
-                nodes, w = region_nodes(
-                    pix["xi_px"], (ny, nx), region, bounds=pix.get("bounds")
-                )
-                xin = torch.stack(
-                    [nodes[:, 0] / (nx - 1) * 2 - 1, nodes[:, 1] / (ny - 1) * 2 - 1], -1
-                ).float()
+                if self.spatial_psf:
+                    xin = pos.new_tensor(_DETECTOR_CORNERS)
+                    source_weights.append(self.source_weights(e_t, pix))
+                elif self.psf_mode == "chromatic":
+                    xin = pos.new_zeros(1, 2)
+                    wts.append(pos.new_ones(1, pos.shape[1]))
+                else:
+                    ny, nx = self.l_shape[e]
+                    nodes, w = region_nodes(
+                        pix["xi_px"], (ny, nx), region, bounds=pix.get("bounds")
+                    )
+                    xin = torch.stack(
+                        [
+                            nodes[:, 0] / (nx - 1) * 2 - 1,
+                            nodes[:, 1] / (ny - 1) * 2 - 1,
+                        ],
+                        -1,
+                    ).float()
+                    wts.append(w)
                 codes.append(self.codes_at(e_t, xin, P).permute(1, 0, 2))  # (n, Q, dh)
                 poss.append(pos)
-                wts.append(w)
                 Rs.append(self.e_R[e_t])
                 Phis.append(self.Phi[self.l_filt[e]])
                 nps.append(pos.shape[1])
@@ -705,13 +826,17 @@ class FieldOperator(nn.Module):
             Cb = torch.stack(
                 [torch.cat([c, c[:1].expand(nmax - c.shape[0], -1, -1)]) for c in codes]
             )  # (B, nmax, Q, dh)
-            Wb = torch.stack(
-                [
-                    torch.nn.functional.pad(
-                        w, (0, Npm - w.shape[1], 0, nmax - w.shape[0])
-                    )
-                    for w in wts
-                ]
+            Wb = (
+                None
+                if self.spatial_psf
+                else torch.stack(
+                    [
+                        torch.nn.functional.pad(
+                            w, (0, Npm - w.shape[1], 0, nmax - w.shape[0])
+                        )
+                        for w in wts
+                    ]
+                )
             )  # (B, nmax, Npm)
             Pb = torch.stack(
                 [
@@ -719,15 +844,7 @@ class FieldOperator(nn.Module):
                     for p_ in poss
                 ]
             )  # (B, Q, Npm, 2)
-            det_frame = (
-                tuple(
-                    lvl
-                    for lvl in range(lv.L + 1)
-                    if not pooled_level(lv, self.sky.pitch, lvl)
-                )
-                if self.cfg.render_frame == "detector"
-                else ()
-            )
+            det_frame = self.detector_frame_levels(lv)
             Rb = torch.stack(Rs)
             Ks, _ = kernel_level_values_grouped(
                 self.net,
@@ -752,6 +869,7 @@ class FieldOperator(nn.Module):
                 shift0=sh,
                 Rs=Rb,
                 det_frame=det_frame,
+                source_weights=source_weights if self.spatial_psf else None,
             )
             for b, k in enumerate(ks):
                 e, pix = items[k]
@@ -934,6 +1052,8 @@ class FieldOperator(nn.Module):
                 self.tau.mode[ax] = "off"
                 K0 = self.node_kernels(e, xi, P)[0][0]
                 self.tau.mode[ax] = saved[ax]
+                if not self.spatial_psf:
+                    K1, K0 = K1[:1], K0[:1]
                 num += float(((K1 - K0) ** 2).sum())
                 den += float((K1**2).sum())
             out[ax] = math.sqrt(num / max(den, 1e-30))

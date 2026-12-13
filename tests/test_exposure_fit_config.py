@@ -31,6 +31,7 @@ PUBLIC_DEFAULTS = {
     "patch_size": 2.5,
     "seed": 0,
     "device": "auto",
+    "psf_mode": "pivot",
 }
 
 INTERNAL_DEFAULTS = {
@@ -185,6 +186,7 @@ def test_round_trip_and_frozen():
         {"device": "banana"},
         {"device": 3},
         {"steps": True},
+        {"psf_mode": "unknown"},
     ],
 )
 def test_validation_errors(bad):

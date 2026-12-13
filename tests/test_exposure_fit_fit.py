@@ -1,6 +1,7 @@
 """fit_sky on a tiny synthetic field: shapes, finite values, falling loss, save/load, prediction, placeholders, private path."""
 
 import math
+from dataclasses import replace
 from types import MappingProxyType
 
 import pytest
@@ -157,6 +158,38 @@ def test_save_load_round_trip_gives_identical_predictions(public_fit, tmp_path):
         (tmp_path / "bad").mkdir()
         (tmp_path / "bad" / "manifest.json").write_text('{"format": "other"}')
         SkyFit.load(tmp_path / "bad")
+
+
+@pytest.mark.parametrize("mode", ["chromatic", "chromatic_spatial"])
+def test_chromatic_fit_predicts_and_reloads_native_pixels(mode, monkeypatch, tmp_path):
+    torch.set_num_threads(1)
+    small = MappingProxyType({**cfgmod._INTERNAL_SETTINGS, **TINY_INTERNAL})
+    monkeypatch.setattr(cfgmod, "_INTERNAL_SETTINGS", small)
+    monkeypatch.setattr(skymod, "_INTERNAL_SETTINGS", small)
+    obs = [row for row in tiny_observations() if row.band_name == "A1"]
+    fit = fit_sky(obs, replace(tiny_config(3), psf_mode=mode), log=lambda _: None)
+    name = obs[0].header["TSNAME"]
+    blue = fit.response.kernel("NIRCAM", "A1", name, wavelength_um=1.04)
+    red = fit.response.kernel("NIRCAM", "A1", name, wavelength_um=1.27)
+    assert torch.isfinite(blue.stamp).all()
+    assert not torch.allclose(blue.stamp, red.stamp)
+    if mode == "chromatic_spatial":
+        corners = fit.operator.codes.corner_offsets
+        assert corners is not None
+        assert torch.isfinite(corners).all() and corners.abs().max() > 0
+        left = fit.response.kernel("NIRCAM", "A1", name, detector_xy=(-1, -1))
+        right = fit.response.kernel("NIRCAM", "A1", name, detector_xy=(1, 1))
+        assert not torch.allclose(left.stamp, right.stamp)
+    held = next(row for row in obs if row.header["TSSPLIT"] == "held")
+    prediction = predict_exposure(fit, held, cross_fit=False)
+    assert torch.isfinite(prediction.model[held.mask]).all()
+    fit.save(tmp_path / mode)
+    reloaded = SkyFit.load(tmp_path / mode)
+    torch.testing.assert_close(
+        predict_exposure(reloaded, held, cross_fit=False).model,
+        prediction.model,
+        equal_nan=True,
+    )
 
 
 def test_private_fit_is_deterministic_and_leaves_inputs_alone():
