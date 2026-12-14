@@ -57,6 +57,21 @@ def test_cache_key_reads_nothing_back_from_the_device(monkeypatch):
     s._key(0)
 
 
+def test_cache_hit_skips_the_raster(monkeypatch):
+    s = _sky()
+    calls = []
+    raster = s.raster
+    monkeypatch.setattr(s, "raster", lambda v: calls.append(v) or raster(v))
+    with torch.no_grad():
+        first = s.coeffs(0)
+        again = s.coeffs(0)
+    assert calls == [0] and torch.equal(first, again)
+    s.mark_modified()
+    with torch.no_grad():
+        s.coeffs(0)
+    assert calls == [0, 0]
+
+
 def _stale(s):
     with torch.no_grad():
         cached = s.coeffs(0).clone()
@@ -132,6 +147,18 @@ def test_moment_rescaling_equals_the_gradient_history_in_new_coordinates():
         assert torch.allclose(oa.state[a][key], ob.state[b][key], rtol=1e-12, atol=0), (
             key
         )
+
+
+def test_moment_rescaling_skips_other_and_stateless_parameters():
+    a = torch.nn.Parameter(torch.ones(3))
+    b = torch.nn.Parameter(torch.ones(3))
+    opt = torch.optim.Adam([a, b], lr=1e-2)
+    rescale_adam_moments([None, opt], [a], 2.0)  # no state yet: nothing to rescale
+    a.grad = b.grad = torch.ones(3)
+    opt.step()
+    mb = opt.state[b]["exp_avg"].clone()
+    rescale_adam_moments([opt], [a], 2.0)
+    assert torch.equal(opt.state[b]["exp_avg"], mb)
 
 
 def test_em_update_rescales_the_moments_with_the_tensors():
