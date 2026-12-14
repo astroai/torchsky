@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   survey with zero completeness, and returns completeness in input order.
 - `one_plus_z_from_codes` validates each row only as its own velocity kind,
   so a batch mixing km/s, redshift and beta rows no longer raises.
+- `torchsky.map.exposure_fit`: the EM update of the random-effect scales
+  rescales the Adam moments of the kernel codes and gains with the effects,
+  so the steps after an update no longer mix moments of two scales. The item
+  sky's raster cache key no longer reads two checksums per parameter back to
+  the host, which made every cached render wait for the device; the sky
+  optimiser marks the sky modified after each step instead, fused Adam
+  included.
 
 ### Added
 
