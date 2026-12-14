@@ -79,7 +79,7 @@ def test_fit_reports_the_gauge_and_holds_the_moment(on_fit):
 def test_projection_preserves_predictions(on_fit):
     exps, sf = on_fit
     op = sf.operator
-    exps = _prepare(exps, op.dev)
+    exps = _prepare(exps, op.dev, spatial_psf=op.spatial_psf)
     keep = {k: v.clone() for k, v in op.state_dict().items()}
     try:
         R, cls, tr = op.e_R, op.kc_class, op.ref_eids
