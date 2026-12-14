@@ -160,6 +160,22 @@ def test_the_c_rows_are_the_torch_rows(monkeypatch, mode):
             assert float((a - b).abs().max() / b.abs().max()) < limit, (wing, k)
 
 
+def test_the_c_response_planes_share_the_kernel_buffer(monkeypatch):
+    """The values, ``∂W/∂ζ`` and response planes are views of one buffer, so a
+    build with response derivatives holds ten planes, not nineteen."""
+    knots = _knots()
+    edges, sigma, hermite, wing = _pixels(2, 50)
+    zeta = torch.tensor([1.5e-4, -0.5e-4], dtype=F64)
+    op, _ = _built(
+        monkeypatch, True, knots, edges, sigma, hermite, wing, zeta,
+        return_derivative=True, response_derivatives=True,
+    )  # fmt: skip
+    buffer = op.values.untyped_storage().data_ptr()
+    assert op.response_values.untyped_storage().data_ptr() == buffer
+    assert op.zeta_values.untyped_storage().data_ptr() == buffer
+    assert op.response_values.shape == (9, *op.values.shape)
+
+
 def test_a_gradient_takes_the_torch_rows(monkeypatch):
     monkeypatch.setenv("TORCHSKY_NATIVE", "1")
     knots = _knots()

@@ -325,7 +325,14 @@ def hermite_operator(
                 (start, width, outputs), return_derivative, response,
             )  # fmt: skip
     values = outputs[0]
-    r_values = torch.stack(outputs[1:]) if response else None
+    # The C kernel's planes are one buffer, which ``values`` keeps alive: its
+    # response planes are a view of it, not a second copy.
+    if not response:
+        r_values = None
+    elif isinstance(outputs, Tensor):
+        r_values = outputs[1:]
+    else:
+        r_values = torch.stack(outputs[1:])
     if not return_derivative:
         d_values = None
     else:
@@ -359,9 +366,10 @@ def _native_rows(
     width: Tensor,
     degree: int,
     mode: int,
-) -> list[Tensor] | None:
+) -> Tensor | None:
     """Every row's band entries (core and wing) as :func:`_core_rows` lists
-    them, by the run-time C kernel ``hermite``, or ``None``: without the
+    them, stacked ``[n_out, R, w]`` in the buffer the run-time C kernel
+    ``hermite`` fills, or ``None``: without the
     kernel, on a device other than the CPU, with a gradient or a
     ``torch.func`` transform, above degree 7 or past 16 Hermite terms. The
     rows ``start``, ``width`` reach the wing's width."""
@@ -404,7 +412,7 @@ def _native_rows(
     # (degree + 1)(degree + 2) jumps per column and output.
     grain = max(16, 65536 // (w * n_out * (degree + 1) * (degree + 2)))
     _native_kernels.parallel_rows(fill, n_rows, grain=grain)
-    return list(values)
+    return values
 
 
 def _core_rows(
