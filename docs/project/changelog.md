@@ -27,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the host, which made every cached render wait for the device; the sky
   optimiser marks the sky modified after each step instead, fused Adam
   included.
+- A native extension that is installed but fails to load now raises a
+  `RuntimeWarning` naming the import error, and `torchsky._native.load_error`
+  keeps it. Torchsky used to fall back to its torch paths silently, so a
+  broken build (for example one linked by a host compiler against a newer
+  glibc than a conda or Pixi Python runs on: `GLIBC_2.35 not found`) went
+  unnoticed and ran slower. A tree without a native build and
+  `TORCHSKY_DISABLE_CPP=1` stay silent.
 
 ### Added
 
