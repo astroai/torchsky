@@ -31,6 +31,7 @@ PUBLIC_DEFAULTS = {
     "patch_size": 2.5,
     "seed": 0,
     "device": "auto",
+    "psf_mode": "pivot",
 }
 
 INTERNAL_DEFAULTS = {
@@ -46,6 +47,8 @@ INTERNAL_DEFAULTS = {
     "coarse_reg_min_ratio": 1.5,
     "coarse_reg_radius": 1.0,
     "coarse_reg_smooth": 0.1,
+    "coarse_reg_reference": "instrument",
+    "coarse_reg_refused": "error",
     "dh": 16,
     "dilation_stop": 0.0,
     "em_damp": 0.5,
@@ -124,7 +127,9 @@ def test_public_defaults_pinned():
 
 def test_internal_defaults_pinned():
     assert dict(_INTERNAL_SETTINGS) == INTERNAL_DEFAULTS
-    assert len(INTERNAL_DEFAULTS) == 81
+    assert (
+        len(INTERNAL_DEFAULTS) == 83
+    )  # 81 from the prototype's parser + the coarse-registration reference and what a refused exposure becomes
     with pytest.raises(TypeError):
         _INTERNAL_SETTINGS["loss"] = "gauss"  # a read-only mapping
 
@@ -181,6 +186,7 @@ def test_round_trip_and_frozen():
         {"device": "banana"},
         {"device": 3},
         {"steps": True},
+        {"psf_mode": "unknown"},
     ],
 )
 def test_validation_errors(bad):

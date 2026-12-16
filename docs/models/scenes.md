@@ -162,7 +162,11 @@ coefficient of the items inside the grid; flux that falls off the grid is
 dropped, not renormalised. Each item is a Gaussian whose covariance gains
 1/12 pixel^2 to stand in for the pixel cell integral (switch it off with
 `pixel_integration=False`), sampled on a patch of four widths and normalised to
-exact flux. The backward pass recomputes the patches chunk by chunk, so memory
+exact flux. Below about one pixel that stand-in is off by up to about 2% of the
+peak; `pixel_integration="quadrature"` integrates each fine-grid cell with
+4x4 Gauss-Legendre nodes instead, within 2e-4 of the peak down to a width of
+0.35 pixels and 5e-6 at 0.5 pixels, for sixteen evaluations per pixel. Items
+that `mode="pyramid"` sends to coarser grids keep the 1/12 term. The backward pass recomputes the patches chunk by chunk, so memory
 is bounded by `chunk_elements`, not by the number of items. `mode="pyramid"`
 samples items wider than about 2.8 pixels on coarser grids, so a few wide items
 cost no more than many narrow ones; the largest error against the analytic

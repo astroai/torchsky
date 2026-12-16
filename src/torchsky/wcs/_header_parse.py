@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -12,6 +13,7 @@ import warnings
 
 from .tpv import TPV
 from .sip import SIP
+from .spectral import _SPECTRAL_HEADER_KEYS
 from .legacy import (
     extract_zpx_params,
 )
@@ -34,6 +36,62 @@ class WCSHeaderWarning(UserWarning):
     emitting this warning. Turn it into an error with
     ``warnings.simplefilter("error", WCSHeaderWarning)``.
     """
+
+
+def _is_true_card(value: Any) -> bool:
+    if isinstance(value, str):
+        return value.strip().upper() in ("T", "TRUE")
+    return value is True
+
+
+class _CompressedImageHeader(Mapping):
+    """Image view of a tile-compressed image HDU header.
+
+    A tile-compressed image (``ZIMAGE = T``) is stored in a binary table, so
+    its ``NAXIS``/``NAXISi`` describe that table (row width, number of tile
+    rows) and the image axes live in ``ZNAXIS``/``ZNAXISi`` (FITS 4.0, section
+    10.1). Readers that return the stored header (torchfits) would otherwise
+    give the WCS a wrong ``pixel_shape``. Every other card passes through.
+    """
+
+    def __init__(self, header: Any, override: Dict[str, int]) -> None:
+        self._header = header
+        self._override = override
+
+    def __getitem__(self, key: str) -> Any:
+        if key in self._override:
+            return self._override[key]
+        return self._header[key]
+
+    def __contains__(self, key: object) -> bool:
+        return key in self._override or key in self._header
+
+    def __iter__(self):
+        seen = set(self._override)
+        yield from self._override
+        for key in self._header.keys():
+            if key not in seen:
+                yield key
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
+
+
+def _image_header_view(header: Any) -> Any:
+    """``header``, or its image view when it is a tile-compressed image HDU."""
+    try:
+        compressed = _is_true_card(header.get("ZIMAGE", False))
+    except AttributeError:
+        return header
+    if not compressed or "ZNAXIS" not in header:
+        return header
+    naxis = int(header["ZNAXIS"])
+    keys = [f"ZNAXIS{i}" for i in range(1, naxis + 1)]
+    if any(key not in header for key in keys):
+        return header
+    override = {"NAXIS": naxis}
+    override.update({f"NAXIS{i}": int(header[k]) for i, k in enumerate(keys, 1)})
+    return _CompressedImageHeader(header, override)
 
 
 class _HeaderParseMixin:
@@ -94,11 +152,9 @@ class _HeaderParseMixin:
 
     def _infer_wcs_naxis(self, header: Dict[str, Any]) -> int:
         key = self._alt_key("WCSAXES")
-        if key in header:
-            return int(header[key])
-        if "WCSAXES" in header and not self.wcs_key:
-            return int(header["WCSAXES"])
-        return int(header.get("NAXIS", 2))
+        return max(
+            int(header.get("NAXIS", 0)), int(header.get(key, header.get("NAXIS", 2)))
+        )
 
     def _infer_pixel_shape(self, header: Dict[str, Any]) -> tuple[int, ...] | None:
         naxis = int(header.get("NAXIS", self.naxis))
@@ -127,10 +183,12 @@ class _HeaderParseMixin:
             self.wcs_params[f"CDELT{i}"] = float(
                 self._header_get(header, f"CDELT{i}", 1.0)
             )
-            if self._header_has(header, f"CUNIT{i}"):
-                self.wcs_params[f"CUNIT{i}"] = str(
-                    self._header_get(header, f"CUNIT{i}", "")
-                )
+            for prefix in ("CUNIT", "CNAME"):
+                key = f"{prefix}{i}"
+                if self._header_has(header, key):
+                    self.wcs_params[key] = str(
+                        self._header_get(header, key, "")
+                    ).strip()
 
     def _supported_celestial_codes(self) -> frozenset[str]:
         # TAB: celestial axes backed by -TAB lookup tables.
@@ -365,6 +423,7 @@ class _HeaderParseMixin:
         self._parse_wat(header)
         self._parse_sip(header)
         self._parse_spectral_metadata(header)
+        self._parse_tabular_metadata(header)
         self._parse_temporal_metadata(header)
         self._parse_celestial_metadata(header)
         for key in (
@@ -380,17 +439,24 @@ class _HeaderParseMixin:
                 self.wcs_params[key] = header[key]
 
     def _parse_spectral_metadata(self, header: Dict[str, Any]) -> None:
-        for key in (
-            "RESTFRQ",
-            "RESTFREQ",
-            "RESTWAV",
-            "SPECSYS",
-            "SSYSOBS",
-            "SSYSSRC",
-            "VELREF",
-        ):
+        for key in _SPECTRAL_HEADER_KEYS:
             if self._header_has(header, key):
                 self.wcs_params[key] = self._header_get(header, key)
+
+    def _parse_tabular_metadata(self, header: Dict[str, Any]) -> None:
+        for axis in range(1, self.naxis + 1):
+            if (
+                not str(self.wcs_params.get(f"CTYPE{axis}", ""))
+                .strip()
+                .upper()
+                .endswith("-TAB")
+            ):
+                continue
+            for prefix, start, stop in (("PS", 0, 4), ("PV", 1, 4)):
+                for number in range(start, stop):
+                    key = f"{prefix}{axis}_{number}"
+                    if self._header_has(header, key):
+                        self.wcs_params[key] = self._header_get(header, key)
 
     def _parse_celestial_metadata(self, header: Dict[str, Any]) -> None:
         for key in ("RADESYS", "RADECSYS", "EQUINOX", "EPOCH"):
@@ -411,9 +477,11 @@ class _HeaderParseMixin:
             "DATE-OBS",
             "DATE-BEG",
             "DATE-END",
+            "DATE-AVG",
             "MJD-OBS",
             "MJD-BEG",
             "MJD-END",
+            "MJD-AVG",
             "EXPOSURE",
             "TELAPSE",
             "OBSGEO-X",
@@ -423,5 +491,8 @@ class _HeaderParseMixin:
             "OBSGEO-B",
             "OBSGEO-H",
         ):
-            if self._header_has(header, key):
+            if key.startswith("OBSGEO-") or key in {"MJD-AVG", "DATE-AVG"}:
+                if key in header:
+                    self.wcs_params[key] = header[key]
+            elif self._header_has(header, key):
                 self.wcs_params[key] = self._header_get(header, key)

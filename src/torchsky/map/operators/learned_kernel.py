@@ -9,9 +9,8 @@ information:
   positive, unit-sum basis kernels (flux conserving away from boundaries),
   initialised from Gaussian profiles around a nominal FWHM and mixed by
   coefficients that may be conditioned on an instrument-state latent.
-- ``GatedResidualOperator``: small nonlinear residual (brighter-fatter and
-  unknown effects) whose amplitude is controlled by a single gate that is
-  meant to be L2-regularised toward zero by the caller.
+- ``GatedResidualOperator``: small nonlinear residual with optional detector
+  history and a gate the caller can L2-regularise toward zero.
 - ``AffineRadiometry``: per-sample gain and background, parameterised as a
   multiplicative correction on a caller-provided gain initialisation
   (e.g. from a FITS zero point).
@@ -562,16 +561,33 @@ class ConstrainedKernelPSF(nn.Module):
 class GatedResidualOperator(nn.Module):
     """Small nonlinear residual with a scalar gate.
 
-    ``out = x + gate * net(x, cond)``. The gate starts at zero so the
+    ``out = x + gate * net(x, history, cond)``. The gate starts at zero so the
     operator is initially the identity; callers should L2-penalise
     :meth:`gate_penalty` so the residual only explains what constrained
     components cannot.
+
+    With ``history_frames > 0``, supply the preceding detector frames as
+    channels ``[B, history_frames, H, W]``, oldest first, in the current
+    image's detector coordinates and units. The caller pairs each sample
+    with its chronological predecessors and supplies any explicit initial
+    history. The module has no stored history or access to other samples.
+    It expects the current image to contain the full current scene and
+    models a data-driven conditional mean correction.
     """
 
-    def __init__(self, *, hidden_channels: int = 16, cond_dim: int = 0) -> None:
+    def __init__(
+        self, *, hidden_channels: int = 16, cond_dim: int = 0, history_frames: int = 0
+    ) -> None:
         super().__init__()
+        if (
+            isinstance(history_frames, bool)
+            or not isinstance(history_frames, int)
+            or history_frames < 0
+        ):
+            raise ValueError("history_frames must be a nonnegative integer")
         self.cond_dim = int(cond_dim)
-        in_ch = 1 + (1 if self.cond_dim > 0 else 0)
+        self.history_frames = history_frames
+        in_ch = 1 + history_frames + (1 if self.cond_dim > 0 else 0)
         self.net = nn.Sequential(
             nn.Conv2d(in_ch, hidden_channels, kernel_size=3, padding=1),
             nn.GELU(),
@@ -587,16 +603,40 @@ class GatedResidualOperator(nn.Module):
     def gate_penalty(self) -> Tensor:
         return torch.square(self.gate).sum()
 
-    def forward(self, image: Tensor, cond: Tensor | None = None) -> Tensor:
+    def forward(
+        self,
+        image: Tensor,
+        cond: Tensor | None = None,
+        *,
+        history: Tensor | None = None,
+    ) -> Tensor:
         if image.ndim != 4 or image.shape[1] != 1:
             raise ValueError(f"image must be [B,1,H,W], got {tuple(image.shape)}")
         x = image
+        if history is None:
+            if self.history_frames:
+                raise ValueError("history is required when history_frames > 0")
+        else:
+            shape = (image.shape[0], self.history_frames, *image.shape[-2:])
+            if history.shape != shape:
+                raise ValueError(
+                    f"history must have shape {shape}, got {tuple(history.shape)}"
+                )
+            if (
+                history.dtype != image.dtype
+                or history.device != image.device
+                or not bool(torch.isfinite(history).all())
+            ):
+                raise ValueError(
+                    "history must be finite and match the image dtype and device"
+                )
+            x = torch.cat((x, history), dim=1)
         if self.cond_proj is not None:
             if cond is None:
                 raise ValueError("cond is required when cond_dim > 0")
             ctx = self.cond_proj(cond).view(-1, 1, 1, 1)
             ctx_map = ctx.expand(-1, 1, image.shape[-2], image.shape[-1])
-            x = torch.cat([image, ctx_map], dim=1)
+            x = torch.cat((x, ctx_map), dim=1)
         return image + self.gate * self.net(x)
 
 

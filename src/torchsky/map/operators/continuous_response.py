@@ -76,6 +76,77 @@ class AchromaticPixelResponse:
         )
 
 
+@dataclass(frozen=True)
+class InterpolatedSpectralPixelResponse:
+    """Interpolate calibrated native responses on explicit wavelength knots.
+
+    Each callable supplies the response at its own knot. Interpolation is
+    linear in pixel fractions, including their throughput, with no resampling
+    of detector or source coordinates. The call rejects extrapolation. Knots
+    refer to monochromatic calibrations; broadband ePSFs are not wavelength
+    knots. Integrate source spectra and transmission separately in the native
+    quadrature unless those factors already belong to the response.
+    """
+
+    wavelength_knots_angstrom: Tensor
+    responses: tuple[NativeSpectralPixelResponse, ...]
+
+    def __post_init__(self) -> None:
+        knots = self.wavelength_knots_angstrom
+        _floating_tensor(knots, "wavelength_knots_angstrom")
+        if knots.ndim != 1 or len(knots) != len(self.responses) or len(knots) < 2:
+            raise ValueError(
+                "expected at least two wavelength knots and one response per knot"
+            )
+        if not bool(
+            torch.isfinite(knots).all()
+            & (knots[0] > 0)
+            & (knots[1:] > knots[:-1]).all()
+        ):
+            raise ValueError(
+                "wavelength knots must be positive, finite and strictly increasing"
+            )
+
+    def __call__(
+        self,
+        detector_xy: Tensor,
+        source_xy: Tensor,
+        wavelength_angstrom: Tensor,
+        *,
+        detector_footprint: Tensor | None,
+    ) -> Tensor:
+        knots = self.wavelength_knots_angstrom
+        _same_tensor_type(wavelength_angstrom, knots, "wavelength_angstrom")
+        if not bool(
+            (
+                torch.isfinite(wavelength_angstrom)
+                & (wavelength_angstrom >= knots[0])
+                & (wavelength_angstrom <= knots[-1])
+            ).all()
+        ):
+            raise ValueError("wavelength is outside the calibrated knots")
+        upper = torch.searchsorted(knots, wavelength_angstrom, right=True)
+        lower = upper.clamp(1, len(knots) - 1) - 1
+        fraction = (wavelength_angstrom - knots[lower]) / (
+            knots[lower + 1] - knots[lower]
+        )
+        result = wavelength_angstrom.new_zeros(
+            torch.broadcast_shapes(
+                detector_xy.shape[:-1], source_xy.shape[:-1], wavelength_angstrom.shape
+            )
+        )
+        for index, response in enumerate(self.responses):
+            weight = (lower == index) * (1 - fraction) + (lower + 1 == index) * fraction
+            value = response(
+                detector_xy,
+                source_xy,
+                knots[index].reshape(1, 1, 1),
+                detector_footprint=detector_footprint,
+            )
+            result = result + value * weight
+        return result
+
+
 @dataclass
 class NativeQuadratureResponseOp:
     """Transport sampled source measures into native detector intensities.
@@ -447,6 +518,7 @@ class NativeQuadratureResponseOp:
 
 __all__ = [
     "AchromaticPixelResponse",
+    "InterpolatedSpectralPixelResponse",
     "NativeQuadratureResponseOp",
     "NativeSpectralPixelResponse",
 ]

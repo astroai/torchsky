@@ -12,7 +12,7 @@ import dataclasses
 import math
 from dataclasses import dataclass
 from types import MappingProxyType, SimpleNamespace
-from typing import Any, Mapping
+from typing import Any, Literal, Mapping
 
 # Internal settings of the moved code, outside the public configuration. Defaults = the prototype's parser defaults. Several only matter for
 # several sky tiles or for features that are not part of this move (listed because the moved code still reads them). Do not change a value
@@ -72,6 +72,8 @@ _INTERNAL_SETTINGS: Mapping[str, Any] = MappingProxyType(
         "coarse_reg_min_ratio": 1.5,  # refuse an exposure whose peak is less than this times the second peak
         "coarse_reg_block": 0.6,  # background block [arcsec] of the high-pass
         "coarse_reg_smooth": 0.1,  # Gaussian width [arcsec] smoothing the high-passed images
+        "coarse_reg_reference": "instrument",  # starting sky of the coarse registration: the reference 'instrument', or the 'visit' with the most training exposures
+        "coarse_reg_refused": "error",  # an exposure the coarse registration refused: 'error' stops the fit, 'visit' takes its visit's median shift (not for a peak at the search boundary), 'keep' leaves it where it was
         "affine_prior": 0.01,  # scale of the prior on the per-exposure affine matrix
         "nuisance_steps": "exposure",  # 'exposure': Adam step of background and stripes scaled by each exposure's own median sigma; 'mean': by the mean sigma
         "stripes": 1,  # row / column stripes for instruments that have them (1 = on)
@@ -141,6 +143,9 @@ class SkyFitConfig:
         patch_size: side of an image patch [arcsec]; positive.
         seed: seed of every random stream of the fit; it also seeds torch's global generator at the start of the fit.
         device: ``"auto"`` (CUDA when available, otherwise CPU), ``"cpu"``, or a torch device string such as ``"cuda:0"``.
+        psf_mode: ``"pivot"`` uses one kernel per exposure at the filter pivot. ``"chromatic"`` evaluates a kernel at each wavelength
+            node. ``"chromatic_spatial"`` also blends four corner kernels per detector at the source position. The spatial mode requires a
+            header WCS and float64 coordinate transforms (CPU or CUDA).
     """
 
     sky_pitch: float = 0.04
@@ -160,6 +165,7 @@ class SkyFitConfig:
     patch_size: float = 2.5
     seed: int = 0
     device: str = "auto"
+    psf_mode: Literal["pivot", "chromatic", "chromatic_spatial"] = "pivot"
 
     def __post_init__(self) -> None:
         def finite(
@@ -224,6 +230,10 @@ class SkyFitConfig:
         integer("patches_per_step", 1)
         finite("patch_size", 0.0, strict=True)
         integer("seed", 0)
+        if self.psf_mode not in ("pivot", "chromatic", "chromatic_spatial"):
+            raise ValueError(
+                f"SkyFitConfig.psf_mode must be 'pivot', 'chromatic' or 'chromatic_spatial', got {self.psf_mode!r}"
+            )
         if not isinstance(self.device, str):
             raise ValueError(
                 f"SkyFitConfig.device must be a string, got {self.device!r}"
@@ -266,6 +276,7 @@ _PUBLIC_TO_ATTR = {
     "patch_size": "patch_arcsec",
     "seed": "seed",
     "device": "device",
+    "psf_mode": "psf_mode",
 }
 
 
