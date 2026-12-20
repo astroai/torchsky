@@ -10,7 +10,7 @@ from importlib import import_module
 import torch
 from torch import Tensor
 
-from .device import resolve_device
+from .device import _as_tensor, resolve_device
 
 __all__ = [
     "SpectralExtraction",
@@ -142,7 +142,7 @@ def _broadcast(
     *,
     default: float = 1.0,
 ) -> Tensor:
-    tensor = torch.as_tensor(
+    tensor = _as_tensor(
         default if value is None else value, dtype=like.dtype, device=like.device
     )
     try:
@@ -596,8 +596,8 @@ def gaussian_line_profile(
     if coordinate.ndim < 1 or coordinate.shape[-1] < 1 + int(bin_edges):
         raise ValueError("Gaussian profiles require a trailing coordinate grid")
     coordinate = coordinate.to(dtype)
-    center = torch.as_tensor(center, dtype=dtype, device=coordinate.device)
-    sigma = torch.as_tensor(sigma, dtype=dtype, device=coordinate.device)
+    center = _as_tensor(center, dtype=dtype, device=coordinate.device)
+    sigma = _as_tensor(sigma, dtype=dtype, device=coordinate.device)
     if not bool(torch.isfinite(coordinate).all() and torch.isfinite(center).all()):
         raise ValueError("Gaussian coordinates and center must be finite")
     if not bool((torch.isfinite(sigma) & (sigma > 0)).all()):
@@ -817,8 +817,8 @@ def fit_gaussian_line(
             raise ValueError(
                 "component_offsets and component_strengths must be supplied together"
             )
-        offsets = torch.as_tensor(component_offsets, device=data.device, dtype=dtype)
-        relative = torch.as_tensor(component_strengths, device=data.device, dtype=dtype)
+        offsets = _as_tensor(component_offsets, device=data.device, dtype=dtype)
+        relative = _as_tensor(component_strengths, device=data.device, dtype=dtype)
         if offsets.ndim != 1 or offsets.shape != relative.shape or offsets.numel() == 0:
             raise ValueError(
                 "component offsets and strengths must be matching nonempty vectors"

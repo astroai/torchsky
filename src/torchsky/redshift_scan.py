@@ -36,6 +36,8 @@ from typing import Literal, NamedTuple
 import torch
 from torch import Tensor
 
+from .device import _to
+
 OutsidePolicy = Literal["raise", "drop"]
 ReferencePolicy = Literal["best-constant", "per-lag"]
 
@@ -130,7 +132,7 @@ def _as_lags(lags: Tensor | tuple[int, int], device: torch.device) -> Tensor:
         raise TypeError("lags must be an int32/int64 tensor or a (lo, hi) tuple")
     if lags.ndim != 1 or lags.numel() == 0:
         raise ValueError("lags must be a non-empty 1-D tensor")
-    lags = lags.to(device=device, dtype=torch.int64)
+    lags = _to(lags, device=device, dtype=torch.int64)
     if lags.numel() > 1 and not bool((lags[1:] > lags[:-1]).all()):
         raise ValueError("lags must be strictly increasing")
     return lags
