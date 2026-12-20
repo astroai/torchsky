@@ -45,7 +45,6 @@ import numpy as np
 import torch
 
 from ...device import _to
-
 from ._response import legendre6
 
 
@@ -1158,7 +1157,7 @@ class SkyNormalOperator:
                 )
             else:
                 fi = self.region_finv[i]
-                g2 = gh2.to(device=fi.device, dtype=torch.float32).reshape(-1)
+                g2 = _to(gh2, device=fi.device, dtype=torch.float32).reshape(-1)
                 Q = (g2.to(torch.complex64) @ fi.reshape(N * N, -1)).to(
                     torch.complex128
                 ).real.cpu().view(self.K, self.K) / N**2
@@ -1402,7 +1401,7 @@ class SkyNormalOperator:
         """Right-hand side [k (A part), 0] for an exact variance solve."""
         return torch.cat(
             [
-                kA.reshape(-1).to(self.dev, self.vdtype),
+                _to(kA.reshape(-1), self.dev, self.vdtype),
                 torch.zeros(self.nb, device=self.dev, dtype=self.vdtype),
             ]
         )
@@ -1852,7 +1851,7 @@ def operator_checks(
     dev = op.dev
 
     def rv():
-        u = torch.randn(op.nA + op.nb, generator=g, dtype=torch.float64).to(dev, dt)
+        u = _to(torch.randn(op.nA + op.nb, generator=g, dtype=torch.float64), dev, dt)
         return torch.cat([u[: op.nA], op.gauge(u[op.nA :])])
 
     u, v = rv(), rv()
@@ -1875,7 +1874,7 @@ def operator_checks(
         n = torch.randn(op.K, op.N, op.N, generator=g, dtype=torch.float64)
         n = torch.einsum("kl,lhw->khw", Pn, n)
         un = torch.cat(
-            [n.reshape(-1).to(dev, dt), torch.zeros(op.nb, device=dev, dtype=dt)]
+            [_to(n.reshape(-1), dev, dt), torch.zeros(op.nb, device=dev, dtype=dt)]
         )
         Fn = op.apply(un)
         out["q_null"] = float(un @ Fn) / (op.mu * float(un @ un))
@@ -1884,7 +1883,7 @@ def operator_checks(
         )  # ~1 when P^{-1} gives the prior's 1/mu there
     ub = torch.zeros(op.nA + op.nb, device=dev, dtype=dt)
     ub[op.nA :] = op.gauge(
-        torch.randn(op.nb, generator=g, dtype=torch.float64).to(dev, dt)
+        _to(torch.randn(op.nb, generator=g, dtype=torch.float64), dev, dt)
     )
     out["F_background_positive"] = float(ub @ op.apply(ub)) / max(
         float(ub @ ub), 1e-300

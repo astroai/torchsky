@@ -17,6 +17,8 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
+from ...device import _as_tensor
+
 
 def _tensor(value: Tensor, *, name: str) -> None:
     if not isinstance(value, Tensor) or not value.is_floating_point():
@@ -292,7 +294,7 @@ def finite_source_pixel_response(
     _nonnegative(unit_source, name="unit_source")
     if isinstance(incident_flux, bool):
         raise ValueError("incident_flux must be a positive finite scalar")
-    flux = torch.as_tensor(incident_flux, dtype=scene.dtype, device=scene.device)
+    flux = _as_tensor(incident_flux, dtype=scene.dtype, device=scene.device)
     if flux.ndim != 0 or not bool(torch.isfinite(flux) & (flux > 0)):
         raise ValueError("incident_flux must be a positive finite scalar")
     injected = scene + flux * unit_source

@@ -37,6 +37,7 @@ import torch
 from torch import Tensor
 from torch.utils.checkpoint import checkpoint
 
+from .device import _as_tensor, _to
 from .redshift import C_KM_S
 
 OutsidePolicy = Literal["raise", "zero"]
@@ -626,8 +627,8 @@ def kernel_quadrature(
     width = bounds[..., 1:] - left
 
     x_gl, w_gl = np.polynomial.legendre.leggauss(nodes_per_panel)
-    x_t = torch.as_tensor(x_gl, dtype=torch.float64, device=device)
-    w_t = torch.as_tensor(w_gl, dtype=torch.float64, device=device)
+    x_t = _as_tensor(x_gl, dtype=torch.float64, device=device)
+    w_t = _as_tensor(w_gl, dtype=torch.float64, device=device)
     node = (left.unsqueeze(-1) + 0.5 * (x_t + 1.0) * width.unsqueeze(-1)).flatten(-2)
     base = (0.5 * w_t * width.unsqueeze(-1)).flatten(-2)
 
@@ -800,8 +801,8 @@ def _moments_by_quadrature(
     del h
     dtype = v0.dtype
     x_gl, w_gl = np.polynomial.legendre.leggauss(_GAUSS_NODES)
-    t = torch.as_tensor(0.5 * (x_gl + 1.0), dtype=dtype, device=v0.device)
-    w = torch.as_tensor(0.5 * w_gl, dtype=dtype, device=v0.device)
+    t = _as_tensor(0.5 * (x_gl + 1.0), dtype=dtype, device=v0.device)
+    w = _as_tensor(0.5 * w_gl, dtype=dtype, device=v0.device)
     node = v0.unsqueeze(-1) + t * (v1 - v0).unsqueeze(-1)  # [M, n]
     a_, b_, s_ = e_a.unsqueeze(-1), e_b.unsqueeze(-1), s.unsqueeze(-1)
     # Φ((v−a)/σ) − Φ((v−b)/σ), mirrored past the centre so both terms are small.
@@ -1452,7 +1453,7 @@ class BandOperator:
             raise TypeError(f"dtype must be floating point, got {dtype}")
 
         def move(t: Tensor, floating: bool = False) -> Tensor:
-            return t.to(device=device, dtype=dtype if floating else None)
+            return _to(t, device=device, dtype=dtype if floating else None)
 
         zeta = self.zeta_values
         return replace(
@@ -1599,7 +1600,7 @@ def _operator_rows(
             d_weight = torch.addcmul(d_weight, scale, table)
     # Mass of the truncated kernel: Δ − 2σ (j_1(n) − j_1(n + Δ/σ)).
     delta = b - a
-    n_t = torch.as_tensor(n_sigma, dtype=a.dtype, device=device)
+    n_t = _as_tensor(n_sigma, dtype=a.dtype, device=device)
     (j_n,) = _tail_integrals(n_t.expand_as(delta), 1)
     (j_far,) = _tail_integrals(n_t + delta / torch.where(sigma > 0.0, sigma, 1.0), 1)
     mass = delta - 2.0 * sigma * (j_n - j_far)

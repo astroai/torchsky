@@ -19,6 +19,7 @@ from typing import Any, Dict, Literal, Optional, Tuple, Union
 import torch
 
 from ._dtype import work_dtype as _work_dtype
+from .device import _as_tensor, _to
 from .spectral_measure import (
     GaussianBeam,
     SpectralMoments,
@@ -44,11 +45,11 @@ from .wcs.spectral import (
     convert_spectral,
     frequency_to_spectral,
     rest_frequency_from_header,
-    spectral_to_frequency as _wcs_spectral_to_frequency,
     spectral_unit_scale,
 )
-from .device import _as_tensor, _to
-
+from .wcs.spectral import (
+    spectral_to_frequency as _wcs_spectral_to_frequency,
+)
 
 _SPEED_OF_LIGHT_M_PER_S = 299_792_458.0
 _PLANCK_JOULE_SECOND = 6.626_070_15e-34
@@ -634,8 +635,8 @@ def write_cube_fits(
     height, width = spatial_dims[0], spatial_dims[1]
 
     kind = canonical_spectral_type(spectral_axis.type)
-    vals = (
-        spectral_axis._validated_values().detach().to(device="cpu", dtype=torch.float64)
+    vals = _to(
+        spectral_axis._validated_values().detach(), device="cpu", dtype=torch.float64
     )
     _ = spectral_axis.direction
     if vals.numel() != L:
@@ -644,7 +645,7 @@ def write_cube_fits(
         )
 
     explicit_edges = (
-        spectral_axis.edges().detach().to(device="cpu", dtype=torch.float64)
+        _to(spectral_axis.edges().detach(), device="cpu", dtype=torch.float64)
         if spectral_axis.bin_edges is not None
         else None
     )
@@ -2064,6 +2065,7 @@ class SpectralReader:
         Masks use nonzero for usable samples.
         """
         from torchfits import open as open_fits
+
         from .wcs.tabular import _case_insensitive_column_key
 
         with open_fits(filepath) as hdul:
