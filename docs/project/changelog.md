@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Crowded-field discovery now checks the refitted fluxes of existing
+  stars before limiting trial seeds. An infeasible blend can no longer
+  displace another candidate just because its residual score is higher.
+
 - `WCS` built from the stored header of a tile-compressed image HDU (a
   binary table with `ZIMAGE = T`, as `torchfits.read_header` returns it) takes
   its image axes from `ZNAXIS`/`ZNAXISi`. It used the table's `NAXISi`, so
@@ -152,6 +156,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from it, and its names may change without a deprecation period. Its first
   module is `torchsky.experimental.exposure_fit`, the exposure-fit
   experiments developed in the private lab repository, which now lives here.
+
+- `fit_crowded_companions` compares an independently fitted primary with
+  fixed-position companion trials on native confirmation pixels. Failed
+  companion fits preserve the primary and other viable trials.
+
+- `split_background_gain` estimates how much of a sky residual repeats
+  between two measurements and adjusts the gain for their mean.
+
+- `fit_shared_response` jointly calibrates PSF modes, stellar fluxes
+  and local sky templates across patches and visits. It reports linearized
+  uncertainty in the calibration and each fitted scene.
+
+- `profile_crowded_field` can fit visit-dependent flux modes jointly with
+  constant neighbours, sky templates and correlated noise. The optional
+  covariance includes both baseline fluxes and variability coefficients.
+  `fit_crowded_field` optionally searches for stars with a common temporal
+  basis and fits each star's variability during centroid refinement.
+  Discovery rejects negative predicted flux at observed visits by default.
+
 - Neural ePSFs can fit detector-specific trends in selected conditioning
   variables and integrate rectangular pixel grids with separate axis
   contractions. Both features retain the common core and wing flux scale.
