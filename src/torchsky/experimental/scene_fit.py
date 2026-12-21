@@ -38,6 +38,8 @@ compose:
   the quadratic likelihood, projected back to the renderer's gauge.
 * :func:`detect`: catalogue-free births at the peaks of the profile
   likelihood ratio of one new atom, over a ladder of trial widths.
+* :func:`collapse`: an extended atom becomes an exact point when its shape is
+  worth less than the threshold (as a point, its fluxes refitted).
 * :func:`prune`: removal of atoms whose leave-one-out likelihood gain, with
   their overlapping neighbours refitted, is below the threshold.
 * :func:`fit_scene`: the rounds of births, fits, slides and removals until
@@ -76,6 +78,7 @@ __all__ = [
     "SceneFitConfig",
     "SkyAtoms",
     "WCSProjection",
+    "collapse",
     "detect",
     "fit_fluxes",
     "fit_kernel",
@@ -1352,7 +1355,122 @@ def detect(
     return births, peak_val
 
 
+# ------------------------------------------------------------------ point or extended
+def _shape_gains(
+    atoms: SkyAtoms,
+    exposures: Sequence[Exposure],
+    models: Sequence[Tensor],
+    weights: Sequence[Tensor],
+) -> tuple[Tensor, Tensor]:
+    """For every extended atom, the rise of ``chi^2`` if it were an exact point at its
+    position, its own fluxes refitted (``>= 0``) and every other atom held; and those
+    point fluxes ``(N_ext, K)``.
+
+    With ``y`` the residual without the atom and ``t``, ``p`` its extended and point
+    profiles, the profiled ``chi^2`` of a profile ``u`` is ``|y|^2 - max(<y, u>, 0)^2 /
+    <u, u>`` in each band. Every inner product is one adjoint of ``W r`` or, for the
+    norms, one forward and adjoint per colour of atoms with disjoint supports.
+    """
+    ext = torch.nonzero(~atoms.is_point).squeeze(-1)
+    sub = atoms.select(ext).detach()
+    pts = SkyAtoms(
+        sub.position,
+        sub.velocity,
+        torch.zeros_like(sub.covariance),
+        sub.flux,
+        sub.epoch,
+    )
+    m, k = sub.n_atoms, sub.n_bands
+    ref = exposures[0].data
+    acc = {key: torch.zeros((m, k)).to(ref) for key in ("rt", "rp", "tt", "tp", "pp")}
+    for e, mu, w in zip(exposures, models, weights):
+        lt, lp = _Linear(sub, e), _Linear(pts, e)
+        radius = torch.maximum(lt.radius(), lp.radius())
+        vis = torch.nonzero(_visible(lt, radius) | _visible(lp, radius)).squeeze(-1)
+        if vis.numel() == 0:
+            continue
+        wr = w * torch.where(e.valid, e.data - mu, 0.0)
+        b = e.band
+        acc["rt"][:, b] += lt.adjoint(wr)
+        acc["rp"][:, b] += lp.adjoint(wr)
+        color = _colors(lt.centers[vis], 2.0 * float(radius[vis].max()))
+        for c in torch.unique(color).tolist():
+            x = torch.zeros(m).to(ref)
+            x[vis[color == c]] = 1.0
+            sel = x > 0
+            wt = w * lt.forward(x)
+            acc["tt"][sel, b] += lt.adjoint(wt)[sel]
+            acc["tp"][sel, b] += lp.adjoint(wt)[sel]
+            acc["pp"][sel, b] += lp.adjoint(w * lp.forward(x))[sel]
+    f = _to(sub.flux, ref.device, ref.dtype)
+    seen_t, seen_p = acc["tt"] > 0, acc["pp"] > 0
+    gt = (acc["rt"] + f * acc["tt"]).clamp(min=0.0)
+    gp = (acc["rp"] + f * acc["tp"]).clamp(min=0.0)
+    best_t = torch.where(seen_t, gt * gt / acc["tt"].clamp(min=1e-300), 0.0)
+    best_p = torch.where(seen_p, gp * gp / acc["pp"].clamp(min=1e-300), 0.0)
+    flux_p = torch.where(seen_p, gp / acc["pp"].clamp(min=1e-300), 0.0)
+    return (best_t - best_p).sum(-1), flux_p
+
+
+def collapse(
+    atoms: SkyAtoms,
+    exposures: Sequence[Exposure],
+    models: Sequence[Tensor],
+    weights: Sequence[Tensor],
+    *,
+    k_sigma: float = 5.0,
+) -> tuple[SkyAtoms, int]:
+    """Make an exact point of every extended atom whose shape is worth less than
+    ``k_sigma ** 2`` in likelihood.
+
+    A shape is three more parameters and must earn them like an atom does: an extended
+    atom stays extended only if, as a point at the same position with its fluxes
+    refitted, ``chi^2`` would rise by at least the threshold. This undoes widths that a
+    slide has shrunk towards zero but cannot reach (the likelihood is flat in the width
+    at a point). Returns the new atoms (collapsed ones take their point fluxes) and the
+    number collapsed. Call it at fitted fluxes and current ``models``.
+    """
+    _check(atoms, exposures)
+    if atoms.n_atoms == 0 or bool(atoms.is_point.all()):
+        return atoms, 0
+    gain, flux_p = _shape_gains(atoms, exposures, models, weights)
+    ext = torch.nonzero(~atoms.is_point).squeeze(-1)
+    hit = gain < float(k_sigma) ** 2
+    if not bool(hit.any()):
+        return atoms, 0
+    idx = ext[hit.to(ext.device)]
+    cov = atoms.covariance.detach().clone()
+    cov[idx] = 0.0
+    flux = atoms.flux.detach().clone()
+    flux[idx] = _to(flux_p[hit], flux.device, flux.dtype)
+    new = SkyAtoms(
+        atoms.position.detach(), atoms.velocity.detach(), cov, flux, atoms.epoch
+    )
+    return new, int(hit.sum())
+
+
 # ------------------------------------------------------------------ removal
+def _schur00(blocks: Tensor) -> Tensor:
+    """``B_00 - b^T C^+ b`` for each symmetric block ``B = [[B_00, b^T], [b, C]]``.
+
+    This is ``1 / (B^{-1})_{00}``, the information on the first atom's flux left once its
+    neighbours are refitted freely. A neighbour block ``C`` that is singular (two atoms at
+    one place) is handled by its pseudo-inverse, at the numerical rank ``eigh`` sees; an
+    atom whose profile its neighbours reproduce gets zero.
+    """
+    b00 = blocks[:, 0, 0]
+    if blocks.shape[1] == 1:
+        return b00.clamp(min=0.0)
+    b = blocks[:, 1:, :1]
+    c = blocks[:, 1:, 1:]
+    x, info = torch.linalg.solve_ex(c, b)
+    bad = (info != 0) | ~torch.isfinite(x).all(dim=(1, 2))
+    if bool(bad.any()):
+        x[bad] = torch.linalg.pinv(c[bad], hermitian=True) @ b[bad]
+    s = b00 - (b * x).sum(dim=(1, 2))
+    return s.clamp(min=0.0)
+
+
 def _gains(
     atoms: SkyAtoms,
     exposures: Sequence[Exposure],
@@ -1395,12 +1513,15 @@ def _gains(
             blocks = torch.zeros((hi - lo) * dmax * dmax).to(ref)
             blocks[hit] = vals[at[hit]]
             blocks = torch.where(pair_ok, blocks.view(hi - lo, dmax, dmax), eye)
-            e0 = torch.zeros((hi - lo, dmax, 1)).to(ref)
-            e0[:, 0, 0] = 1.0
-            inv00 = torch.linalg.solve(blocks, e0)[:, 0, 0]
-            own = nb[:, 0] == torch.arange(lo, hi, device=dev)
+            # an atom no pixel sees (slid off every exposure) has an empty row: it
+            # carries no information, so it is decoupled from its neighbours here
+            # and its own gain is zero
+            dead = torch.diagonal(blocks, dim1=1, dim2=2) <= 0.0
+            blocks = torch.where(dead[:, :, None] | dead[:, None, :], eye, blocks)
+            schur = _schur00(blocks)
+            own = (nb[:, 0] == torch.arange(lo, hi, device=dev)) & ~dead[:, 0]
             f = flux[lo:hi, band]
-            gain[lo:hi] += torch.where(own & (inv00 > 0), f * f / inv00, 0.0)
+            gain[lo:hi] += torch.where(own, f * f * schur, 0.0)
     if pairs_r:
         return gain, torch.cat(pairs_r), torch.cat(pairs_c)
     e = torch.zeros(0, dtype=torch.long, device=dev)
@@ -1510,7 +1631,8 @@ def fit_scene(
     Start from ``atoms`` (a known scene) or from an empty sky (catalogue-free, with
     ``n_bands`` bands, by default one more than the largest exposure band). Each round:
     weights at the current models (the outlier tail from round 2), births by
-    :func:`detect`, a flux fit, a slide by :func:`refine_geometry` and a refit, removals by
+    :func:`detect`, a flux fit, a slide by :func:`refine_geometry` and a refit, a
+    :func:`collapse` of shapes that do not earn the threshold, removals by
     :func:`prune` and a refit, and from round 2 a kernel step by :func:`fit_kernel`.
     """
     cfg = config or SceneFitConfig()
@@ -1571,6 +1693,14 @@ def fit_scene(
             )
             fit = fluxes(atoms, bg, weights)
             atoms, bg, models = fit.atoms, fit.backgrounds, fit.models
+        collapsed = 0
+        if cfg.shapes:
+            atoms, collapsed = collapse(
+                atoms, exposures, models, weights, k_sigma=cfg.k_sigma
+            )
+            if collapsed:
+                fit = fluxes(atoms, bg, weights)
+                atoms, bg, models = fit.atoms, fit.backgrounds, fit.models
         atoms, removed, min_surv = prune(atoms, exposures, weights, k_sigma=cfg.k_sigma)
         if removed:
             fit = fluxes(atoms, bg, weights)
@@ -1588,6 +1718,7 @@ def fit_scene(
                 "n_points": int(atoms.is_point.sum()),
                 "born": born,
                 "removed": removed,
+                "collapsed": collapsed,
                 "peak_sqrt_lambda": peak,
                 "min_surviving_sqrt_gain": min_surv,
                 "chi2": _chi2(exposures, models, weights),

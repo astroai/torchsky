@@ -412,6 +412,54 @@ def test_prune_removes_a_duplicate_and_keeps_a_faint_companion() -> None:
     assert min_gain > 5.0
 
 
+def test_prune_survives_coincident_and_unseen_atoms() -> None:
+    # two atoms at one place make a neighbour block singular, and an atom off every
+    # exposure has an empty Fisher row: neither may break the gains of the others
+    truth = sf.SkyAtoms.from_points(
+        torch.tensor([[0.0, 0.0], [0.5, 0.3]], dtype=F64),
+        torch.tensor([[2000.0, 2000.0], [120.0, 120.0]], dtype=F64),
+    )
+    exps = _three(truth)
+    extra = sf.SkyAtoms.from_points(
+        torch.tensor([[0.5, 0.3], [0.5, 0.3], [40.0, 40.0]], dtype=F64),
+        torch.tensor([[10.0, 10.0], [10.0, 10.0], [5.0, 5.0]], dtype=F64),
+    )
+    atoms = truth.concat(extra)
+    w = _weights(truth, exps)
+    kept, removed, _ = sf.prune(atoms, exps, w)
+    assert removed >= 1
+    assert bool((kept.position.abs() < 10.0).all())  # the unseen atom goes first
+    torch.testing.assert_close(kept.position[0], truth.position[0])
+
+
+def test_collapse_makes_points_of_unearned_shapes_only() -> None:
+    # a point source handed a width far below the pixel, and an extended source of two
+    # pixels: the first becomes an exact point, the second keeps its shape
+    cov = torch.zeros((2, 2, 2), dtype=F64)
+    cov[1] = torch.eye(2, dtype=F64) * 0.12**2
+    truth = sf.SkyAtoms.from_points(
+        torch.tensor([[0.0, 0.0], [-0.9, 0.7]], dtype=F64),
+        torch.tensor([[3000.0, 2500.0], [3000.0, 2500.0]], dtype=F64),
+        covariance=cov,
+    )
+    exps = _three(truth)
+    start_cov = cov.clone()
+    start_cov[0] = torch.eye(2, dtype=F64) * 0.004**2
+    start = sf.SkyAtoms(
+        truth.position, truth.velocity, start_cov, truth.flux, truth.epoch
+    )
+    w = _weights(start, exps)
+    fit = sf.fit_fluxes(start, exps, w)
+    out, n = sf.collapse(fit.atoms, exps, fit.models, w)
+    assert n == 1
+    assert out.is_point.tolist() == [True, False]
+    torch.testing.assert_close(out.covariance[1], cov[1])
+    refit = sf.fit_fluxes(out, exps, w)
+    n_pix = sum(int(e.valid.sum()) for e in exps)
+    assert sf._chi2(exps, refit.models, w) <= sf._chi2(exps, fit.models, w)
+    assert sf._chi2(exps, refit.models, w) / n_pix == pytest.approx(1.0, abs=0.05)
+
+
 def test_fit_scene_recovers_the_scene_without_a_catalogue() -> None:
     truth = _truth()
     exps = _three(truth)
