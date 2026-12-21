@@ -182,6 +182,22 @@ def test_each_exposure_is_rendered_at_its_own_time():
     )  # put back after every render
 
 
+def test_motion_is_learned_only_from_exposures_away_from_the_reference_time():
+    exps = _field_with_times()
+    op = _fit(exps, steps=1).operator
+    P = {k: (v.detach() if torch.is_tensor(v) else v) for k, v in op.prepare().items()}
+    grads = {}
+    for inst in (0, 1):
+        e = next(x for x in exps if int(x.inst) == inst)
+        op.sky.mu.grad = None
+        out = op.render_batch([(e.eid, e.pix(e.patches[0]))], P)[0]["S"]
+        out.pow(2).sum().backward()
+        g = op.sky.mu.grad
+        grads[inst] = 0.0 if g is None else float(g.abs().sum())
+    assert grads[0] == 0.0  # at the reference time the motion is not seen
+    assert grads[1] > 0.0  # five or four years away it is
+
+
 def test_a_fit_with_motion_reports_it_and_round_trips(tmp_path):
     sf = _fit(_field_with_times(), steps=4)
     rep = sf.report["sky_motion"]
