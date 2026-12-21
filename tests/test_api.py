@@ -35,6 +35,7 @@ def test_top_level_namespaces_expose_science_modules() -> None:
         "quality",
         "psf",
         "guide",
+        "experimental",
     }
     assert hasattr(torchsky.transforms, "Normalize")
     assert torchsky.wcs.WCS is torchsky.WCS

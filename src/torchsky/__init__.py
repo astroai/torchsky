@@ -42,6 +42,7 @@ _NAMESPACES: dict[str, str] = {
     "quality": "torchsky.quality",
     "psf": "torchsky.psf",
     "guide": "torchsky.guide",
+    "experimental": "torchsky.experimental",
 }
 
 __all__ = (
@@ -72,6 +73,7 @@ __all__ = (
     "quality",
     "psf",
     "guide",
+    "experimental",
 )
 
 
@@ -103,6 +105,7 @@ if TYPE_CHECKING:
         coords as coords,
         cosmology as cosmology,
         encoders as encoders,
+        experimental as experimental,
         extinction as extinction,
         field as field,
         guide as guide,

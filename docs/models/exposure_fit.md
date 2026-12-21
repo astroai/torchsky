@@ -326,7 +326,7 @@ nircam = instrument_description("NIRCAM").with_filter_curves(curves)     # curve
 observations = load_exposures(paths, [nircam], (110.8268, -73.4544, 11.24))
 ```
 
-**Experiments (`torchsky.map.exposure_fit.experimental`).** Capabilities that are being tried on real exposures live in a separate module, not
+**Experiments (`torchsky.experimental.exposure_fit`).** Capabilities that are being tried on real exposures live in a separate module, not
 in the public names above, and are not re-exported from the package: `fit_response_to_sky` (fit only the response against the sky of an earlier
 fit, for the cross-instrument test), `fit_sky_with_kernel_start` (start the kernel of some filters from images of a point source),
 `compress_items` (rebuild every item's spectrum from a few latent numbers), `response_summary` (the learned throughput and kernel widths as

@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `torchsky.experimental`: a namespace for work under test, outside the
+  stable API. `import torchsky` does not load it, nothing stable re-exports
+  from it, and its names may change without a deprecation period. Its first
+  module is `torchsky.experimental.exposure_fit`, the exposure-fit
+  experiments developed in the private lab repository, which now lives here.
 - Neural ePSFs can fit detector-specific trends in selected conditioning
   variables and integrate rectangular pixel grids with separate axis
   contractions. Both features retain the common core and wing flux scale.
@@ -178,7 +183,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Two optional header cards are read: `TSVISIT` (exposures that share a
   pointing error) and `TSSHIFTX`, `TSSHIFTY` (a known correction in arcsec
   added to the header positions before anything is fitted).
-- `torchsky.map.exposure_fit.experimental` (experimental, not re-exported
+- `torchsky.experimental.exposure_fit` (experimental, not re-exported
   and without a deprecation period): `fit_response_to_sky`,
   `fit_sky_with_kernel_start`, `compress_items`, `response_summary` and
   `internal_settings`, for the cross-instrument test, a kernel started from

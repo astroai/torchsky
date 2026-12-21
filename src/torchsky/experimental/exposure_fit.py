@@ -24,12 +24,16 @@ from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping, Sequence
 
 import torch
 
-from . import _config, _skyfit
-from ._skyfit import SkyFit, _fit_response_to_sky, _fit_sky_with_kernel_start
+from ..map.exposure_fit import _config, _skyfit
+from ..map.exposure_fit._skyfit import (
+    SkyFit,
+    _fit_response_to_sky,
+    _fit_sky_with_kernel_start,
+)
 
 if TYPE_CHECKING:
-    from ..field.types import FieldObservation
-    from ._config import SkyFitConfig
+    from ..map.field.types import FieldObservation
+    from ..map.exposure_fit._config import SkyFitConfig
 
 __all__ = [
     "compress_items",

@@ -11,7 +11,7 @@ import pytest
 import torch
 
 from torchsky.map.exposure_fit import _config, _skyfit
-from torchsky.map.exposure_fit import experimental as exp
+from torchsky.experimental import exposure_fit as exp
 from torchsky.map.exposure_fit._config import _INTERNAL_SETTINGS
 from torchsky.map.exposure_fit._observations import observations_to_exposures
 from torchsky.map.exposure_fit._skyfit import (
