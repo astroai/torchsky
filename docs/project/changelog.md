@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `pixel_shape`, `array_shape`, `footprint`, `in_image` and `slice` saw a
   wrong image size (an HSC-SSP PDR3 calexp read as 32 x 4200 pixels instead
   of 4100 x 4100). World coordinates were not affected.
+- `WCS.pixel_to_world` is correct for headers that list latitude first
+  (`CTYPE1 = 'DEC--CAR'`, `CTYPE2 = 'RA---CAR'`) in the cylindrical,
+  pseudo-cylindrical and all-sky projections (CAR, MER, CEA, SFL, PAR, MOL,
+  AIT, ...) with a reference latitude other than zero. The rotation read
+  `CRVAL1` as the longitude whatever the axis order, so positions were wrong
+  by up to tens of degrees without a warning. Zenithal projections such as TAN
+  were not affected.
 - N-way association uses bounded hypothesis counts and log-domain residual
   bounds in crowded fields, preserves the no-counterpart hypothesis for a
   survey with zero completeness, and returns completeness in input order.
