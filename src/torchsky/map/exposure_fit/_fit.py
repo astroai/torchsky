@@ -1489,7 +1489,9 @@ def sky_prior_per_pixel(model, cfg, n_train):
     return gp / (cfg.prior_pixels * max(int(n_train), 1))
 
 
-def make_sky(exps, fset, cfg, half, dev, basis=None):
+def make_sky(exps, fset, cfg, half, dev, basis=None, n_groups=None):
+    """The item sky warm-started from the training exposures in `exps` (one sky box). n_groups: number of item-sky groups (None: from
+    `exps`; a sky box gives the count of the whole fit, which its own cuts may not show)."""
     from ._exposures import splat_coadd, untrained_filters
     from ._items import ItemSky, RBFBasis, spectral_init
 
@@ -1516,7 +1518,7 @@ def make_sky(exps, fset, cfg, half, dev, basis=None):
         n_levels=cfg.item_levels,
         n_views=1,
         seed=cfg.seed,
-        n_groups=sky_group_count(exps, cfg),
+        n_groups=sky_group_count(exps, cfg) if n_groups is None else int(n_groups),
         motion=sky_motion_on(cfg),
     )
     if int(getattr(cfg, "item_latents", 0) or 0) > 0:

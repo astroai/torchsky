@@ -32,7 +32,7 @@ from torch import nn
 from . import _items
 from ._bandpass import Filter, FilterSet, finish_filter
 from ._config import _INTERNAL_SETTINGS, SkyFitConfig, _namespace
-from ._exposures import Exposure, build_meta, make_patches
+from ._exposures import Exposure, affine_refs, build_meta, make_patches
 from ._fit import (
     adopt_sky,
     filt_info_of,
@@ -41,12 +41,14 @@ from ._fit import (
     make_sky,
     noise_floor_values,
     register_prepass,
+    sky_group_count,
     warm_kernel,
 )
 from ._items import RBFBasis
 from ._register import coarse_register, coarse_register_to_sky
 from ._response import FieldOperator
 from ._spectral import spectral_setup
+from ._tiles import TileSet
 
 if TYPE_CHECKING:
     from ..field.types import FieldObservation
@@ -80,41 +82,79 @@ def _module_state(domain=None, item_chunk=None):
 
 
 def _prepare(
-    exposures: Sequence[Exposure], dev: torch.device, *, spatial_psf: bool
+    exposures: Sequence[Exposure],
+    dev: torch.device,
+    *,
+    spatial_psf: bool,
+    host_pixels: str = "auto",
 ) -> list[Exposure]:
-    """Shallow copies of the exposures with the bookkeeping ids set and the pixel tensors on ``dev``; the caller's objects are not changed."""
+    """Shallow copies of the exposures (cuts) with the bookkeeping ids checked and set; the caller's objects are not changed.
+
+    One sky box: ``eid`` is -1 or the position, and the pixel tensors go to ``dev``. Several boxes (``tile``): every cut carries the id of its
+    exposure (0..n-1, shared by its cuts, at most one cut per box), and the pixel tensors stay on the host for the tile set to move them
+    per box (``Exposure.host``; pinned on CUDA) when ``host_pixels`` is ``"on"``, or ``"auto"`` on CUDA."""
     if not len(exposures):
         raise ValueError("fit_sky needs at least one exposure")
+    tiles = sorted({int(e.tile) for e in exposures})
+    multi = len(tiles) > 1
+    if multi:
+        eids = [int(e.eid) for e in exposures]
+        if sorted(set(eids)) != list(range(max(eids) + 1)):
+            raise ValueError(
+                "several sky boxes: every cut needs the id of its exposure (eid), numbered 0..n-1 without gaps"
+            )
+        pairs = {(int(e.eid), int(e.tile)) for e in exposures}
+        if len(pairs) != len(exposures):
+            raise ValueError(
+                "several sky boxes: an exposure has two cuts for the same box"
+            )
+    if host_pixels not in ("auto", "on", "off"):
+        raise ValueError(
+            f"host_pixels must be 'auto', 'on' or 'off', not {host_pixels!r}"
+        )
+    host_side = multi and (
+        host_pixels == "on" or (host_pixels == "auto" and dev.type == "cuda")
+    )
     out = []
     for i, e in enumerate(exposures):
-        if e.eid not in (-1, i):
+        if not multi and e.eid not in (-1, i):
             raise ValueError(
                 f"exposure {e.name!r}: eid {e.eid} does not equal its position {i} in the list (leave eid at -1 or number the list 0..n-1)"
             )
-        if e.tile != 0 or e.host is not None:
+        if e.host is not None:
             raise ValueError(
-                f"exposure {e.name!r}: several tiles are not supported by fit_sky in part 1 (tile {e.tile})"
+                f"exposure {e.name!r}: give the pixel tensors as attributes (host storage is set here)"
             )
         if e.split not in ("train", "held"):
             raise ValueError(
                 f"exposure {e.name!r}: split must be 'train' or 'held', not {e.split!r}"
             )
+        if host_side:
+            host = {k: getattr(e, k).detach().to("cpu") for k in Exposure.DATA}
+            if dev.type == "cuda":
+                host = {k: v.pin_memory() for k, v in host.items()}
+            moved = dict(host, host=host)
+        else:
+            moved = {k: getattr(e, k).to(dev) for k in Exposure.DATA}
         c = dataclasses.replace(
             e,
-            eid=i,
+            eid=int(e.eid) if multi else i,
             cid=i,
+            tile=int(e.tile),
             extra=dict(e.extra),
             patches=list(e.patches),
-            d=e.d.to(dev),
-            sig=e.sig.to(dev),
-            valid=e.valid.to(dev),
-            X=e.X.to(dev),
-            Y=e.Y.to(dev),
             detector_wcs=e.wcs_on(dev) if spatial_psf else e.detector_wcs,
+            **moved,
         )
         out.append(c)
     if not any(e.split == "train" for e in out):
         raise ValueError("fit_sky needs at least one training exposure")
+    if multi:
+        for k in tiles:
+            if not any(e.tile == k and e.split == "train" for e in out):
+                raise ValueError(
+                    f"sky box {k} has no training cut: its sky would be fitted from nothing"
+                )
     return out
 
 
@@ -170,10 +210,24 @@ def _names_by_index(exps: Sequence[Exposure], attr: str, prefix: str) -> list[st
 
 
 def _meta_of(exps: Sequence[Exposure]) -> tuple[dict, list[str]]:
+    """Per-exposure metadata (one entry per exposure id) and the instrument names. With several sky boxes the entry of an exposure comes from
+    its cut with the most valid pixels, and ``aff_ref`` holds the centroid of all its cuts in the field frame (the point its affine acts about)."""
     insts = _names_by_index(exps, "inst_name", "instrument")
     dets = _names_by_index(exps, "det_name", "detector")
     chans = _names_by_index(exps, "chan_name", "channel")
-    return build_meta(exps, dets, chans, insts), insts
+    if len({e.tile for e in exps}) == 1:
+        return build_meta(exps, dets, chans, insts), insts
+    n = max(e.eid for e in exps) + 1
+    cuts_by_eid: list[list[Exposure]] = [[] for _ in range(n)]
+    for e in exps:
+        cuts_by_eid[e.eid].append(e)
+    reps = [
+        max(cs, key=lambda c: (int(c.hostv("valid").sum()), -c.cid))
+        for cs in cuts_by_eid
+    ]
+    meta = build_meta(reps, dets, chans, insts, cuts_by_eid)
+    meta["aff_ref"] = affine_refs(cuts_by_eid)
+    return meta, insts
 
 
 def _sky_half_extent(exps: Sequence[Exposure], internal: dict) -> float:
@@ -217,6 +271,9 @@ class SkyFit(nn.Module):
     scales) and the per-exposure terms (background, affine, gain, kernel code, stripes), one row per exposure in the order of the list given
     to ``fit_sky``. ``state_dict()`` has the operator's keys under the prefix ``_operator.``.
 
+    A fit of several sky boxes holds one item sky per box (:attr:`skies`, in the order of :attr:`boxes`) and one response; the operator's
+    ``sky`` is the first box's, and the others are kept beside it (not in ``state_dict()``; :meth:`save` writes them all).
+
     Attributes:
         config: the :class:`SkyFitConfig` of the fit.
         report: small JSON-safe dict: step count and timing, the loss log, learned noise floor, warm-start, registration and spectral-setup
@@ -230,6 +287,7 @@ class SkyFit(nn.Module):
         structure: dict,
         report: dict,
         stage: dict | None,
+        skies: Mapping[int, nn.Module] | None = None,
     ):
         super().__init__()
         self._operator = operator
@@ -237,6 +295,8 @@ class SkyFit(nn.Module):
         self.report = report
         self._structure = structure  # JSON-safe description needed to rebuild the operator (filters, meta, names, resolved options)
         self._stage = stage  # held-out stage: {"rows": LongTensor, "snaps": {0|1|"all": {term: tensor}}} or None
+        # several sky boxes: {tile: ItemSky}, one of them the operator's sky (a plain dict, so the skies are not registered twice)
+        self._skies = dict(skies) if skies is not None and len(skies) > 1 else None
 
     @property
     def operator(self) -> FieldOperator:
@@ -245,8 +305,57 @@ class SkyFit(nn.Module):
 
     @property
     def sky(self) -> nn.Module:
-        """The item sky: ``n_items`` Gaussian items with position, two widths, angle and ``spectral_k`` coefficients each, and the spectral basis."""
+        """The item sky (of the first box when there are several): ``n_items`` Gaussian items with position, two widths, angle and
+        ``spectral_k`` coefficients each, and the spectral basis."""
+        if self._skies is not None:
+            return self._skies[min(self._skies)]
         return self._operator.sky
+
+    @property
+    def skies(self) -> tuple:
+        """The item sky of every sky box, in the order of :attr:`boxes` (one entry for a fit of one box)."""
+        if self._skies is None:
+            return (self._operator.sky,)
+        return tuple(self._skies[k] for k in sorted(self._skies))
+
+    @property
+    def boxes(self) -> tuple:
+        """The sky boxes of the fit, one dict per box: ``centre_deg`` (RA, Dec of the box centre, None when the observations did not carry
+        it) and ``offset_arcsec`` (the box centre from the boxes' centroid, X west and Y north; zero for one box)."""
+        bx = self._structure.get("boxes")
+        if not bx:
+            c = self._structure.get("box_centre_deg")
+            return (
+                {
+                    "centre_deg": None if c is None else tuple(c),
+                    "offset_arcsec": (0.0, 0.0),
+                },
+            )
+        return tuple(
+            {
+                "centre_deg": None
+                if b["centre_deg"] is None
+                else tuple(b["centre_deg"]),
+                "offset_arcsec": tuple(b["c0_arcsec"]),
+            }
+            for b in bx
+        )
+
+    @contextlib.contextmanager
+    def _box(self, k: int):
+        """Make box k's sky the operator's sky for the duration (a fit of several boxes; a no-op for one box)."""
+        if self._skies is None:
+            yield self._operator
+            return
+        op, old = self._operator, self._operator.sky
+        sky = self._skies[k]
+        if next(sky.parameters()).device != op.dev:
+            sky.to(op.dev)
+        op.sky = sky
+        try:
+            yield op
+        finally:
+            op.sky = old
 
     @property
     def response(self) -> "_Response":
@@ -341,6 +450,10 @@ class SkyFit(nn.Module):
         """
         from ._product import make_product
 
+        if self._skies is not None:
+            raise NotImplementedError(
+                "the sky product of a fit of several sky boxes is not implemented yet; fit the box alone for its product"
+            )
         return make_product(
             self,
             observations,
@@ -376,6 +489,11 @@ class SkyFit(nn.Module):
                 k: v.detach().cpu() for k, v in self.operator.state_dict().items()
             }
         }
+        if self._skies is not None:
+            state["skies"] = {
+                str(k): {n: v.detach().cpu() for n, v in sky.state_dict().items()}
+                for k, sky in self._skies.items()
+            }
         if self._stage is not None:
             state["stage_rows"] = self._stage["rows"].detach().cpu()
             state["stage_snaps"] = {
@@ -430,33 +548,53 @@ class SkyFit(nn.Module):
                     "the spectral setup of the saved fit could not be reproduced"
                 )
             basis = RBFBasis(cfg.spec_k).to(dev)
-            sky = _items.ItemSky(
-                torch.zeros(cfg.spec_k, st["N"], st["N"]),
-                cfg.sky_pitch,
-                basis,
-                cfg.item_count,
-                floor=cfg.item_floor,
-                max_width=cfg.item_max_width,
-                n_levels=cfg.item_levels,
-                n_views=1,
-                seed=cfg.seed,
-                n_groups=(
-                    int(state["operator"]["sky.dpos"].shape[0])
-                    if "sky.dpos" in state["operator"]
-                    else 1
-                ),
-                motion="sky.mu" in state["operator"],
-            ).to(dev)
-            if int(getattr(cfg, "item_latents", 0) or 0) > 0:
-                sky.enable_latents(
-                    cfg.item_latents,
-                    cfg.item_latent_templates,
-                    cfg.item_latent_hidden,
-                    fit=False,
-                )
-            sky.register_buffer("sig_b", torch.zeros(len(fset)).to(dev))
+
+            def new_sky():
+                sky = _items.ItemSky(
+                    torch.zeros(cfg.spec_k, st["N"], st["N"]),
+                    cfg.sky_pitch,
+                    basis,
+                    cfg.item_count,
+                    floor=cfg.item_floor,
+                    max_width=cfg.item_max_width,
+                    n_levels=cfg.item_levels,
+                    n_views=1,
+                    seed=cfg.seed,
+                    n_groups=(
+                        int(state["operator"]["sky.dpos"].shape[0])
+                        if "sky.dpos" in state["operator"]
+                        else 1
+                    ),
+                    motion="sky.mu" in state["operator"],
+                ).to(dev)
+                if int(getattr(cfg, "item_latents", 0) or 0) > 0:
+                    sky.enable_latents(
+                        cfg.item_latents,
+                        cfg.item_latent_templates,
+                        cfg.item_latent_hidden,
+                        fit=False,
+                    )
+                sky.register_buffer("sig_b", torch.zeros(len(fset)).to(dev))
+                return sky
+
+            sky = new_sky()
             op = FieldOperator(cfg, fset, meta, sky, dev).to(dev)
             op.load_state_dict(state["operator"], strict=True)
+            skies = None
+            if "skies" in state:
+                tiles = sorted(int(k) for k in state["skies"])
+                skies = {tiles[0]: sky}
+                for k in tiles[1:]:
+                    skies[k] = new_sky()
+                for k in tiles:
+                    skies[k].load_state_dict(
+                        {n: v.to(dev) for n, v in state["skies"][str(k)].items()},
+                        strict=True,
+                    )
+                    skies[k].motion_t0, skies[k].motion_span = (
+                        sky.motion_t0,
+                        sky.motion_span,
+                    )
         stage = None
         if "stage_rows" in state:
             snaps = {
@@ -464,7 +602,7 @@ class SkyFit(nn.Module):
                 for k, s in state["stage_snaps"].items()
             }
             stage = {"rows": state["stage_rows"].to(dev), "snaps": snaps}
-        return cls(op, config, st, manifest["report"], stage)
+        return cls(op, config, st, manifest["report"], stage, skies=skies)
 
 
 class _Response:
@@ -602,6 +740,7 @@ def _fit_exposures(
     log: Callable[[str], None] | None = None,
     sky_from: SkyFit | None = None,
     kernel_start: Mapping | None = None,
+    box_centres: Sequence[tuple[float, float]] | None = None,
 ) -> SkyFit:
     """Fit an item sky and the response to private exposure records (what ``fit_sky`` calls after converting its observations).
 
@@ -609,13 +748,19 @@ def _fit_exposures(
     exposures are fitted (see :func:`_fit_response_to_sky`).
 
     Args:
-        exposures: private ``Exposure`` records of one sky patch (``split`` is ``"train"`` or ``"held"``; each carries its filter curve). The
+        exposures: private ``Exposure`` records (cuts) of one or several sky boxes (``split`` is ``"train"`` or ``"held"``; each carries its
+            filter curve; with several boxes each carries its ``tile``, its box offset ``c0`` and the id ``eid`` of its exposure). The
             caller's objects are not modified.
         config: the public configuration.
         internal: overrides of single entries of the private settings (``_config._INTERNAL_SETTINGS``); for tests and the bit-identity check.
         sky_half_extent: half side of the square sky domain [arcsec]; None derives it from the data.
         box_centre: (RA, Dec) [deg] of the tangent point of the sky box, kept for the header of ``SkyFit.product``; None when unknown.
         log: receives one line of text at a time; None keeps the fit silent.
+        box_centres: several boxes: (RA, Dec) [deg] of every box, by ``tile``; None when unknown.
+
+    Several boxes (F32-F36 of the prototype): one response and one row of per-exposure terms per exposure, one item sky per box; the fit
+    visits one box at a time (``visit_steps`` steps, boxes drawn with probability proportional to their training pixels to the power
+    ``tile_weight_power``), and the gauges act per connected component of the (exposure, box) graph.
     """
     log = log or (lambda s: None)
     if sky_from is not None:
@@ -641,7 +786,17 @@ def _fit_exposures(
             raise ValueError(
                 "chromatic_spatial PSF requires a header WCS for each exposure"
             )
-    exps = _prepare(exposures, dev, spatial_psf=spatial_psf)
+    exps = _prepare(
+        exposures, dev, spatial_psf=spatial_psf, host_pixels=str(cfg.host_pixels)
+    )
+    tiles = sorted({e.tile for e in exps})
+    multi = len(tiles) > 1
+    if multi and sky_from is not None:
+        raise NotImplementedError(
+            "a response-only fit against a given sky takes one sky box; give the cuts of one box"
+        )
+    if box_centres is not None and len(box_centres) != len(tiles):
+        raise ValueError(f"{len(box_centres)} box centres for {len(tiles)} sky boxes")
     fset = _filters_of(exps)
     meta, insts = _meta_of(exps)
     half = (
@@ -655,7 +810,22 @@ def _fit_exposures(
         spec_rec = spectral_setup(
             fset, cfg, log=log
         )  # spectral domain, curve grid and K from the filters
-        if sky_from is None:
+        if sky_from is None and multi:
+            # one sky per box, each warm-started from its own cuts (moved to the device for that only)
+            basis = RBFBasis(cfg.spec_k).to(dev)
+            n_groups = sky_group_count(exps, cfg)
+            skies = {}
+            for k in tiles:
+                cs = [e for e in exps if e.tile == k]
+                for e in cs:
+                    e.to_dev(dev)
+                skies[k], N = make_sky(
+                    cs, fset, cfg, half, dev, basis=basis, n_groups=n_groups
+                )
+                for e in cs:
+                    e.release()
+            sky = skies[tiles[0]]
+        elif sky_from is None:
             sky, N = make_sky(exps, fset, cfg, half, dev)
         else:
             src_dom = [float(v) for v in sky_from._structure["spectral_domain"]]
@@ -665,6 +835,16 @@ def _fit_exposures(
                 )
             sky, N = adopt_sky(sky_from.operator.sky, exps, fset, cfg, half, dev)
         model = FieldOperator(cfg, fset, meta, sky, dev).to(dev)
+        ts = None
+        if multi:
+            for s_ in skies.values():  # the operator set the first sky's reference time of the motion: every box shares it
+                s_.motion_t0, s_.motion_span = sky.motion_t0, sky.motion_span
+            ts = TileSet(model, exps, skies, cfg, log)
+            log(
+                f"{len(tiles)} sky boxes: cuts per box { ({k: len(ts.cuts[k]) for k in tiles}) }, offsets [arcsec, west / north] "
+                f"{ ({k: [round(v, 3) for v in next(e.c0 for e in exps if e.tile == k)] for k in tiles}) }, visit probabilities "
+                f"{dict(zip(ts.keys, np.round(ts.p, 3).tolist()))}, {len(ts.shift_groups)} common-shift component(s)"
+            )
         for e in exps:
             if not e.patches:  # prebuilt patches are kept (the prototype's synthetic fields set theirs)
                 pix = float(abs(np.linalg.det(np.asarray(e.extra["J"]))) ** 0.5)
@@ -678,19 +858,23 @@ def _fit_exposures(
             starts=_kernel_starts(kernel_start, exps, insts, finfo, dev),
         )
         if sky_from is None:
-            coarse = coarse_register(
-                model, exps, cfg, log=log, ts=None, inst_names=insts
-            )
+            coarse = coarse_register(model, exps, cfg, log=log, ts=ts, inst_names=insts)
         elif getattr(cfg, "coarse_reg", "off") != "off":
             coarse = coarse_register_to_sky(model, exps, cfg, log=log)
         else:
             coarse = {}
-        reg = register_prepass(model, exps, cfg, log=log)
+        reg = register_prepass(model, exps, cfg, log=log, ts=ts)
         if coarse:
             reg = dict(reg, coarse=coarse)
-        rec = fit(model, exps, cfg, log=log)
+        rec = fit(model, exps, cfg, log=log, ts=ts)
         held = [e.cid for e in exps if e.split == "held"]
-        stage = heldout_stage(model, exps, held, cfg, log=log)
+        stage = heldout_stage(model, exps, held, cfg, log=log, ts=ts)
+        if ts is not None:
+            ts.activate(
+                tiles[0]
+            )  # the operator's sky is the first box's (save, load and the readers expect it)
+            for e in exps:
+                e.release()
         domain = [float(v) for v in _items.SPECTRAL_DOMAIN]
     stage_state = None
     if stage["rows"] is not None:
@@ -711,8 +895,9 @@ def _fit_exposures(
             "warm_kernel": winfo,
             "registration_prepass": reg,
             "tau": model.tau.table(),
-            "n_train": sum(e.split == "train" for e in exps),
-            "n_held": len(held),
+            "n_train": len({e.eid for e in exps if e.split == "train"}),
+            "n_held": len({e.eid for e in exps if e.split == "held"}),
+            **({"n_cuts": len(exps)} if multi else {}),
             "total_seconds": time.perf_counter() - t_start,
             **(
                 {"kernel_centroid_gauge": rec["kernel_centroid_gauge"]}
@@ -720,15 +905,24 @@ def _fit_exposures(
                 else {}
             ),  # only when the kernel-centroid gauge is on (internal setting)
             **(
-                {"sky_group_departures": model.sky.group_departures()}
+                {
+                    "sky_group_departures": model.sky.group_departures()
+                    if not multi
+                    else {str(k): skies[k].group_departures() for k in tiles}
+                }
                 if getattr(model.sky, "n_groups", 1) > 1
                 else {}
-            ),  # only with sky groups (internal setting)
+            ),  # only with sky groups (internal setting); per box with several
             **(
-                {"sky_motion": model.sky.motion_report()}
+                {
+                    "sky_motion": model.sky.motion_report()
+                    if not multi
+                    else {str(k): skies[k].motion_report() for k in tiles}
+                }
                 if getattr(model.sky, "motion", False)
                 else {}
-            ),  # only with item motion (internal setting)
+            ),  # only with item motion (internal setting); per box with several
+            **({"tiles": rec.get("tiles")} if multi else {}),
         }
     )
     chans = _names_by_index(exps, "chan_name", "channel")
@@ -747,14 +941,32 @@ def _fit_exposures(
             "meta": {k: v for k, v in meta.items()},
             "N": N,
             "spectral_domain": domain,
-            "exposure_names": [e.name for e in exps],
+            "exposure_names": [
+                n for _, n in sorted({(e.eid, e.name) for e in exps})
+            ],  # by exposure id (one name per exposure, whatever its number of cuts)
             "instrument_names": insts,
             "channel_names": chans,
             "detector_names": list(meta["det_names"]),
             "internal": internal_used,
             "box_centre_deg": None
-            if box_centre is None
+            if box_centre is None or multi
             else [float(v) for v in box_centre],
+            "boxes": [
+                {
+                    "tile": int(k),
+                    "centre_deg": [float(v) for v in box_centres[i]]
+                    if box_centres is not None
+                    else (
+                        [float(v) for v in box_centre]
+                        if box_centre is not None and not multi
+                        else None
+                    ),
+                    "c0_arcsec": [
+                        float(v) for v in next(e.c0 for e in exps if e.tile == k)
+                    ],
+                }
+                for i, k in enumerate(tiles)
+            ],
             "resolved_options": {
                 "spec_k": cfg.spec_k,
                 "gauge_ref_inst": cfg.gauge_ref_inst,
@@ -762,7 +974,19 @@ def _fit_exposures(
             },
         }
     )
-    return SkyFit(model, config, structure, report, stage_state)
+    return SkyFit(
+        model, config, structure, report, stage_state, skies=skies if multi else None
+    )
+
+
+def _box_arguments(observations) -> dict:
+    """``box_centre`` (one box) or ``box_centres`` (several) for :func:`_fit_exposures` from the observations' cards."""
+    from ._observations import box_centres
+
+    if not all("TSBOXRA" in o.header and "TSBOXDE" in o.header for o in observations):
+        return {"box_centre": None}
+    cs = box_centres(observations)
+    return {"box_centre": cs[0]} if len(cs) == 1 else {"box_centres": cs}
 
 
 def _fit_response_to_sky(
@@ -806,12 +1030,12 @@ def _fit_response_to_sky(
         if box_half is None
         else box_half - settings["data_margin"] + settings["sky_margin"]
     )
-    h0 = observations[0].header
-    centre = (
-        (float(h0["TSBOXRA"]), float(h0["TSBOXDE"]))
-        if "TSBOXRA" in h0 and "TSBOXDE" in h0
-        else None
-    )
+    boxes = _box_arguments(observations)
+    if "box_centres" in boxes or sky_fit._skies is not None:
+        raise NotImplementedError(
+            "a response-only fit against a given sky takes one sky box; give the cuts of one box and a fit of one box"
+        )
+    centre = boxes["box_centre"]
     old = sky_fit._structure.get("box_centre_deg")
     if (
         centre is not None
@@ -868,20 +1092,14 @@ def _fit_sky_with_kernel_start(
         if box_half is None
         else box_half - settings["data_margin"] + settings["sky_margin"]
     )
-    h0 = observations[0].header
-    centre = (
-        (float(h0["TSBOXRA"]), float(h0["TSBOXDE"]))
-        if "TSBOXRA" in h0 and "TSBOXDE" in h0
-        else None
-    )
     return _fit_exposures(
         exposures,
         config,
         internal=internal,
         sky_half_extent=half,
-        box_centre=centre,
         log=log,
         kernel_start=kernel_start,
+        **_box_arguments(observations),
     )
 
 
@@ -893,13 +1111,15 @@ def fit_sky(
     init: "SkyFit | None" = None,
     log: Callable[[str], None] | None = None,
 ) -> SkyFit:
-    """Fit an item sky and the instrument response to exposures of one sky patch.
+    """Fit an item sky and the instrument response to exposures of one or several sky boxes.
 
     Args:
-        observations: one :class:`~torchsky.map.field.types.FieldObservation` per exposure and chip, as :func:`load_exposures` returns them
-            (values in MJy/sr, ``err``, ``mask``, a header with a tangent-plane solution, the filter curve, and the bookkeeping cards listed in
-            the guide). The caller's objects are not modified. An observation whose header card ``TSSPLIT`` is ``"held"`` is not used by the
-            fit; its own terms are fitted afterwards so that :func:`predict_exposure` can score it.
+        observations: one :class:`~torchsky.map.field.types.FieldObservation` per exposure, chip and sky box, as :func:`load_exposures`
+            returns them (values in MJy/sr, ``err``, ``mask``, a header with a tangent-plane solution, the filter curve, and the bookkeeping
+            cards listed in the guide). The caller's objects are not modified. An observation whose header card ``TSSPLIT`` is ``"held"`` is
+            not used by the fit; its own terms are fitted afterwards so that :func:`predict_exposure` can score it. Observations cut for
+            several boxes (``load_exposures`` called once per box) give one item sky per box under one response, with one set of terms per
+            exposure (its cuts share ``TSNAME``); every box needs training exposures, and every box gets a sky of the same size.
         config: a :class:`SkyFitConfig`.
         catalogue: reserved for a reference catalogue (a later piece of the move); must be None.
         init: reserved for warm-starting from an earlier fit (a later piece); must be None.
@@ -932,12 +1152,6 @@ def fit_sky(
         - _INTERNAL_SETTINGS["data_margin"]
         + _INTERNAL_SETTINGS["sky_margin"]
     )
-    h0 = observations[0].header
-    centre = (
-        (float(h0["TSBOXRA"]), float(h0["TSBOXDE"]))
-        if "TSBOXRA" in h0 and "TSBOXDE" in h0
-        else None
-    )
     return _fit_exposures(
-        exposures, config, sky_half_extent=half, box_centre=centre, log=log
+        exposures, config, sky_half_extent=half, log=log, **_box_arguments(observations)
     )

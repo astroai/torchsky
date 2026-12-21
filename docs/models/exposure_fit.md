@@ -2,7 +2,7 @@
 
 !!! note "Experimental: pieces 1 to 3 of a move"
     `torchsky.map.exposure_fit` is moved, number for number, from a research prototype. It reads calibrated exposure files into
-    `FieldObservation` objects (`load_exposures`), fits one sky and an instrument response to them (`fit_sky`), scores exposures
+    `FieldObservation` objects (`load_exposures`), fits a sky and an instrument response to them (`fit_sky`), scores exposures
     (`predict_exposure`), and makes the sky image of any bands with its standard deviation (`SkyFit.product`). Catalogue inputs and a command
     line are not available yet; `ReferenceCatalogue` raises `NotImplementedError`. Names may change between minor releases.
 
@@ -23,10 +23,16 @@ Calibrated exposures, one `FieldObservation` per exposure and detector chip, cut
   pixels). Set `TSSPLIT` to `"held"` to keep an exposure out of the fit and score it afterwards.
 - **Header solution:** `torchsky.wcs.WCS` evaluates the header of the cut; positions are projected onto the tangent plane at the box centre
   (X west, Y north, in arcsec).
+- **Several boxes:** a field larger than one box is given as observations cut for several boxes (call `load_exposures` once per box). The
+  cuts of one exposure share its `TSNAME`; boxes are told apart by their exact `TSBOXRA`, `TSBOXDE` cards. The fit keeps one item sky per box
+  and one response, with one set of per-exposure terms (affine map, gain, background, kernel code) shared by all the cuts of an exposure.
+  Each cut stays in the frame of its own box, and the box's offset from the boxes' centroid places it in the field, so an exposure's affine
+  map acts about the centroid of all its cuts. The fit visits one box at a time; every box needs training exposures.
 
 ## What Comes Out
 
-- `fit_sky(observations, config)` returns a `SkyFit` (an `nn.Module`): `.sky` (the items and the spectral basis), `.response` (the kernel
+- `fit_sky(observations, config)` returns a `SkyFit` (an `nn.Module`): `.sky` (the items and the spectral basis; of the first box with
+  several, and `.skies` and `.boxes` list them all), `.response` (the kernel
   network, the codes and `noise_terms()`), `.exposure_terms` (affine map, gain, background and kernel code of every exposure), `.config` and
   `.report` (loss log, learned noise floor, warm-start and registration records). `.save(path)` writes `manifest.json` and `state.pt`;
   `SkyFit.load(path)` reads them back and gives identical predictions.
@@ -78,7 +84,10 @@ scale and fractional floor.
   The geometry uses the header solution and a fitted affine correction.
   Measured pixel and detector nonlinearities need a response calibrated for
   the instrument and input data product.
-- One tile only (a single square box). `reference_instrument` fixes the absolute flux scale with the published curves of that instrument.
+- `reference_instrument` fixes the absolute flux scale with the published curves of that instrument.
+- Several boxes are separate skies: a source near the edge between two boxes is modelled in each box's sky margin from that box's pixels
+  only, and pixels in both boxes' data margins count once per box. The sky product, a new exposure in `predict_exposure`, and a
+  response-only fit take one box (they raise `NotImplementedError` for a fit of several).
 - The astrometric frame: the learned translations of the training exposures have zero mean, but nothing fixes the centroid of the learned
   kernels, so a shift of the kernels against the sky and the translations leaves every prediction unchanged and two fits can differ by a
   common sky shift (about 20 milliarcseconds between half fits of SMACS 0723). In pivot mode an optional convention, the private setting

@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `torchsky.map.exposure_fit.fit_sky` fits observations cut for several sky
+  boxes: one item sky per box under one response, with one set of
+  per-exposure terms shared by an exposure's cuts (the prototype's tiles).
+  `SkyFit.skies` and `SkyFit.boxes` list them, `save` and `load` keep them
+  all, and `predict_exposure` reads the sky of the observation's box. The sky
+  product of a fit of several boxes is not available yet.
 - `torchsky.map.exposure_fit` (private setting `sky_groups`, off by
   default): with `sky_groups: instrument` every instrument but the reference
   (`gauge_ref_inst`) sees the shared items through its own departures, a
