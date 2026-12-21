@@ -10,15 +10,20 @@ Bookkeeping cards read from ``observation.header`` (all written by ``load_exposu
   source's photon noise per unit of signal [data units], read by the model-based noise term when it is on;
 * ``TSSHIFTX``, ``TSSHIFTY`` (optional, default 0) a known correction [arcsec, tangent plane, X west and Y north] added to the header
   positions before anything is fitted, e.g. the translation an earlier fit found for this exposure;
-* ``TSBOXRA``, ``TSBOXDE``, ``TSBOXHS`` centre [deg] and half side [arcsec] of the sky box the cut was made for;
+* ``TSBOXRA``, ``TSBOXDE``, ``TSBOXHS`` centre [deg] and half side [arcsec] of the sky box the cut was made for. Observations cut for
+  different boxes are fitted as several sky boxes (tiles) under one response: one sky per box, one row of per-exposure terms per exposure.
+  Cuts of one exposure for different boxes share its ``TSNAME``; boxes are told apart by their exact centre cards and numbered in order of
+  first appearance;
 * ``TSDETNX``, ``TSDETNY`` size of the whole detector chip [pixel] (the cut's own size is the image shape).
 
 Positions: the header solution (``torchsky.wcs.WCS``) of the cut is evaluated at every pixel and projected onto the tangent plane at the box
-centre, X to the west and Y to the north in arcsec, exactly as the prototype did.
+centre, X to the west and Y to the north in arcsec, exactly as the prototype did. With several boxes each cut keeps the frame of its own box,
+and the box's offset from the boxes' centroid (``Exposure.c0``) places it in the common frame of the field.
 """
 
 from __future__ import annotations
 
+import math
 from typing import Sequence
 
 import numpy as np
@@ -188,13 +193,60 @@ def observation_to_record(
     )
 
 
+def box_centres(observations: Sequence) -> list[tuple[float, float]]:
+    """Centres (RA, Dec) [deg] of the sky boxes the observations were cut for (cards ``TSBOXRA``, ``TSBOXDE``), in order of first appearance.
+    Boxes are equal only when both cards are equal (no tolerance: the cards of one box are written once by ``load_exposures``)."""
+    out: list[tuple[float, float]] = []
+    for o in observations:
+        c = (float(_card(o, "TSBOXRA")), float(_card(o, "TSBOXDE")))
+        if c not in out:
+            out.append(c)
+    return out
+
+
+def box_offsets(centres: Sequence[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Offsets [arcsec] of the box centres from their centroid on the gnomonic plane at the centroid, X to the west and Y to the north (the
+    frame of the cuts' positions). One box: (0, 0). The centroid is the normalised mean of the centres' unit vectors."""
+    if len(centres) == 1:
+        return [(0.0, 0.0)]
+    ra = np.radians([c[0] for c in centres])
+    de = np.radians([c[1] for c in centres])
+    v = np.stack(
+        [np.cos(de) * np.cos(ra), np.cos(de) * np.sin(ra), np.sin(de)], 1
+    ).mean(0)
+    a0, d0 = math.atan2(v[1], v[0]), math.atan2(v[2], math.hypot(v[0], v[1]))
+    cosc = math.sin(d0) * np.sin(de) + math.cos(d0) * np.cos(de) * np.cos(ra - a0)
+    xi = np.cos(de) * np.sin(ra - a0) / cosc  # east
+    eta = (
+        math.cos(d0) * np.sin(de) - math.sin(d0) * np.cos(de) * np.cos(ra - a0)
+    ) / cosc
+    r2a = 180.0 / math.pi * 3600.0
+    return [(float(-xi[i] * r2a), float(eta[i] * r2a)) for i in range(len(centres))]
+
+
+# what the cuts of one exposure (one TSNAME, several boxes) must share: they are one row of per-exposure terms
+_SAME_EXPOSURE = (
+    "filt",
+    "inst",
+    "chan",
+    "det",
+    "det_shape",
+    "split",
+    "group",
+    "shift0",
+)
+_SAME_EXTRA = ("mjd", "visit_key", "kappa", "detector")
+
+
 def observations_to_exposures(
     observations: Sequence, *, n_lambda: int
 ) -> tuple[list[Exposure], float | None]:
-    """Records for a list of observations and the common box half side [arcsec] (None when the cards differ or are absent).
+    """Records (cuts) for a list of observations and the common box half side [arcsec] (None when the cards differ or are absent).
 
     Index rules follow the prototype's loader: instruments sorted by name; detectors and channels in order of first appearance; filters
-    sorted by the digits of the name for one instrument, by pivot wavelength for several.
+    sorted by the digits of the name for one instrument, by pivot wavelength for several. Every record carries its box (``tile``, numbered
+    as :func:`box_centres`), the box's offset ``c0`` (:func:`box_offsets`), and its exposure id ``eid``, shared by the cuts of one exposure
+    (one ``TSNAME``) and numbered in order of first appearance; ``cid`` is the record's position. With one box, ``eid == cid``.
     """
     obs = list(observations)
     if not obs:
@@ -227,10 +279,13 @@ def observations_to_exposures(
                 (curves[(names[f], f)] for f in names), key=lambda c: (c.pivot, c.name)
             )
         ]
+    centres = box_centres(obs)
+    offsets = box_offsets(centres)
     dets: list[str] = []
     chans: list[str] = []
     recs = []
-    seen: set[str] = set()
+    seen: set[tuple[str, int]] = set()
+    eids: dict[str, int] = {}
     for i, o in enumerate(obs):
         desc = instrument_description(str(_card(o, "TSINST")))
         det = str(_card(o, "DETECTOR", desc.name))
@@ -240,20 +295,40 @@ def observations_to_exposures(
         if chan not in chans:
             chans.append(chan)
         nm = str(o.header.get("TSNAME", f"{o.band_name}_{i}"))
-        if nm in seen:
-            raise ValueError(f"two observations share the name {nm!r}")
-        seen.add(nm)
-        recs.append(
-            observation_to_record(
-                o,
-                filt=order.index(str(o.band_name)),
-                inst=insts.index(desc.name),
-                chan=chans.index(chan),
-                det=dets.index(det),
-                bandpass=curves[(desc.name, str(o.band_name))],
-                name=nm,
+        tile = centres.index((float(_card(o, "TSBOXRA")), float(_card(o, "TSBOXDE"))))
+        if (nm, tile) in seen:
+            raise ValueError(
+                f"two observations share the name {nm!r}"
+                + (f" in sky box {tile}" if len(centres) > 1 else "")
             )
+        seen.add((nm, tile))
+        r = observation_to_record(
+            o,
+            filt=order.index(str(o.band_name)),
+            inst=insts.index(desc.name),
+            chan=chans.index(chan),
+            det=dets.index(det),
+            bandpass=curves[(desc.name, str(o.band_name))],
+            name=nm,
         )
+        r.tile, r.c0, r.cid = tile, offsets[tile], i
+        r.eid = eids.setdefault(nm, len(eids))
+        recs.append(r)
+    first = {}
+    for r in recs:
+        a = first.setdefault(r.eid, r)
+        if a is r:
+            continue
+        for k in _SAME_EXPOSURE:
+            if getattr(a, k) != getattr(r, k):
+                raise ValueError(
+                    f"exposure {r.name!r}: its cuts for sky boxes {a.tile} and {r.tile} differ in {k} ({getattr(a, k)!r}, {getattr(r, k)!r})"
+                )
+        for k in _SAME_EXTRA:
+            if a.extra.get(k) != r.extra.get(k):
+                raise ValueError(
+                    f"exposure {r.name!r}: its cuts for sky boxes {a.tile} and {r.tile} differ in {k} ({a.extra.get(k)!r}, {r.extra.get(k)!r})"
+                )
     halves = {float(o.header["TSBOXHS"]) for o in obs if "TSBOXHS" in o.header}
     return recs, (
         halves.pop()

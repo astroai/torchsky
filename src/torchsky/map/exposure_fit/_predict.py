@@ -56,7 +56,12 @@ def predict_exposure(
     names = fit.exposure_names
     name = str(observation.header.get("TSNAME", ""))
     if name not in names:
+        if fit._skies is not None:
+            raise NotImplementedError(
+                f"exposure {name!r} is not in the fit: a new exposure of a fit of several sky boxes is not implemented yet"
+            )
         return _predict_unseen(fit, observation, name, cross_fit)
+    box = _box_of(fit, observation) if fit._skies is not None else (0, (0.0, 0.0))
     meta, k = fit.operator.meta, names.index(name)
     rec = observation_to_record(
         observation,
@@ -67,7 +72,23 @@ def predict_exposure(
         bandpass=fit.operator.fset.filters[meta["filt"][k]],
         name=name,
     )
+    rec.tile, rec.c0 = box
     return _predict_record(fit, rec, cross_fit=cross_fit)
+
+
+def _box_of(fit: SkyFit, observation) -> tuple[int, tuple[float, float]]:
+    """The sky box (tile) of a fit of several boxes that an observation was cut for, and its offset: matched by the exact centre cards."""
+    c = (
+        float(observation.header.get("TSBOXRA", "nan")),
+        float(observation.header.get("TSBOXDE", "nan")),
+    )
+    for b in fit._structure["boxes"]:
+        if b["centre_deg"] is not None and tuple(b["centre_deg"]) == c:
+            return int(b["tile"]), (float(b["c0_arcsec"][0]), float(b["c0_arcsec"][1]))
+    raise ValueError(
+        f"observation {observation.header.get('TSNAME')!r}: its sky box centre {c} is none of the fit's boxes "
+        f"{[b['centre_deg'] for b in fit._structure['boxes']]}"
+    )
 
 
 def _predict_record(
@@ -107,6 +128,7 @@ def _predict_record(
     with (
         _module_state(domain=fit._domain(), item_chunk=cfg.item_chunk),
         torch.no_grad(),
+        fit._box(int(exposure.tile)),
     ):
         P = {k: v.detach() for k, v in model.prepare().items()}
         pred = make_heldout_predictor(model, cfg, P, fit._stage["rows"], snaps)
