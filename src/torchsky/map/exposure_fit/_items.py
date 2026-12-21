@@ -498,7 +498,13 @@ class ItemSky(nn.Module):
     renderer sets `group` before it reads the sky for a group's exposures. The cost of a departure is a Cauchy prior per component
     (group_prior), so a few large departures that the data demand are cheap and many small ones are not: the joint sky can follow an
     instrument where it disagrees with the others (a star that moved between epochs, a flux that changed, a calibration it gets wrong)
-    without that disagreement being forced into the shared items."""
+    without that disagreement being forced into the shared items.
+
+    Motion (motion=True, off by default): item n also moves by mu[n] [arcsec / year] times the time of the read, `epoch_years`, counted
+    from `motion_t0` [MJD] (set by the operator: the mean time of the reference exposures). The shared items are the sky at motion_t0.
+    Each component carries a Cauchy prior (motion_prior), so most items (galaxies) keep mu = 0 and anchor each exposure's frame, while
+    the few that the data say move (stars) are cheap. Unlike a group per epoch, motion adds two numbers per item however many epochs the
+    data hold: what groups reveal as departures that grow with time, motion explains once."""
 
     level: torch.Tensor  # buffer (n_items,): seeding lattice level of each item
 
@@ -515,6 +521,7 @@ class ItemSky(nn.Module):
         coef_min=None,
         seed=0,
         n_groups=1,
+        motion=False,
     ):
         super().__init__()
         self._plan = None
@@ -555,6 +562,14 @@ class ItemSky(nn.Module):
             self.dlf = nn.Parameter(
                 torch.zeros(self.n_groups, self.n_items, device=dev, dtype=dt)
             )
+        self.motion = bool(motion)
+        self.epoch_years = 0.0  # time of the next reads [year from motion_t0]; 0 reads the shared items
+        self.motion_t0: float | None = (
+            None  # reference time of the motion [MJD]; set once by the operator
+        )
+        self.motion_span = 1.0  # largest |time| [year] of the operator's exposures, at least 1: sets the step of the motion
+        if self.motion:
+            self.mu = nn.Parameter(torch.zeros(self.n_items, 2, device=dev, dtype=dt))
         self.coef_min = coef_min
         self._cache = None
         self._mut = 0
@@ -570,7 +585,7 @@ class ItemSky(nn.Module):
     def n_fitted(self):
         """Fitted sky numbers (one view): items x (2 position + 2 width + 1 angle + K); with latents, items x (5 + 1 amplitude + d) and the
         weights of the shared decoder."""
-        extra = 3 * self.n_items * (self.n_groups - 1)
+        extra = 3 * self.n_items * (self.n_groups - 1) + 2 * self.n_items * self.motion
         if self.latent_d:
             return (
                 self.n_items * (6 + self.latent_d)
@@ -581,10 +596,32 @@ class ItemSky(nn.Module):
 
     # ------------------------------------------------------------------ exposure groups
     def item_pos(self, v):
-        """Item positions of view v as the current group sees them, (n_items, 2) [arcsec]."""
+        """Item positions of view v as the current group sees them at the current time (epoch_years), (n_items, 2) [arcsec]."""
+        p = self.pos[v]
         if self.n_groups > 1 and self.group > 0:
-            return self.pos[v] + self.dpos[self.group]
-        return self.pos[v]
+            p = p + self.dpos[self.group]
+        if self.motion and self.epoch_years != 0.0:
+            p = p + self.mu * self.epoch_years
+        return p
+
+    def motion_prior(self, scale):
+        """Negative log of the Cauchy prior of every item's motion: sum of log(1 + (mu / scale)^2) over both components (scale
+        [arcsec / year]). Zero without motion."""
+        if not self.motion:
+            return self.pos.new_zeros(())
+        m = self.mu / float(scale)
+        return torch.log1p(m * m).sum()
+
+    def motion_report(self):
+        """Reference time [MJD] and the spread of the fitted motions [mas / year] (logged at the end of a fit)."""
+        r = self.mu.detach().norm(dim=-1) * 1e3
+        return {
+            "t0_mjd": self.motion_t0,
+            "rms_mas_per_yr": float(r.pow(2).mean().sqrt()),
+            "max_mas_per_yr": float(r.max()),
+            "n_above_1mas_per_yr": int((r > 1.0).sum()),
+            "n_above_5mas_per_yr": int((r > 5.0).sum()),
+        }
 
     def group_prior(self, pos_scale, flux_scale):
         """Negative log of the Cauchy prior of every group departure (groups 1.. only): sum of log(1 + (d / scale)^2) over the position
@@ -761,6 +798,8 @@ class ItemSky(nn.Module):
         if self.n_groups > 1:
             self.dpos.data.zero_()
             self.dlf.data.zero_()
+        if self.motion:
+            self.mu.data.zero_()
         self.level.copy_(lv.to(dev))
         self._mut += 1
         if self.latent_d:
@@ -779,6 +818,11 @@ class ItemSky(nn.Module):
             gs = gs + [
                 ("dpos", self.dpos, cfg.item_lr_pos * p),
                 ("dlf", self.dlf, cfg.item_lr_coef),
+            ]
+        if self.motion:
+            # a step of the motion moves an item at the farthest exposure time by about one position step
+            gs = gs + [
+                ("mu", self.mu, cfg.item_lr_pos * p / max(self.motion_span, 1.0))
             ]
         if self.latent_d:
             gs = (
@@ -852,7 +896,10 @@ class ItemSky(nn.Module):
             ps = ps[:3] + [self.la, self.z] + list(self.dec.parameters())
         if self.n_groups > 1:
             ps = ps + [self.dpos, self.dlf]
-            view = (view, self.group)
+        if self.motion:
+            ps = ps + [self.mu]
+        if self.n_groups > 1 or self.motion:
+            view = (view, self.group, self.epoch_years)
         # No content checksum: reading one back (float(t.sum())) waits for the device on every call. In-place updates of a parameter
         # (optimiser steps, copy_ under no_grad, load_state_dict) bump its version counter, and a swap of its storage changes data_ptr.
         # A write through .data bumps neither, so every such writer calls mark_modified() (or bumps _mut) after it.

@@ -51,7 +51,10 @@ class ExposureFileData(NamedTuple):
         metadata: ``INSTRUME`` and ``DETECTOR`` (strings, read from the PRIMARY header and
             then the science header; a key is absent when the file has no such card) and
             ``AREA`` (the pixel-area plane of the same cut, in ``dtype``, when the file has an
-            ``AREA`` extension of the right shape, as JWST ``_cal`` files do; absent otherwise).
+            ``AREA`` extension of the right shape, as JWST ``_cal`` files do; absent otherwise),
+            and ``MJD``, the mid-exposure time [MJD] (a float: ``EXPMID``, else the mean of
+            ``EXPSTART`` and ``EXPEND``, else ``EXPSTART``, as JWST and HST headers give them;
+            absent when the file has none of these cards).
     """
 
     observation: FieldObservation
@@ -353,6 +356,9 @@ def field_observation_from_exposure_file(
             metadata[key] = text
     if area is not None:
         metadata["AREA"] = _to(area, out_device, dtype)
+    mid = _mid_time_mjd(primary, science_header)
+    if mid is not None:
+        metadata["MJD"] = mid
     quality = None if dq is None else DQPolicy._coerce(dq).to(out_device)
     return ExposureFileData(observation, quality, metadata)
 
@@ -508,6 +514,28 @@ def _exposure_time(primary: dict, science: dict) -> float | None:
             if math.isfinite(value) and value > 0.0:
                 return value
     return None
+
+
+def _mid_time_mjd(primary: dict, science: dict) -> float | None:
+    """Mid-exposure time [MJD]: ``EXPMID``, else the mean of ``EXPSTART`` and ``EXPEND``, else ``EXPSTART``."""
+
+    def card(keyword: str) -> float | None:
+        for header in (primary, science):
+            try:
+                value = float(header[keyword])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if math.isfinite(value) and value > 0.0:
+                return value
+        return None
+
+    mid = card("EXPMID")
+    if mid is not None:
+        return mid
+    start, end = card("EXPSTART"), card("EXPEND")
+    if start is not None and end is not None:
+        return 0.5 * (start + end)
+    return start
 
 
 def _variance(

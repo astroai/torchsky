@@ -69,6 +69,9 @@ _INTERNAL_SETTINGS: Mapping[str, Any] = MappingProxyType(
         "sky_groups": "off",  # 'instrument': every instrument but the reference (--gauge-ref-inst) may move items and scale their flux (ItemSky groups)
         "group_pos_scale": 0.005,  # Cauchy scale of a group's item displacement [arcsec]
         "group_flux_scale": 0.02,  # Cauchy scale of a group's item log-flux offset
+        "sky_motion": "off",  # 'on': every item may move linearly in time (proper motion), from the exposures' times (card TSMJD)
+        "motion_scale": 0.001,  # Cauchy scale of an item's motion per component [arcsec / year]
+        "motion_epoch_days": 10.0,  # exposures within this many days of the first of their epoch are rendered at the epoch's mean time
         "direct_width": 2.0,  # direct path: an item is compact when its larger width is below this many sky pitches
         "freeze_sky": 0,  # 1 = the sky is given and held fixed; only the response and the per-exposure terms are fitted (set by the response-only fit, not by hand)
         # --- variability scales

@@ -445,6 +445,7 @@ class SkyFit(nn.Module):
                     if "sky.dpos" in state["operator"]
                     else 1
                 ),
+                motion="sky.mu" in state["operator"],
             ).to(dev)
             if int(getattr(cfg, "item_latents", 0) or 0) > 0:
                 sky.enable_latents(
@@ -723,6 +724,11 @@ def _fit_exposures(
                 if getattr(model.sky, "n_groups", 1) > 1
                 else {}
             ),  # only with sky groups (internal setting)
+            **(
+                {"sky_motion": model.sky.motion_report()}
+                if getattr(model.sky, "motion", False)
+                else {}
+            ),  # only with item motion (internal setting)
         }
     )
     chans = _names_by_index(exps, "chan_name", "channel")

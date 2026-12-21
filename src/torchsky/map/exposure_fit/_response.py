@@ -91,6 +91,50 @@ def exposure_groups(inst, n_inst, cfg, sky):
     return [rank[i] for i in inst]
 
 
+def exposure_epochs(meta, cfg, sky):
+    """Time of every exposure for the item sky's motion (ItemSky.motion), in years from the sky's reference time: a host list, all zeros
+    without motion.
+
+    The reference time, set once and kept by the sky, is the mean time of the training exposures of the reference instrument
+    (--gauge-ref-inst; every training exposure when -1). Exposures within --internal motion_epoch_days of the first exposure of their
+    epoch (in time order) share the epoch's mean time, so that they are rendered from one view of the items; the position this costs an
+    item is at most its motion times half that span (0.14 mas at 10 mas / year over 10 days). Needs the card TSMJD on every exposure."""
+    n = len(meta["inst"])
+    if not getattr(sky, "motion", False):
+        return [0.0] * n
+    mjd = np.asarray(meta.get("mjd") or [0.0] * n, np.float64)
+    if not np.all(np.isfinite(mjd) & (mjd > 0)):
+        raise SystemExit(
+            "item motion (--internal sky_motion:on) needs the time of every exposure (card TSMJD, set by load_exposures from "
+            "EXPMID or EXPSTART and EXPEND)"
+        )
+    first = sky.motion_t0 is None
+    if first:
+        train = np.asarray(meta["train"], bool)
+        ref = int(getattr(cfg, "gauge_ref_inst", -1))
+        sel = train & (np.asarray(meta["inst"]) == ref) if ref >= 0 else train
+        if not sel.any():
+            raise SystemExit(
+                "item motion: no training exposure of the reference instrument sets the reference time"
+            )
+        sky.motion_t0 = float(mjd[sel].mean())
+    days = float(getattr(cfg, "motion_epoch_days", 10.0))
+    order = np.argsort(mjd, kind="stable")
+    t = np.empty(n, np.float64)
+    a = 0
+    while a < n:
+        b = a
+        while b + 1 < n and mjd[order[b + 1]] - mjd[order[a]] <= days:
+            b += 1
+        idx = order[a : b + 1]
+        t[idx] = mjd[idx].mean()
+        a = b + 1
+    years = (t - float(sky.motion_t0)) / 365.25
+    if first and n:
+        sky.motion_span = max(1.0, float(np.abs(years).max()))
+    return [float(y) for y in years]
+
+
 class FieldOperator(nn.Module):
     # registered buffers (declared for the type checker; nn.Module.__getattr__ is typed Tensor | Module)
     e_filt: torch.Tensor
@@ -181,6 +225,7 @@ class FieldOperator(nn.Module):
         )  # no-op when the command line (or a test) already did it
         self.n_det, self.n_inst, self.n_chan = n_det, n_inst, n_chan
         self.e_group_host = exposure_groups(meta["inst"], n_inst, cfg, sky)
+        self.e_years_host = exposure_epochs(meta, cfg, sky)
         # render pitch per channel: --render-pitch, or (0) the largest sky_pitch / k at or below (channel pixel) / --render-os-pix
         self.levels_ch, self.os_ch, self.render_pitch_ch = [], [], []
         for c in range(n_chan):
@@ -904,26 +949,29 @@ class FieldOperator(nn.Module):
     ):
         """Batched overlap-add FFT render of several patches: items = list of (eid, pix). Patches are grouped by channel (same level grids);
         one fixed window per level and group, one grouped kernel evaluation, one batched FFT per level. Returns a list of dicts S, m.
-        With exposure groups on the sky (ItemSky.n_groups > 1), the patches of each group are rendered from that group's view of the
-        items."""
-        if self.sky.n_groups == 1:
+        With exposure groups on the sky (ItemSky.n_groups > 1) or item motion, the patches of each group and epoch are rendered from
+        that group's view of the items at that epoch's time."""
+        if self.sky.n_groups == 1 and not getattr(self.sky, "motion", False):
             return self._render_batch_view(
                 items, P, view, detach_sky, jitter, region_px
             )
-        by_group: dict[int, list[int]] = {}
+        by_view: dict[tuple[int, float], list[int]] = {}
         for k, (e, _) in enumerate(items):
-            by_group.setdefault(self.e_group_host[int(e)], []).append(k)
+            e = int(e)
+            by_view.setdefault((self.e_group_host[e], self.e_years_host[e]), []).append(
+                k
+            )
         outs: list[dict[str, torch.Tensor] | None] = [None] * len(items)
         try:
-            for g, ks in sorted(by_group.items()):
-                self.sky.group = g
+            for (g, y), ks in sorted(by_view.items()):
+                self.sky.group, self.sky.epoch_years = g, y
                 sub = self._render_batch_view(
                     [items[k] for k in ks], P, view, detach_sky, jitter, region_px
                 )
                 for k, o in zip(ks, sub):
                     outs[k] = o
         finally:
-            self.sky.group = 0
+            self.sky.group, self.sky.epoch_years = 0, 0.0
         return outs
 
     def _render_batch_view(

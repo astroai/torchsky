@@ -43,6 +43,9 @@ INTERNAL_DEFAULTS = {
     "sky_groups": "off",
     "group_pos_scale": 0.005,
     "group_flux_scale": 0.02,
+    "sky_motion": "off",
+    "motion_scale": 0.001,
+    "motion_epoch_days": 10.0,
     "direct_width": 2.0,
     "freeze_sky": 0,
     "clip": 10.0,
@@ -147,8 +150,8 @@ def test_public_defaults_pinned():
 def test_internal_defaults_pinned():
     assert dict(_INTERNAL_SETTINGS) == INTERNAL_DEFAULTS
     assert (
-        len(INTERNAL_DEFAULTS) == 102
-    )  # 81 from the prototype's parser + two direct-path settings + the given-sky switch + the coarse-registration reference and what a refused exposure becomes + three sky-group settings
+        len(INTERNAL_DEFAULTS) == 105
+    )  # 81 from the prototype's parser + two direct-path settings + the given-sky switch + the coarse-registration reference and what a refused exposure becomes + three sky-group settings + three item-motion settings
     with pytest.raises(TypeError):
         _INTERNAL_SETTINGS["loss"] = "gauss"  # a read-only mapping
 
