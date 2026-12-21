@@ -8,6 +8,7 @@ import torch
 from scipy.special import ndtr
 
 from torchsky.map.operators.epsf import (
+    CauchyPixelResponse,
     GaussianPixelResponse,
     NativePixelStamp,
     native_pixel_stamp,
@@ -52,6 +53,50 @@ def test_tail_fraction_is_not_lost_to_cdf_cancellation():
     values = response(offsets)
     assert values[0] > 0
     torch.testing.assert_close(values[0], values[1], atol=0, rtol=0)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_cauchy_halo_matches_density_quadrature_through_far_wings(dtype):
+    offsets = torch.tensor(
+        [
+            [0, 0],
+            [0.3, -0.2],
+            [0.5, 0.5],
+            [-1.1, 0.6],
+            [130.2, -51.9],
+            [-30000.0, 25000.0],
+        ],
+        dtype=dtype,
+    )
+    scale = torch.tensor(0.75, dtype=dtype)
+    nodes, weights = np.polynomial.legendre.leggauss(32)
+    x, y = offsets.double().numpy().T
+    xx = x[:, None, None] + nodes[None, :, None] / 2
+    yy = y[:, None, None] + nodes[None, None, :] / 2
+    density = 0.75 / (2 * np.pi * (0.75**2 + xx**2 + yy**2) ** 1.5)
+    expected = (density @ weights @ weights) / 4
+    result = CauchyPixelResponse(scale)(offsets)
+    np.testing.assert_allclose(
+        result.numpy(), expected, rtol=1e-6 if dtype == torch.float32 else 2e-13, atol=0
+    )
+    narrow = CauchyPixelResponse(scale.new_tensor(1e-8))
+    torch.testing.assert_close(
+        narrow(offsets[0]), scale.new_tensor(1.0), atol=1e-7, rtol=0
+    )
+
+
+def test_cauchy_scale_and_subpixel_derivatives():
+    offsets = torch.tensor(
+        [[0.27, -0.12], [0.5, 0.1], [-2.1, 4.9]],
+        dtype=torch.float64,
+        requires_grad=True,
+    )
+    scale = torch.tensor(1.7, dtype=torch.float64, requires_grad=True)
+    assert torch.autograd.gradcheck(
+        lambda xy, a: CauchyPixelResponse(a)(xy), (offsets, scale)
+    )
+    with pytest.raises(ValueError, match="positive"):
+        CauchyPixelResponse(-scale)(offsets)
 
 
 @pytest.mark.parametrize("phase", [0.0, 0.13, 0.49])

@@ -198,8 +198,22 @@ SYNTHETIC_SCENARIOS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "Spectra, photometry and cosmology",
-        "From a rest-frame SED to observed magnitudes.",
-        [("sed_photometry", "Redshift, dust and synthetic photometry")],
+        "Native detector responses, radio cube measurements, streamed survey spectra, and synthetic photometry.",
+        [
+            (
+                "native_spectroscopy",
+                "Extract and fit an optical line on the native detector grid",
+            ),
+            (
+                "radio_spectral_cube",
+                "Measure a radio line on a permuted FITS velocity axis",
+            ),
+            (
+                "stream_survey_spectra",
+                "Reduce bounded spectral batches and inspect SPHEREx data",
+            ),
+            ("sed_photometry", "Redshift, dust and synthetic photometry"),
+        ],
     ),
     (
         "Continuous fields and observation operators (experimental)",

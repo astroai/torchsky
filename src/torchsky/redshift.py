@@ -176,18 +176,16 @@ def one_plus_z_from_codes(
         (codes == V_KIND_KMS) | (codes == V_KIND_REDSHIFT) | (codes == V_KIND_BETA)
     )
     codes = torch.where(recognized, codes, default_code)
-    # Every branch is evaluated on every row, so each one only sees the rows of
-    # its own kind: a 30 km/s label must not be validated as beta = 30.
-    is_beta = codes == V_KIND_BETA
-    beta = torch.where(is_beta, value, torch.zeros_like(value))
-    from_kms = one_plus_z_from_velocity_kms(
-        torch.where(codes == V_KIND_KMS, value, torch.zeros_like(value)),
-        relativistic=relativistic,
-    )
-    from_redshift = one_plus_z_from_redshift(
-        torch.where(codes == V_KIND_REDSHIFT, value, torch.zeros_like(value))
-    )
-    from_beta = one_plus_z_from_beta(beta, relativistic=relativistic)
+    zero = torch.zeros_like(value)
+
+    def own(kind: int) -> Tensor:
+        # Every conversion runs on every row, so each sees only the rows of its
+        # own kind: a 30 km/s value must not be validated as beta = 30.
+        return torch.where(codes == kind, value, zero)
+
+    from_kms = one_plus_z_from_velocity_kms(own(V_KIND_KMS), relativistic=relativistic)
+    from_redshift = one_plus_z_from_redshift(own(V_KIND_REDSHIFT))
+    from_beta = one_plus_z_from_beta(own(V_KIND_BETA), relativistic=relativistic)
     return torch.where(
         codes == V_KIND_REDSHIFT,
         from_redshift,

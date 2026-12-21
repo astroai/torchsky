@@ -1,4 +1,4 @@
-"""SkyFit.product, SkyProduct, half_difference, the response readers, and predict_exposure on an unseen exposure."""
+"""SkyFit.product, SkyProduct, ProductSolver, split_halves, half_difference, the response readers, and predict_exposure on an unseen exposure."""
 
 import dataclasses
 import math
@@ -19,11 +19,13 @@ from _exposure_fit_common import (
     to_observation,
 )
 from torchsky.map.exposure_fit import (
+    ProductSolver,
     SkyFit,
     SkyProduct,
     fit_sky,
     half_difference,
     predict_exposure,
+    split_halves,
 )
 from torchsky.map.exposure_fit._observations import tangent_positions
 
@@ -497,3 +499,292 @@ def test_polished_product_is_calibrated_on_a_field_with_zero_sky():
 
 
 RMS_LOW = 0.4
+
+
+# ----------------------------------------------------------------------------- solver options (ProductSolver)
+_GAP_FIT = []
+
+
+def _gap_fit():
+    """(observations, SkyFit) of the tiny field with two features of real data that stall the reference solver: every exposure is a 24- or
+    20-pixel cut of a 2048-pixel detector, so its six background terms are nearly collinear over the cut, and the exposures of filter A1 have no
+    valid pixel within 0.2 arcsec of the two lines through the box centre (a chip gap that the dithers do not fill)."""
+    if _GAP_FIT:
+        return _GAP_FIT[0]
+    from _exposure_fit_common import tiny_field
+
+    torch.set_num_threads(1)
+    obs = []
+    for e in tiny_field():
+        o = to_observation(e)
+        mask = e.valid.clone()
+        if o.band_name == "A1":
+            mask &= ~((e.X.abs() < 0.2) | (e.Y.abs() < 0.2))
+        obs.append(
+            dataclasses.replace(
+                o,
+                mask=mask,
+                header={**o.header, "TSDETNX": 2048, "TSDETNY": 2048},
+                detector_x0_pix=1012.0,
+                detector_y0_pix=1012.0,
+            )
+        )
+    mp = pytest.MonkeyPatch()
+    small = MappingProxyType({**cfgmod._INTERNAL_SETTINGS, **TINY_INTERNAL})
+    mp.setattr(cfgmod, "_INTERNAL_SETTINGS", small)
+    mp.setattr(skymod, "_INTERNAL_SETTINGS", small)
+    try:
+        sf = fit_sky(obs, tiny_config(40))
+    finally:
+        mp.undo()
+    _GAP_FIT.append((obs, sf))
+    return obs, sf
+
+
+def test_product_solver_arguments(fitted):
+    obs, sf = fitted
+    ref = ProductSolver()
+    assert (ref.preconditioner, ref.precision, ref.background_basis) == (
+        "fourier",
+        "float32",
+        "raw",
+    )
+    assert ref.accept_tolerance is None and ref.restrict_pitch_arcsec is None
+    real = ProductSolver.for_real_data(restrict_pitch_arcsec=0.16, max_iterations=7)
+    assert (real.preconditioner, real.precision, real.background_basis) == (
+        "filter",
+        "mixed",
+        "orthonormal",
+    )
+    assert real.check and real.accept_tolerance == 1e-2 and real.max_iterations == 7
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        real.check = False
+    for bad in (
+        dict(preconditioner="jacobi"),
+        dict(precision="float64"),
+        dict(background_basis="orth"),
+        dict(background_basis="orthonormal"),  # needs mixed precision
+        dict(restrict_pitch_arcsec=0.16),  # needs mixed precision
+        dict(precision="mixed", restrict_pitch_arcsec=-1.0),
+        dict(tolerance=0.0),
+        dict(background_rcond=2.0),
+        dict(accept_tolerance=0.0),
+        dict(max_iterations=0),
+        dict(regions=0),
+        dict(check=1),
+    ):
+        with pytest.raises(ValueError):
+            ProductSolver(**bad)
+    with pytest.raises(ValueError, match="ProductSolver"):
+        sf.product("A1", observations=obs, solver="filter", **CHEAP)
+    # the sky pitch of the fit is 0.08 arcsec: the solve grid must be a multiple of it
+    with pytest.raises(ValueError, match="multiple of the sky pitch"):
+        sf.product(
+            "A1",
+            observations=obs,
+            solver=ProductSolver.for_real_data(restrict_pitch_arcsec=0.1),
+            **CHEAP,
+        )
+    # the reference product carries no convergence statement
+    p = sf.product("A1", observations=obs, **CHEAP)
+    assert p.converged is None and len(p.change_sigma) == 1
+    assert math.isnan(p.change_sigma[0])
+
+
+def test_real_data_solver_on_a_field_with_a_chip_gap_and_collinear_backgrounds():
+    obs, sf = _gap_fit()
+    kw = dict(resolution=0.4, observations=obs)
+    ref = sf.product("all", solver=ProductSolver(max_iterations=25), **kw)
+    logs = []
+    new = sf.product(
+        "all",
+        solver=ProductSolver.for_real_data(max_iterations=25, accept_tolerance=0.9),
+        log=logs.append,
+        **kw,
+    )
+    # the six background terms of a small cut of a large detector are nearly collinear: seen, and the directions the cut cannot tell apart dropped
+    basis = next(line for line in logs if line.startswith("background basis"))
+    n_dropped = int(basis.split(";")[1].split()[0])
+    cond = float(basis.rsplit("max", 1)[1])
+    assert n_dropped > 0 and cond > 1e7
+    assert any(
+        line.startswith("operator checks [full]") and "ALL PASSED" in line
+        for line in logs
+    )
+    assert any("orthonormal" not in n and "cannot tell apart" in n for n in new.notes)
+    assert new.polished and new.converged is True
+    assert torch.isfinite(new.image[:, new.valid]).all()
+    assert (new.std[:, new.valid] > 0).all()
+    assert all(math.isfinite(c) and c > 0 for c in new.change_sigma)
+    # same number of iterations: the per-filter preconditioner and the orthonormal background basis get further than the reference solver
+    assert ref.converged is None and ref.polished
+    assert new.residual < 0.85 * ref.residual, (new.residual, ref.residual)
+    # solving for band images on a grid of twice the sky pitch gets further still, and says what it leaves at the fit
+    res = sf.product(
+        "all",
+        solver=ProductSolver.for_real_data(
+            restrict_pitch_arcsec=0.16, max_iterations=25, accept_tolerance=0.9
+        ),
+        **kw,
+    )
+    assert res.polished and res.residual < 0.6 * ref.residual, (
+        res.residual,
+        ref.residual,
+    )
+    assert any("restricted to band images on a grid of 0.16" in n for n in res.notes)
+
+
+def test_unconverged_step_is_not_applied():
+    obs, sf = _gap_fit()
+    kw = dict(resolution=0.4, observations=obs)
+    own = sf.product("all", polish=False, **kw)
+    logs = []
+    p = sf.product(
+        "all",
+        solver=ProductSolver.for_real_data(max_iterations=3, accept_tolerance=1e-6),
+        log=logs.append,
+        **kw,
+    )
+    assert p.converged is False and p.polished is False and p.residual > 1e-6
+    assert any("did NOT CONVERGE" in line for line in logs)
+    assert any("did not converge" in n and "not applied" in n for n in p.notes)
+    assert any("not the Gauss-Newton step" in n for n in p.notes)
+    # the image is the optimiser's own sky, to the last bit of the common pixels
+    v = p.valid & own.valid
+    assert torch.equal(p.image[:, v], own.image[:, v])
+
+
+def test_alternate_groups_balances_filters():
+    from torchsky.map.exposure_fit._uncertainty import alternate_groups
+
+    # without filters: the rank-parity rule of the prototype, unchanged
+    assert alternate_groups(["b", "a", "c", "a"], 0) == {"a", "c"}
+    assert alternate_groups(["b", "a", "c", "a"], 1) == {"b"}
+    # dither groups of unequal size: rank parity gives 6 against 3 exposures; the balanced rule 5 against 4 with every filter split
+    groups = ["g1"] * 3 + ["g2"] * 1 + ["g3"] * 3 + ["g4"] * 2
+    filters = ["F1", "F1", "F2", "F2", "F1", "F2", "F2", "F1", "F2"]
+    assert sum(g in alternate_groups(groups, 0) for g in groups) == 6
+    halves = [alternate_groups(groups, h, filters=filters) for h in (0, 1)]
+    assert halves[0].isdisjoint(halves[1]) and halves[0] | halves[1] == set(groups)
+    for f in ("F1", "F2"):
+        n = [
+            sum(g in hh and ff == f for g, ff in zip(groups, filters)) for hh in halves
+        ]
+        assert abs(n[0] - n[1]) <= 1, (f, n)
+    with pytest.raises(ValueError):
+        alternate_groups(groups, 0, filters=filters[:-1])
+
+
+def test_split_halves(fitted):
+    obs, _ = fitted
+    a, b = split_halves(obs)
+    name = lambda o: o.header["TSNAME"]  # noqa: E731
+    train = {name(o) for o in obs if o.header["TSSPLIT"] == "train"}
+    held = {name(o) for o in obs} - train
+    na, nb = {name(o) for o in a}, {name(o) for o in b}
+    assert held and held <= na and held <= nb  # held-out exposures stay in both
+    assert (na & nb) == held and (na | nb) == {name(o) for o in obs}
+    assert [name(o) for o in a] == [name(o) for o in obs if name(o) in na]  # order kept
+    for band in ("A1", "A2", "B1"):
+        n = [
+            sum(o.band_name == band and name(o) in train for o in half)
+            for half in (a, b)
+        ]
+        assert min(n) >= 1 and abs(n[0] - n[1]) <= 1, (band, n)
+    # exposures of one dither group stay together
+    tr = [o for o in obs if o.header["TSSPLIT"] == "train" and o.band_name == "A1"]
+    glued = [_copy(o, TSGROUP="pair") if o is tr[0] or o is tr[1] else o for o in obs]
+    ga, gb = split_halves(glued)
+    in_a = [o.header["TSNAME"] for o in ga if o.header.get("TSGROUP") == "pair"]
+    assert len(in_a) in (0, 2)
+    # a filter with one training exposure cannot be split
+    lone = [
+        o for o in obs if not (o.band_name == "B1" and o.header["TSSPLIT"] == "train")
+    ]
+    lone.append(
+        next(o for o in obs if o.band_name == "B1" and o.header["TSSPLIT"] == "train")
+    )
+    with pytest.raises(ValueError, match="one half only"):
+        split_halves(lone)
+    with pytest.raises(ValueError, match="at least two"):
+        split_halves([o for o in obs if o.header["TSSPLIT"] != "train"])
+
+
+def _source_pair(scale=1.0, shift=(0.0, 0.0), seed=0):
+    """Two products of the same 30 Gaussian sources with independent unit noise; the first one scaled and shifted (X, Y in arcsec)."""
+    n, pitch, s = 160, 0.04, 0.08
+    g = torch.Generator().manual_seed(seed)
+    x = (torch.arange(n, dtype=torch.float64) - (n - 1) / 2) * pitch
+    pos = (torch.rand(30, 2, generator=g, dtype=torch.float64) - 0.5) * (n - 40) * pitch
+    amp = torch.exp(
+        torch.rand(30, generator=g, dtype=torch.float64) * 2.3 + 4.0
+    )  # peaks of 55 to 550 in units of the noise
+
+    def sky(dx, dy):
+        img = torch.zeros(n, n, dtype=torch.float64)
+        for (px, py), a in zip(pos.tolist(), amp.tolist()):
+            img += a * torch.exp(
+                -0.5
+                * ((x[None, :] - px - dx) ** 2 + (x[:, None] - py - dy) ** 2)
+                / s**2
+            )
+        return img
+
+    def product(img):
+        img = img + torch.randn(n, n, generator=g, dtype=torch.float64)
+        hdr = prod.tangent_header(
+            (n, n), pitch, float(x[0]), float(x[0]), 150.0, 2.0, "MJy/sr"
+        )
+        return SkyProduct(
+            image=img[None].float(),
+            std=torch.ones(1, n, n),
+            valid=torch.ones(n, n, dtype=torch.bool),
+            bands=("A1",),
+            resolution_fwhm_arcsec=(0.19,),
+            unit="MJy/sr",
+            header=hdr,
+            pitch_arcsec=pitch,
+            zero_level_convention="",
+            polished=True,
+            method="circulant",
+            n_samples=0,
+            truncated=False,
+            residual=1e-5,
+            n_passes=1,
+            notes=(),
+        )
+
+    return product(scale * sky(*shift)), product(sky(0.0, 0.0))
+
+
+def test_half_difference_recovers_an_injected_scale_and_shift():
+    # two halves that agree: pulls of 1 everywhere, no common term
+    a, b = _source_pair()
+    r = half_difference(a, b)
+    assert r["n_sources"][0] >= 15
+    assert 0.9 < r["rms_empty"][0] < 1.1 and 0.85 < r["rms_sources"][0] < 1.15
+    assert (
+        abs(r["scale"][0]) < 3e-3 and max(abs(v) for v in r["shift_arcsec"][0]) < 5e-4
+    )
+    assert 0.85 < r["rms_sources_calibrated"][0] < 1.15
+    # the first product 3 per cent brighter and 5 mas to the +X side: std cannot explain the sources any more; the fit of the common terms does
+    a, b = _source_pair(scale=1.03, shift=(0.005, 0.0))
+    r = half_difference(a, b)
+    assert r["rms_sources"][0] > 2.0 and 0.9 < r["rms_empty"][0] < 1.1
+    assert r["scale"][0] == pytest.approx(0.03, abs=3e-3)
+    assert r["shift_arcsec"][0][0] == pytest.approx(0.005, abs=5e-4)
+    assert abs(r["shift_arcsec"][0][1]) < 5e-4
+    assert abs(r["width_arcsec2"][0]) < 2e-4
+    assert 0.85 < r["rms_sources_calibrated"][0] < 1.15, r["rms_sources_calibrated"]
+    assert 0.9 < r["rms_empty_calibrated"][0] < 1.1
+    assert r["pull_calibrated"].shape == r["pull"].shape == r["std_calibration"].shape
+    assert float(r["std_calibration"].max()) > 0
+    # too few bright sources for a spread: found and counted, but no calibration terms
+    few = half_difference(a, b, max_sources=3)
+    assert few["n_sources"] == [3] and math.isnan(few["scale"][0])
+    assert torch.equal(few["pull"], few["pull_calibrated"])
+    assert float(few["std_calibration"].abs().max()) == 0.0
+    # without the source fits the calibration entries are empty and the plain pulls unchanged
+    q = half_difference(a, b, calibration=False)
+    assert q["n_sources"] == [0] and math.isnan(q["scale"][0])
+    assert q["rms"] == r["rms"] and torch.equal(q["pull"], q["pull_calibrated"])

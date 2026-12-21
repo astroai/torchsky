@@ -23,7 +23,9 @@ namespace `torchsky.map.operators.nuisance` unless the group text says otherwise
     options:
       members:
         - CalibratedNuisancePrecision
+        - LocalGaussianQueryUncertainty
         - ProfiledNuisancePrecision
+        - local_gaussian_query_uncertainty
       heading_level: 3
       show_root_heading: false
       show_root_toc_entry: false

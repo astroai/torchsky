@@ -10,6 +10,7 @@ from torchsky.map.operators.background import (
     apply_background_components,
     constant_background,
     fit_background_plane,
+    fit_local_background_planes,
     observation_background_components,
     polynomial_background,
 )
@@ -105,6 +106,92 @@ def test_fit_background_plane_uses_weights_and_rejects_source_outlier() -> None:
         atol=2e-5,
         rtol=2e-5,
     )
+
+
+def test_local_background_planes_match_independent_weighted_fit() -> None:
+    y, x = torch.meshgrid(
+        torch.arange(8, dtype=torch.float64) - 3.5,
+        torch.arange(9, dtype=torch.float64) - 4,
+        indexing="ij",
+    )
+    design = torch.stack((torch.ones_like(x), x, y), dim=-1)
+    truth = torch.tensor([[189.0, 0.17, -0.11], [7.1, 0.47, 0.53]], dtype=x.dtype)
+    pixels = torch.einsum("hwk,bk->bhw", design, truth) + 0.02 * (x + y).sin()
+    sky = torch.stack((x < 2, y > -3))
+    sky[:, 2:6, 2:7] = False
+    inverse_variance = (1 + 0.2 * x).expand_as(pixels).clone()
+    inverse_variance[0, 0, 0] = float("nan")
+    pixels[1, 1, 1] = float("inf")
+
+    fit = fit_local_background_planes(
+        pixels, sky, inverse_variance=inverse_variance, sigma_clip=None
+    )
+
+    assert fit.valid.tolist() == [True, True]
+    for index in range(len(pixels)):
+        support = (
+            sky[index] & pixels[index].isfinite() & inverse_variance[index].isfinite()
+        )
+        assert int(fit.support_count[index]) == int(support.sum())
+        whiten = inverse_variance[index, support].sqrt()
+        matrix = design[support] * whiten[:, None]
+        rhs = pixels[index, support] * whiten
+        expected = torch.linalg.lstsq(matrix, rhs).solution
+        covariance = torch.linalg.inv(matrix.T @ matrix)
+        torch.testing.assert_close(fit.coeffs[index], expected)
+        torch.testing.assert_close(fit.covariance[index], covariance)
+        assert fit.covariance[index, 0, 1].abs() > 0
+
+
+def test_local_background_planes_reject_outer_sources_and_ignore_core() -> None:
+    axis = torch.arange(-22, 23, dtype=torch.float32)
+    y, x = torch.meshgrid(axis, axis, indexing="ij")
+    truth = torch.tensor([[542.0, 0.2, -0.13], [411.0, -0.3, 0.15]])
+    design = torch.stack((torch.ones_like(x), x, y), dim=-1)
+    sigma = 1 + 0.02 * y
+    generator = torch.Generator().manual_seed(1844)
+    pixels = torch.einsum("hwk,bk->bhw", design, truth)
+    pixels += torch.randn(pixels.shape, generator=generator) * sigma
+    annulus = (x.square() + y.square()).sqrt() > 15
+    sky = annulus.expand_as(pixels).clone()
+    pixels[:, ~annulus] += 1000
+    # Compact uncatalogued neighbors near opposite edges of the two cutouts.
+    outer_sources = [
+        220 * (-((x - 17).square() + (y - 11).square()) / 6).exp(),
+        380 * (-((x + 19).square() + (y - 15).square()) / 9).exp(),
+    ]
+    pixels += torch.stack(outer_sources)
+    # A masked patch on one edge forces a nonzero intercept-slope covariance.
+    sky[1, (x > 16) & (y < 5)] = False
+    inverse_variance = sigma.square().reciprocal().expand_as(pixels)
+
+    fit = fit_local_background_planes(pixels, sky, inverse_variance=inverse_variance)
+    unclipped = fit_local_background_planes(
+        pixels, sky, inverse_variance=inverse_variance, sigma_clip=None
+    )
+
+    assert fit.valid.all()
+    assert (fit.support_count < unclipped.support_count).all()
+    assert (fit.support_count > 1000).all()
+    assert ((unclipped.coeffs[:, 0] - truth[:, 0]).abs() > 1).all()
+    torch.testing.assert_close(fit.coeffs[:, 0], truth[:, 0], atol=0.10, rtol=0)
+    torch.testing.assert_close(fit.coeffs[:, 1:], truth[:, 1:], atol=0.01, rtol=0)
+
+
+def test_local_background_planes_fail_closed_for_unsupported_cutouts() -> None:
+    pixels = torch.ones((4, 9, 9))
+    sky = torch.zeros_like(pixels, dtype=torch.bool)
+    sky[0] = True
+    sky[1].diagonal().fill_(True)
+    sky[2, 4, :3] = True
+    sky[2, 5, :2] = True
+    inverse_variance = torch.ones_like(pixels)
+    fit = fit_local_background_planes(pixels, sky, inverse_variance=inverse_variance)
+    assert fit.valid.tolist() == [True, False, False, False]
+    assert fit.support_count.tolist() == [81, 9, 5, 0]
+    torch.testing.assert_close(fit.coeffs[0], torch.tensor([1.0, 0.0, 0.0]))
+    assert fit.coeffs[1:].isnan().all()
+    assert fit.covariance[1:].isnan().all()
 
 
 def test_render_field_observation_applies_background_offset() -> None:

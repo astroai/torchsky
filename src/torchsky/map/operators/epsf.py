@@ -10,8 +10,9 @@ another pixel integral or normalizing a cropped stamp changes that convention.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 import torch
 from torch import Tensor
@@ -31,6 +32,19 @@ class PixelIntegratedResponse(Protocol):
     def __call__(self, offset_xy: Tensor) -> Tensor: ...
 
 
+@runtime_checkable
+class SourceConditionedPixelResponse(Protocol):
+    """Native pixel fractions conditioned on source position after registration.
+
+    Pass detector and source centres in absolute native (x, y) coordinates.
+    Their trailing coordinate axis has length two. Leading axes broadcast.
+    The response already includes pixel integration and retains aperture and
+    throughput losses.
+    """
+
+    def pixel_fractions(self, detector_xy: Tensor, source_xy: Tensor) -> Tensor: ...
+
+
 def _floating_tensor(value: Tensor, name: str) -> None:
     if not value.is_floating_point() or value.dtype not in (
         torch.float32,
@@ -42,6 +56,24 @@ def _floating_tensor(value: Tensor, name: str) -> None:
 def _same_tensor_type(value: Tensor, reference: Tensor, name: str) -> None:
     if value.dtype != reference.dtype or value.device != reference.device:
         raise ValueError(f"{name} must match the data dtype and device")
+
+
+def _spline_axis(
+    offset: Tensor, length: int, oversampling: float
+) -> tuple[Tensor, Tensor]:
+    # Only knots closer than one basis width to the pixel can contribute.
+    centre = offset * oversampling + (length - 1) / 2
+    count = min(length, math.ceil(oversampling) + 2)
+    start = (centre - oversampling / 2).floor().clamp(0, length - count).long()
+    index = start[..., None] + torch.arange(count, device=offset.device)
+    d = -(centre[..., None] - index).abs()
+
+    def cdf(x: Tensor) -> Tensor:
+        left = 0.5 * (x + 1).clamp(0, 1).square()
+        right = 1 - 0.5 * (1 - x).clamp(0, 1).square()
+        return torch.where(x <= 0, left, right)
+
+    return index, cdf(d + oversampling / 2) - cdf(d - oversampling / 2)
 
 
 @dataclass
@@ -84,6 +116,334 @@ class GaussianPixelResponse:
         upper = (reflected + 0.5) / scale
         fractions = 0.5 * (torch.erfc(-upper) - torch.erfc(-lower))
         return fractions.prod(dim=-1)
+
+
+@dataclass
+class CauchyPixelResponse:
+    """Unit-flux circular Moffat halo with exponent 3/2, integrated per pixel.
+
+    The density at radius r in detector pixels is
+    ``scale / (2*pi*(scale**2 + r**2)**1.5)``. The positive scalar
+    ``scale`` is in pixels. The total flux converges on the infinite plane
+    but the second moment diverges. Crops retain the true aperture loss.
+    Use a calibrated mixture weight to combine this halo with a core.
+    Offsets and scale retain their tensor derivatives.
+    """
+
+    scale: Tensor
+
+    def __call__(self, offset_xy: Tensor) -> Tensor:
+        _floating_tensor(offset_xy, "offset_xy")
+        _same_tensor_type(self.scale, offset_xy, "scale")
+        if offset_xy.shape[-1:] != (2,) or not bool(torch.isfinite(offset_xy).all()):
+            raise ValueError("offset_xy must be finite with trailing shape (2,)")
+        a = self.scale
+        if a.ndim != 0 or not bool(torch.isfinite(a) & (a > 0)):
+            raise ValueError("scale must be a finite positive scalar")
+        # The integral is the solid angle of the pixel divided by 2*pi.
+        # Split along the lower-left to upper-right diagonal. Each triangle
+        # has scalar triple product a, even far out in a faint wing where
+        # subtracting four nearly equal corner angles loses precision.
+        x, y = offset_xy.unbind(-1)
+        x0, x1 = x - 0.5, x + 0.5
+        y0, y1 = y - 0.5, y + 0.5
+        aa = a.square()
+        r00 = (x0.square() + y0.square() + aa).sqrt()
+        r11 = (x1.square() + y1.square() + aa).sqrt()
+        diagonal = r00 * r11 + x0 * x1 + y0 * y1 + aa
+
+        def triangle(u: Tensor, v: Tensor) -> Tensor:
+            radius = (u.square() + v.square() + aa).sqrt()
+            denominator = (
+                radius * diagonal
+                + r00 * (u * x1 + v * y1 + aa)
+                + r11 * (u * x0 + v * y0 + aa)
+            )
+            return torch.atan2(a, denominator)
+
+        outside = (triangle(x0, y1) + triangle(x1, y0)) / math.pi
+        # Inside the pixel the four corner angles add with the same sign.
+        # This form also resolves a narrow profile on the shared diagonal.
+        inside = (
+            torch.atan2(x0 * y0, a * r00)
+            + torch.atan2(x1 * y1, a * r11)
+            - torch.atan2(x0 * y1, a * (x0.square() + y1.square() + aa).sqrt())
+            - torch.atan2(x1 * y0, a * (x1.square() + y0.square() + aa).sqrt())
+        ) / (2 * math.pi)
+        return torch.where((x.abs() <= 0.5) & (y.abs() <= 0.5), inside, outside)
+
+
+@dataclass
+class SplinePixelResponse:
+    """A detector-frame PSF made of positive, pixel-integrated linear splines.
+
+    `mass_yx[y, x]` weights a unit-integral separable triangular density, with
+    knots spaced by `1 / oversampling` native pixels and zero offset at the
+    geometric table centre. Entries are nonnegative *pre-pixel* basis masses.
+    For unit throughput use masses summing to one (e.g. a softmax of fitted
+    logits). The integral over each native unit-square pixel is analytic.
+    Summing over a full detector lattice therefore recovers the input mass at
+    every subpixel phase. A cropped or masked footprint retains its losses.
+
+    This finite-support representation assumes uniform intrapixel response.
+    Calibrated ePSF samples that already include pixel integration require a
+    separate interpolation model. With `center_on_mass=True` the continuous
+    pre-pixel photocentre defines the coordinate origin. This fixes the
+    translation convention in a joint shape/centroid fit. A sampled image may
+    still have pixel-phase-dependent first moments.
+    Gradients propagate through the masses and continuous source coordinates.
+    """
+
+    mass_yx: Tensor
+    oversampling: int
+    center_on_mass: bool = False
+
+    def __post_init__(self) -> None:
+        _floating_tensor(self.mass_yx, "mass_yx")
+        if self.mass_yx.ndim != 2 or self.mass_yx.numel() == 0:
+            raise ValueError("mass_yx must be a nonempty 2D table")
+        if not bool(torch.isfinite(self.mass_yx).all()) or bool(
+            (self.mass_yx < 0).any()
+        ):
+            raise ValueError("mass_yx must be finite and nonnegative")
+        if (
+            isinstance(self.oversampling, bool)
+            or not isinstance(self.oversampling, int)
+            or self.oversampling < 1
+        ):
+            raise ValueError("oversampling must be a positive integer")
+        if self.center_on_mass:
+            total = self.mass_yx.sum()
+            if not bool(torch.isfinite(total) & (total > 0)):
+                raise ValueError("centering requires a positive finite total mass")
+
+    def __call__(self, offset_xy: Tensor) -> Tensor:
+        _same_tensor_type(offset_xy, self.mass_yx, "offset_xy")
+        if (
+            offset_xy.ndim < 1
+            or offset_xy.shape[-1] != 2
+            or not bool(torch.isfinite(offset_xy).all())
+        ):
+            raise ValueError("offset_xy must be finite with trailing shape (2,)")
+        if self.center_on_mass:
+            total = self.mass_yx.sum()
+            height, width = self.mass_yx.shape
+            x = (
+                torch.arange(width, dtype=offset_xy.dtype, device=offset_xy.device)
+                - (width - 1) / 2
+            )
+            y = (
+                torch.arange(height, dtype=offset_xy.dtype, device=offset_xy.device)
+                - (height - 1) / 2
+            )
+            moment = torch.stack(
+                ((self.mass_yx.sum(0) / total) @ x, (self.mass_yx.sum(1) / total) @ y)
+            )
+            offset_xy = offset_xy + moment / self.oversampling
+        iy, wy = _spline_axis(
+            offset_xy[..., 1], self.mass_yx.shape[0], self.oversampling
+        )
+        ix, wx = _spline_axis(
+            offset_xy[..., 0], self.mass_yx.shape[1], self.oversampling
+        )
+        mass = self.mass_yx[iy[..., :, None], ix[..., None, :]]
+        return ((mass * wx[..., None, :]).sum(dim=-1) * wy).sum(dim=-1)
+
+
+@dataclass
+class BilinearSplinePixelResponse:
+    """Mix four pixel-integrated spline responses at the source position.
+
+    ``mass_yx[2, 2, H, W]`` indexes field corners in (y, x) order, then
+    the spline knots. Bounds and positions are in native (x, y) pixels.
+    Sources outside the bounds are rejected. Detector pixels may extend
+    beyond them to query wings. Bilinear mixing preserves the interpolated
+    corner mass before cropping.
+
+    With centering enabled, every corner has zero intrinsic photocentre.
+    Astrometric displacement belongs in the coordinate transform. The
+    spectral call uses the same response at every wavelength node. An
+    empirical broadband calibration has a declared passband.
+    """
+
+    mass_yx: Tensor
+    oversampling: int
+    lower_xy: Tensor
+    upper_xy: Tensor
+    center_on_mass: bool = True
+
+    def __post_init__(self) -> None:
+        _floating_tensor(self.mass_yx, "mass_yx")
+        if self.mass_yx.ndim != 4 or self.mass_yx.shape[:2] != (2, 2):
+            raise ValueError("mass_yx must have shape (2, 2, H, W)")
+        for name, bound in (("lower_xy", self.lower_xy), ("upper_xy", self.upper_xy)):
+            _same_tensor_type(bound, self.mass_yx, name)
+            if bound.shape != (2,) or not bool(torch.isfinite(bound).all()):
+                raise ValueError(f"{name} must be a finite (x, y) pair")
+        if not bool((self.upper_xy > self.lower_xy).all()):
+            raise ValueError("upper_xy must exceed lower_xy on both axes")
+        for mass in self.mass_yx.flatten(0, 1):
+            SplinePixelResponse(mass, self.oversampling, self.center_on_mass)
+
+    def pixel_fractions(self, detector_xy: Tensor, source_xy: Tensor) -> Tensor:
+        """Evaluate native pixel centres and source centres with broadcast axes."""
+        _same_tensor_type(source_xy, self.mass_yx, "source_xy")
+        _same_tensor_type(detector_xy, self.mass_yx, "detector_xy")
+        if source_xy.ndim < 1 or source_xy.shape[-1] != 2:
+            raise ValueError("source_xy must have trailing shape (2,)")
+        if detector_xy.ndim < 1 or detector_xy.shape[-1] != 2:
+            raise ValueError("detector_xy must have trailing shape (2,)")
+        if not bool(
+            (
+                torch.isfinite(source_xy)
+                & (source_xy >= self.lower_xy)
+                & (source_xy <= self.upper_xy)
+            ).all()
+        ):
+            raise ValueError(
+                "source positions must be inside the calibrated detector bounds"
+            )
+        x, y = ((source_xy - self.lower_xy) / (self.upper_xy - self.lower_xy)).unbind(
+            -1
+        )
+        weights = ((1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y)
+        offset = detector_xy - source_xy
+        values = []
+        for weight, mass in zip(weights, self.mass_yx.flatten(0, 1), strict=True):
+            response = SplinePixelResponse(mass, self.oversampling, self.center_on_mass)
+            values.append(weight * response(offset))
+        return torch.stack(values).sum(dim=0)
+
+    def __call__(
+        self,
+        detector_xy: Tensor,
+        source_xy: Tensor,
+        wavelength_angstrom: Tensor,
+        *,
+        detector_footprint: Tensor | None,
+    ) -> Tensor:
+        if detector_footprint is not None:
+            raise ValueError("spline response requires native unit-square pixels")
+        fractions = self.pixel_fractions(detector_xy, source_xy)
+        return fractions.expand(
+            torch.broadcast_shapes(fractions.shape, wavelength_angstrom.shape)
+        )
+
+
+@dataclass
+class IntegratedPixelResponse:
+    """Sum native ePSFs over explicit wavelength or exposure-time nodes.
+
+    Node `q` contributes `weights[q] * responses[q](offset_xy - shifts_xy[q])`.
+    Offsets and trajectory shifts have detector (x, y) pixel units. Each
+    callable can carry its own wavelength and exposure state. Use
+    :meth:`pixel_fractions` with a source-conditioned response to evaluate
+    spatial variation at the moving source position of each node.
+    Use photon-weighted band quadrature or shutter-weighted trajectory nodes.
+    For a bandpass expressed per unit wavelength include the wavelength
+    quadrature measure and the source photon spectrum in the weights once.
+    Normalized weights preserve unit incident flux. Other choices retain
+    their physical units (e.g. seconds for an incident rate). A closed shutter
+    can give zero response. Weights and stamps are never renormalized.
+
+    The sum is linear in incident intensity. Apply detector nonlinearities
+    to the accumulated scene at the appropriate stage. Quadrature convergence
+    depends on source motion, PSF, spectrum and shutter or passband.
+    """
+
+    responses: tuple[PixelIntegratedResponse | SourceConditionedPixelResponse, ...]
+    shifts_xy: Tensor
+    weights: Tensor
+
+    def __post_init__(self) -> None:
+        _floating_tensor(self.weights, "weights")
+        _same_tensor_type(self.shifts_xy, self.weights, "shifts_xy")
+        count = len(self.responses)
+        if (
+            count == 0
+            or self.weights.shape != (count,)
+            or self.shifts_xy.shape != (count, 2)
+        ):
+            raise ValueError("expected one weight and (x,y) shift per response node")
+        if (
+            not bool(torch.isfinite(self.shifts_xy).all())
+            or not bool(torch.isfinite(self.weights).all())
+            or bool((self.weights < 0).any())
+        ):
+            raise ValueError(
+                "node shifts must be finite and weights finite and nonnegative"
+            )
+
+    def __call__(self, offset_xy: Tensor) -> Tensor:
+        self._check_coordinates(offset_xy, "offset_xy")
+
+        def evaluate(
+            response: PixelIntegratedResponse | SourceConditionedPixelResponse,
+            shift: Tensor,
+        ) -> Tensor:
+            if not callable(response):
+                raise ValueError("source-conditioned nodes require pixel_fractions")
+            return response(offset_xy - shift)
+
+        return self._integrate(offset_xy.shape[:-1], evaluate)
+
+    def pixel_fractions(self, detector_xy: Tensor, source_xy: Tensor) -> Tensor:
+        """Integrate trajectories through a detector-dependent PSF.
+
+        Broadcast absolute zero-based detector and source centers in (x, y)
+        order. ``source_xy`` is the position at the reference time. Each
+        node evaluates its response at ``source_xy + shifts_xy[q]`` using
+        the same fixed detector coordinates. Offset-only responses still
+        receive the native pixel center minus the moving source center.
+        The result has the broadcast shape with the coordinate axis removed.
+        """
+        self._check_coordinates(detector_xy, "detector_xy")
+        self._check_coordinates(source_xy, "source_xy")
+        shape = torch.broadcast_shapes(detector_xy.shape[:-1], source_xy.shape[:-1])
+
+        def evaluate(
+            response: PixelIntegratedResponse | SourceConditionedPixelResponse,
+            shift: Tensor,
+        ) -> Tensor:
+            moved = source_xy + shift
+            if isinstance(response, SourceConditionedPixelResponse):
+                return response.pixel_fractions(detector_xy, moved)
+            return response(detector_xy - moved)
+
+        return self._integrate(shape, evaluate)
+
+    def _check_coordinates(self, value: Tensor, name: str) -> None:
+        _same_tensor_type(value, self.weights, name)
+        if (
+            value.ndim < 1
+            or value.shape[-1] != 2
+            or not bool(torch.isfinite(value).all())
+        ):
+            raise ValueError(f"{name} must be finite with trailing shape (2,)")
+
+    def _integrate(
+        self,
+        shape: torch.Size,
+        evaluate: Callable[
+            [PixelIntegratedResponse | SourceConditionedPixelResponse, Tensor], Tensor
+        ],
+    ) -> Tensor:
+        total = self.weights.new_zeros(shape)
+        for response, shift, weight in zip(
+            self.responses, self.shifts_xy, self.weights, strict=True
+        ):
+            fraction = evaluate(response, shift)
+            _same_tensor_type(fraction, self.weights, "response output")
+            if (
+                fraction.shape != total.shape
+                or not bool(torch.isfinite(fraction).all())
+                or bool((fraction < 0).any())
+            ):
+                raise ValueError(
+                    "node response must return finite nonnegative pixel fractions"
+                )
+            total = total + weight * fraction
+        return total
 
 
 @dataclass
@@ -303,10 +663,15 @@ def profile_native_star(
 
 
 __all__ = [
+    "BilinearSplinePixelResponse",
+    "CauchyPixelResponse",
     "GaussianPixelResponse",
+    "IntegratedPixelResponse",
     "NativePixelStamp",
     "NativeStarFit",
     "PixelIntegratedResponse",
+    "SourceConditionedPixelResponse",
+    "SplinePixelResponse",
     "native_pixel_stamp",
     "profile_native_star",
 ]

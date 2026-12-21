@@ -145,3 +145,11 @@ Install PyTorch with CUDA or MPS support for torchsky tensor computation:
 
 - **Permission denied** installing into conda `site-packages`?
   Use a venv or install into a writable prefix.
+
+- **`RuntimeWarning: torchsky's native extension is installed but failed to load`**?
+  Torchsky still works on its torch paths, more slowly. A common cause is a
+  source build in a conda or Pixi environment with a host compiler whose C
+  library is newer than the one the environment's Python runs on (`version
+  'GLIBC_2.35' not found`, e.g. a cluster module compiler). Rebuild with the
+  environment's own compiler (conda-forge `cxx-compiler`), or set
+  `TORCHSKY_DISABLE_CPP=1` to silence it.

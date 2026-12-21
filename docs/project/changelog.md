@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `WCS` built from the stored header of a tile-compressed image HDU (a
+  binary table with `ZIMAGE = T`, as `torchfits.read_header` returns it) takes
+  its image axes from `ZNAXIS`/`ZNAXISi`. It used the table's `NAXISi`, so
+  `pixel_shape`, `array_shape`, `footprint`, `in_image` and `slice` saw a
+  wrong image size (an HSC-SSP PDR3 calexp read as 32 x 4200 pixels instead
+  of 4100 x 4100). World coordinates were not affected.
+- N-way association uses bounded hypothesis counts and log-domain residual
+  bounds in crowded fields, preserves the no-counterpart hypothesis for a
+  survey with zero completeness, and returns completeness in input order.
+- `one_plus_z_from_codes` validates each row only as its own velocity kind,
+  so a batch mixing km/s, redshift and beta rows no longer raises.
+- `torchsky.map.exposure_fit`: the EM update of the random-effect scales
+  rescales the Adam moments of the kernel codes and gains with the effects,
+  so the steps after an update no longer mix moments of two scales. The item
+  sky's raster cache key no longer reads two checksums per parameter back to
+  the host, which made every cached render wait for the device; the sky
+  optimiser marks the sky modified after each step instead, fused Adam
+  included.
+- A native extension that is installed but fails to load now raises a
+  `RuntimeWarning` naming the import error, and `torchsky._native.load_error`
+  keeps it. Torchsky used to fall back to its torch paths silently, so a
+  broken build (for example one linked by a host compiler against a newer
+  glibc than a conda or Pixi Python runs on: `GLIBC_2.35 not found`) went
+  unnoticed and ran slower. A tree without a native build and
+  `TORCHSKY_DISABLE_CPP=1` stay silent.
+
 ### Added
 
 - `torchsky.spectral_hermite`: the band operator of a Gauss–Hermite LSF with
@@ -71,6 +99,186 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transforms and after a build failure (reported once with a
   `RuntimeWarning`).
 
+- Neural ePSFs can fit detector-specific trends in selected conditioning
+  variables and integrate rectangular pixel grids with separate axis
+  contractions. Both features retain the common core and wing flux scale.
+
+- Crowded-field discovery and fixed-position photometry can account for
+  the same unresolved stellar light across dithered exposures, including
+  additional correlations learned from calibration residuals. Fixed
+  profiles can return the conditional flux covariance after sky fitting.
+- Iterative stellar fits can update neighbours while holding sky fixed
+  between chosen passes, estimate sky on robustly weighted residuals and
+  return star-subtracted pixels for background learning.
+- Learn shared background templates from batches of calibration patches
+  with optional matched-filter removal of bright stars. The modes feed
+  the native crowded-field fitter directly.
+- Crowded-field detection and photometry can profile structured background
+  templates across native exposures together with per-visit offsets and
+  blended stellar fluxes.
+
+- Joint scene and background profiling fits overlapping sources and
+  shared sky terms from the same pixels. It propagates common background
+  uncertainty into correlations between the fitted sources.
+- Batched stellar flux fits propagate the covariance of an independently
+  measured sky plane. Optional profile modes fit local shifts and shape
+  errors while preserving stamp flux. Huber weighting can reduce the
+  influence of unusually large pixel residuals.
+- Batched local sky planes for masked calibration-star cutouts, with
+  inverse-variance weighting, outlier clipping, and coefficient covariance.
+- Empirical neural PSFs can start from a calibration mass grid and learn
+  scaled corrections to the core and faint wings with `reference_mass_yx`.
+- A pixel-integrated Cauchy response for extended power-law PSF wings,
+  including finite-aperture flux loss and gradients in scale and position.
+- Native-pixel surface-brightness fluctuation likelihood for small patches
+  with shared unresolved stars across masked dithers, exposure-specific
+  PSFs and gradients in the PSF and fluctuation flux.
+- Exposure and wavelength quadrature for source-conditioned native PSFs,
+  with field dependence evaluated along each source trajectory.
+- Response ensembles for crowded-field discovery and photometry using a
+  shared scene and mean profiled pixel loss across plausible native PSFs.
+- Native pixel integration for rotated elliptical Gaussians and shared
+  Gaussian mixture templates with continuous source-position deformation.
+- Data-only neural ePSFs with exact spline-pixel integration, detector
+  coordinates and optional external conditioning. An optional coarse wing
+  grid learns a wider response alongside the finely sampled core. Mosaic
+  fits can share focal-plane shape modes with shrinkable detector offsets
+  and start from a calibrated Gaussian core width.
+- Opt-in split, merge and removal proposals for native-pixel crowding,
+  including the discovery passes of joint spline calibration.
+
+- Bilinear detector-position spline ePSFs for native-pixel crowded-field
+  calibration and rendering, and interpolation between monochromatic native
+  response calibrations before wavelength integration.
+- Stationary initialization and optional corner-mass regularization for
+  crowded-field bilinear spline ePSF calibration.
+- Exposure-level ePSF adaptation from disjoint native calibration stamps,
+  with shared pointing correction, profiled flux scale and optional shape fit.
+- Conservative integration of sampled optical PSFs into physical pixels,
+  with a throughput-preserving hybrid shape correction.
+- Differentiable conditional CCD charge transfer with trap occupancy,
+  overscan and charge accounting, and finite source responses evaluated
+  against a complete scene.
+- Differentiable, conservative brighter-fatter reference for time-resolved
+  CCD collection and an opt-in preceding-frame context for learned detector
+  residuals.
+
+- Native-pixel crowded-field discovery and shared spline ePSF calibration
+  across dithered exposures, with continuous centroid refinement. The PSF
+  operators include explicit wavelength and shutter quadrature and local
+  Gaussian diagnostics for flux and other science measurements.
+- Experimental node-resolved chromatic PSFs in `fit_sky`, with optional
+  source-position weighting of detector-corner kernels and monochromatic
+  kernel readouts.
+- Differentiable monochromatic pupil propagation with optical path errors,
+  off-axis sources, complex focal-plane masks, and Lyot stops.
+- Differentiable angular-spectrum propagation with exact scalar Helmholtz
+  phase at each sampled spatial frequency and evanescent decay.
+
+- `torchsky.catalogs` clustering: `angular_pair_counts` (exact weighted pair
+  counts in angular annuli from the zone index, per region pair, differentiable
+  in the weights), `angular_cross_correlation` (Davis-Peebles, randoms of the
+  second sample), `angular_auto_correlation` (Landy-Szalay), exact
+  leave-one-region-out jackknife, and `clustering_redshift`
+  (`w_ur / sqrt(dz w_rr)` on reference slices; angular scales only, so no
+  fiducial cosmology). Sample labels split the counts in one pass over the
+  pairs, so `clustering_redshift(unknown_label=...)` measures tomographic bins
+  that share randoms and references, with a joint jackknife covariance.
+  Guide: `docs/catalogs/clustering.md`.
+- `torchsky.spectral_operator`: the exact operator from a B-spline spectrum
+  in `u = ln λ` to observed pixels at any rapidity, integrating the Gaussian
+  line-spread function and the pixel boxcar in closed form, with its
+  rapidity derivative, sparse and banded layouts, and their adjoints.
+- `torchsky.redshift_scan`: float64 FFT profile-likelihood scan of a linear
+  template model over integer shifts, with its brute-force oracle and
+  sub-lag minima.
+- `python -m torchsky.guide` prints a one-page guide that matches the
+  installed version. Its WCS, catalogue matching, HEALPix and PSF examples
+  run in the test suite against astropy WCS, brute-force matching and
+  injected stars. Existing imports, defaults and units are unchanged.
+- `torchsky.psf.fit_star` fits flux, background, centroid and optionally
+  the width of one star with the existing pixel-integrated Gaussian
+  response, and returns marginal uncertainties from the inverse Fisher
+  matrix. `torchsky.psf` also re-exports the native-pixel stamp and
+  profile API from `torchsky.map.operators.epsf`.
+- Torch-native spectral response plans for conservative rebinning, point
+  interpolation, and banded line-spread functions, with adjoints, support,
+  flags, and matrix-free covariance. Spectrum and cube methods use these
+  plans to preserve coverage and uncertainty through physical regridding.
+- Spectral window measurements, radio moments and brightness conversion,
+  Stokes and restoring-beam metadata, detector extraction and weighted
+  spectral fitting, and byte-bounded dense and ragged survey batches.
+- Chunked native template search and bounded Gaussian line and tied multiplet
+  refinement with response folding and TorchRegress objectives.
+- TorchFITS-backed SPHEREx exposure and Gaia spectral adapters. The Gaia
+  coefficient adapter uses release-specific TorchGaiaXP calibrations. Robust
+  fitting is available through the TorchRegress fitting extra.
+- Sparse SPHEREx point-source observation operators combine a calibrated
+  spectral response with native ePSF sampling and use the same quadrature
+  operator as continuous sky models.
+- Spectral WCS discovery preserves FITS velocity conventions, alternate
+  axes, declared rest coordinates and reference frames. Calibrated channel
+  edges use the pixel boundary transform, including tabular grids.
+
+- `torchsky.map.exposure_fit` (experimental): `ProductSolver`, passed as
+  `SkyFit.product(..., solver=)`, selects how the normal equations of the sky
+  product are solved. `ProductSolver.for_real_data()` holds the settings that
+  converged on real multi-filter fields: a Fourier preconditioner per filter,
+  double-precision solver vectors and background blocks, an orthonormal
+  background basis, optional restriction of the solve to band images on a
+  coarser grid, operator checks, and a convergence test. `SkyProduct` gains
+  `converged` and `change_sigma`; a Gauss-Newton step that does not converge
+  is no longer applied when the solver has an acceptance tolerance. The
+  default solver and its numbers are unchanged.
+- `split_halves` divides the training exposures into two halves with equal
+  numbers per filter for the half test, and `half_difference` now also
+  reports the pulls in empty sky and on sources and fits what two fits
+  disagree on in common (flux scale, shift, width), with the calibration term
+  that the source-to-source spread implies.
+- `torchsky.map.exposure_fit`: the coarse registration can take one visit as
+  its reference (private setting `coarse_reg_reference="visit"`), for a field
+  of one instrument observed in several visits whose header positions differ.
+  Two optional header cards are read: `TSVISIT` (exposures that share a
+  pointing error) and `TSSHIFTX`, `TSSHIFTY` (a known correction in arcsec
+  added to the header positions before anything is fitted).
+- `render_gaussian_items` and `GaussianItemScene` (experimental) accept
+  `pixel_integration="quadrature"`: each fine-grid pixel's cell integral is
+  evaluated with 4x4 Gauss-Legendre nodes instead of the 1/12 pixel^2
+  covariance term, within 2e-4 of the peak down to a width of 0.35 pixels and
+  5e-6 at 0.5 pixels, where the covariance term is off by about 2%. Items on
+  coarser pyramid levels keep the covariance term. `True`/`"variance"` stays
+  the default and `False`/`"none"` point-samples.
+
+- `torchsky.catalogs.match_reciprocal_astrometric` and `ReciprocalMatchResult`:
+  pairs that are each other's nearest in Mahalanobis distance within the
+  astrometric gate, with no fitted model. Epochs (per-row right epochs
+  included), the candidate search (no admitted pair is missed) and the pair
+  metric are those of `associate`; an error scale on the right catalogue and
+  a systematic floor are optional. Each match reports its separation, `d^2`
+  and the next smallest `d^2` of its left row; each row reports how many
+  pairs it has within the gate. Equal `d^2` goes to the lowest row index.
+- `torchsky.catalogs.sanitize_covariance`, `CovarianceSanitizeReport` and
+  `Astrometry.from_gaia_sanitized`: repair archive covariances that are not
+  symmetric, not positive definite or incomplete, and count every repair.
+  A position block with missing or non-positive variances takes a stated
+  fallback (or the call raises); one that is not positive definite has its
+  eigenvalues clipped from below at a small positive value; proper motion,
+  parallax and radial velocity blocks that are broken are dropped, keeping
+  the largest valid leading block. Valid rows are returned unchanged.
+- `Astrometry.from_gaia(astrometric_params=..., radial_velocity_error=...)`:
+  two-, five- and six-parameter solutions (also given as Gaia's
+  `astrometric_params_solved` codes 3, 31 and 95; the six-parameter
+  pseudocolour is marginalised out) and the radial velocity error.
+- `torchsky.catalogs.MotionPriorAccumulator`: a `MotionPrior` from a
+  reference catalogue read in batches, with `merge` and a sparse
+  `state_dict` for checkpoints and parallel reductions. It gives the
+  `MotionPrior.from_reference` of the whole catalogue.
+- `associate(blends="pairs")` accepts per-row right epochs: each hypothesis
+  is evaluated at its right row's epoch, and a pair of left rows is a blend
+  candidate when it is within `blend_radius_arcsec` at that epoch.
+  `blend_rate=` holds the blend rate at a given value instead of fitting it;
+  `blend_rate=0` gives the model without blends.
+
 ### Changed
 
 - `native_operator` keeps a knot vector's breakpoints, the span starting at
@@ -95,6 +303,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `f99_a_lambda` with a single `R_V` forms the F99 knots and spline system
   once for every wavelength instead of once per wavelength: 4.4× faster at
   750k wavelengths, values and derivatives unchanged.
+
+- `torchsky.map.exposure_fit`: an exposure that the coarse registration
+  cannot place now stops the fit with an error that names it (private setting
+  `coarse_reg_refused="error"`, the default). It used to stay in the fit at
+  its header position, which puts every source on the sky twice. `"visit"`
+  gives an exposure whose correlation could not decide the median shift of
+  its visit, and still stops for a peak at the search boundary; `"keep"` is
+  the earlier behaviour.
+- numpy 2.0 is the minimum (`numpy>=2.0`). The old `numpy>=1.20` floor was
+  wrong: the bandpass integration calls `np.trapezoid`, which numpy 1.x lacks,
+  and numpy 1.x has no Python 3.12 wheels before 1.26.
+- `MotionPrior.from_reference` accumulates its moments with pairwise updates
+  (the same numbers to rounding, without the cancellation of raw sums under a
+  large mean proper motion) and needs `min_count` of at least 2.
 
 ### Removed
 
@@ -126,6 +348,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer caches its spline system as a tensor per device. A first call inside
   a `torch.func` transform (nested `jvp`, say) cached a tensor of that
   transform's level, and every later call failed (`escaped?`).
+- `associate` with per-row right epochs could miss pairs of a left row that
+  moves farther than `max_radius_arcsec` over the span of right epochs: the
+  search radius capped the error gate and the motion together. The gate is
+  now capped first and the motion added after, and `n_capped` counts only
+  gates that reach the cap.
+- `Astrometry` rejects a covariance whose diagonal claims a proper motion,
+  parallax or radial velocity block with a missing entry in that block; such
+  rows used to propagate a NaN covariance. `Astrometry.validity` marks them
+  and `sanitize_covariance` repairs them. `Astrometry.from_errors`,
+  `from_ellipse` and `from_gaia` reject negative errors, which they used to
+  square into valid variances.
 
 ## [0.6.0] - 2026-11-21
 
