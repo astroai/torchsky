@@ -419,6 +419,13 @@ tier = "experimental"
 related = ["models/exposure_fit.md"]
 intro = "Exposure-fit experiments under test on real data: cross-instrument response fits, kernels started from point sources, item compression, and response summaries."
 
+[[module]]
+name = "torchsky.experimental.render"
+slug = "experimental-render"
+tier = "experimental"
+related = ["models/psf-conventions.md"]
+intro = "Gaussian and point items rendered through a tabulated PSF with shape modes onto detector pixels: exact flux at every sub-pixel position, an exact adjoint, closed-form centre and covariance gradients, tiling, and kernel learning."
+
 [[namespace]]
 name = "torchsky.filter_profiles"
 slug = "filter-profiles"

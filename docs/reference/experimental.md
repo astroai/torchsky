@@ -22,3 +22,4 @@ namespace `torchsky.experimental` unless the group text says otherwise.
 | Module | Stability | Reference |
 |---|---|---|
 | `torchsky.experimental.exposure_fit` | experimental | [reference](experimental-exposure-fit.md) |
+| `torchsky.experimental.render` | experimental | [reference](experimental-render.md) |

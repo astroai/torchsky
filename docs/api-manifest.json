@@ -157,7 +157,8 @@
     "marginalize_association_logits"
   ],
   "torchsky.experimental": [
-    "exposure_fit"
+    "exposure_fit",
+    "render"
   ],
   "torchsky.extinction": [
     "ExtinctionLaw",

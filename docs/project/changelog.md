@@ -37,6 +37,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `torchsky.experimental.render` (experimental): `PSFModes`, `Renderer` and
+  `TiledRenderer` render Gaussian and point items through a tabulated PSF with
+  zero-flux shape modes onto detector pixels, one FFT per mode whatever the
+  number of items. The flux is independent of sub-pixel position to rounding,
+  items outside the image leave no periodic ghost, the adjoint is exact, and
+  autograd gives closed-form centre and covariance gradients. Rebuilt from the
+  One Sky v7 free-form renderer.
 - `torchsky.spectral_hermite`: the band operator of a Gauss–Hermite LSF with
   a Gaussian wing over each pixel's response box
   (`hermite_operator`, with `ζ` and response derivatives in

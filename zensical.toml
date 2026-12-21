@@ -115,6 +115,7 @@ nav = [
       "reference/encoders.md",
       "reference/experimental.md",
       "reference/experimental-exposure-fit.md",
+      "reference/experimental-render.md",
       "reference/quality.md",
       "reference/instrument.md",
       "reference/guide.md",

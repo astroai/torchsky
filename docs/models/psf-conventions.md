@@ -308,6 +308,37 @@ rhs = (star * psf.adjoint(other, **kwargs)).sum()
 assert abs(float(lhs - rhs)) < 1e-10 * abs(float(lhs))  # adjoint is the exact transpose
 ```
 
+### Render Items Through a Tabulated PSF (Experimental)
+
+`torchsky.experimental.render` renders many Gaussian and point items through a tabulated PSF with shape
+modes, at a cost set by the image size rather than the number of items. Each item is placed on an
+oversampled grid as a small Gaussian. One FFT per PSF mode then convolves all items with a kernel
+deconvolved by that placement. The flux of an item does not depend on its sub-pixel position, and items
+outside the image leave no periodic ghost. The backward pass is the exact transpose, with closed-form
+gradients for centres and covariances. The module is experimental: its names may change without notice.
+
+<!-- docs: run -->
+```python
+import torch
+from torchsky.experimental.render import PSFModes, Renderer
+
+psf = PSFModes.gaussian(1.2, oversample=4, half_width=8, shape_modes=True)
+renderer = Renderer(psf, (64, 64))
+
+centers = torch.tensor([[20.3, 31.7], [40.0, 12.5]], dtype=torch.float64, requires_grad=True)
+shape = torch.tensor([[[0.0, 0.0], [0.0, 0.0]], [[9.0, 2.0], [2.0, 4.0]]], dtype=torch.float64)
+flux = torch.tensor([[100.0, 0.0, 0.0], [250.0, 3.0, -2.0]], dtype=torch.float64)
+
+image = renderer(centers, shape, flux)
+assert abs(float(image.sum()) - 350.0) < 1e-3
+image.square().sum().backward()
+assert centers.grad is not None and centers.grad.shape == (2, 2)
+```
+
+`TiledRenderer` takes the same arguments plus a tile size, and renders a large image tile by tile with only
+the items that reach each tile. `kernel_gradient` and `set_kernel` learn the compact kernels from data while
+keeping each sub-pixel phase at unit flux and the PSF centroid at zero.
+
 ### Learn a Native ePSF From Blends
 
 `fit_crowded_field` discovers point sources from native pixels with a supplied
