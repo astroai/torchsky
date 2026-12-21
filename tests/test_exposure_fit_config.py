@@ -67,6 +67,7 @@ INTERNAL_DEFAULTS = {
     "filter_input": "curve",
     "floor0": 0.01,
     "gpu_resident_gb": 4.0,
+    "host_pixels": "auto",
     "held_ref_cuts": 24.0,
     "held_reg_steps": 100,
     "held_rounds": 4,
@@ -150,7 +151,7 @@ def test_public_defaults_pinned():
 def test_internal_defaults_pinned():
     assert dict(_INTERNAL_SETTINGS) == INTERNAL_DEFAULTS
     assert (
-        len(INTERNAL_DEFAULTS) == 105
+        len(INTERNAL_DEFAULTS) == 106
     )  # 81 from the prototype's parser + two direct-path settings + the given-sky switch + the coarse-registration reference and what a refused exposure becomes + three sky-group settings + three item-motion settings
     with pytest.raises(TypeError):
         _INTERNAL_SETTINGS["loss"] = "gauss"  # a read-only mapping

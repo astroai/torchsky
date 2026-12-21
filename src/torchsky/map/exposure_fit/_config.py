@@ -129,6 +129,7 @@ _INTERNAL_SETTINGS: Mapping[str, Any] = MappingProxyType(
         "tile_weight_power": 0.5,  # several tiles: visit probability proportional to (training pixels)^power
         "visit_steps": 10,  # several tiles: optimisation steps per tile visit
         "gpu_resident_gb": 4.0,  # several tiles: pixel data kept on the device [GB]
+        "host_pixels": "auto",  # several tiles: 'auto' keeps the pixels on the host (pinned) on CUDA only; 'on' everywhere; 'off' never
         "sky_swap": 0,  # several tiles: inactive skies kept on the host (1 = on)
         "held_rounds": 4,  # several tiles: rounds over the tiles in the held-out fit
         "held_ref_cuts": 24.0,  # several tiles: reference number of held-out cuts per tile

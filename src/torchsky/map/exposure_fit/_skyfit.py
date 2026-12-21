@@ -82,13 +82,17 @@ def _module_state(domain=None, item_chunk=None):
 
 
 def _prepare(
-    exposures: Sequence[Exposure], dev: torch.device, *, spatial_psf: bool
+    exposures: Sequence[Exposure],
+    dev: torch.device,
+    *,
+    spatial_psf: bool,
+    host_pixels: str = "auto",
 ) -> list[Exposure]:
     """Shallow copies of the exposures (cuts) with the bookkeeping ids checked and set; the caller's objects are not changed.
 
     One sky box: ``eid`` is -1 or the position, and the pixel tensors go to ``dev``. Several boxes (``tile``): every cut carries the id of its
-    exposure (0..n-1, shared by its cuts, at most one cut per box), and on CUDA the pixel tensors stay on the host (pinned) for the tile
-    set to move them per box (``Exposure.host``)."""
+    exposure (0..n-1, shared by its cuts, at most one cut per box), and the pixel tensors stay on the host for the tile set to move them
+    per box (``Exposure.host``; pinned on CUDA) when ``host_pixels`` is ``"on"``, or ``"auto"`` on CUDA."""
     if not len(exposures):
         raise ValueError("fit_sky needs at least one exposure")
     tiles = sorted({int(e.tile) for e in exposures})
@@ -104,7 +108,13 @@ def _prepare(
             raise ValueError(
                 "several sky boxes: an exposure has two cuts for the same box"
             )
-    host_side = multi and dev.type == "cuda"
+    if host_pixels not in ("auto", "on", "off"):
+        raise ValueError(
+            f"host_pixels must be 'auto', 'on' or 'off', not {host_pixels!r}"
+        )
+    host_side = multi and (
+        host_pixels == "on" or (host_pixels == "auto" and dev.type == "cuda")
+    )
     out = []
     for i, e in enumerate(exposures):
         if not multi and e.eid not in (-1, i):
@@ -120,9 +130,9 @@ def _prepare(
                 f"exposure {e.name!r}: split must be 'train' or 'held', not {e.split!r}"
             )
         if host_side:
-            host = {
-                k: getattr(e, k).detach().to("cpu").pin_memory() for k in Exposure.DATA
-            }
+            host = {k: getattr(e, k).detach().to("cpu") for k in Exposure.DATA}
+            if dev.type == "cuda":
+                host = {k: v.pin_memory() for k, v in host.items()}
             moved = dict(host, host=host)
         else:
             moved = {k: getattr(e, k).to(dev) for k in Exposure.DATA}
@@ -776,7 +786,9 @@ def _fit_exposures(
             raise ValueError(
                 "chromatic_spatial PSF requires a header WCS for each exposure"
             )
-    exps = _prepare(exposures, dev, spatial_psf=spatial_psf)
+    exps = _prepare(
+        exposures, dev, spatial_psf=spatial_psf, host_pixels=str(cfg.host_pixels)
+    )
     tiles = sorted({e.tile for e in exps})
     multi = len(tiles) > 1
     if multi and sky_from is not None:

@@ -266,3 +266,31 @@ def test_a_box_without_training_cuts_is_refused():
     recs[1].tile = recs[0].tile
     with pytest.raises(ValueError, match="two cuts for the same box"):
         _prepare(recs, torch.device("cpu"), spatial_psf=False)
+
+
+def test_pixels_kept_on_the_host_give_the_same_fit():
+    """The memory path for many boxes on a GPU (pixels on the host, moved per box, evicted when over gpu_resident_gb) changes where the
+    pixels are, not the fit: with every box evicted at each change of box, the fit and its predictions equal the all-resident ones."""
+    obs = two_box_observations()
+    a = _patched_fit(obs, 12, host_pixels="off")
+    b = _patched_fit(obs, 12, host_pixels="on", gpu_resident_gb=1e-9)
+    assert (
+        b.report["tiles"]["stats"]["1"]["loads"] > 1
+    )  # box 1 was evicted and loaded again
+    for s, t in zip(a.skies, b.skies):
+        for (n, x), (m, y) in zip(s.state_dict().items(), t.state_dict().items()):
+            assert n == m and torch.equal(x, y), n
+    torch.testing.assert_close(b.operator.affine, a.operator.affine, rtol=0, atol=0)
+    o = max(
+        (o for o in obs if o.header["TSSPLIT"] == "held"),
+        key=lambda o: int(o.mask.sum()),
+    )
+    torch.testing.assert_close(
+        predict_exposure(b, o).model,
+        predict_exposure(a, o).model,
+        rtol=0,
+        atol=0,
+        equal_nan=True,
+    )
+    with pytest.raises(ValueError, match="host_pixels"):
+        _patched_fit(obs, 1, host_pixels="sometimes")
