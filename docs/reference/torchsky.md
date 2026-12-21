@@ -33,6 +33,7 @@ namespaces keep imports light: they load on first access.
 | `torchsky.coords` | core | [reference](coords.md) |
 | `torchsky.cosmology` | core | [reference](cosmology.md) |
 | `torchsky.encoders` | experimental | [reference](encoders.md) |
+| `torchsky.experimental` | experimental | [reference](experimental.md) |
 | `torchsky.extinction` | core | [reference](extinction.md) |
 | `torchsky.field` | experimental | [reference](field.md) |
 | `torchsky.guide` | core | [reference](guide.md) |

@@ -1,27 +1,30 @@
-"""The item sky's raster cache key and the EM update of the random-effect scales.
+"""Cache keys, the EM update of the amplitudes and the instrument state's displacement decoder.
 
 Checked: the raster cache key of an item sky reads nothing back from the device and still sees every way the fit writes the items
 (optimiser steps, fused Adam included through the sky optimiser's hook, loads, writes through .data followed by mark_modified); the EM
-update of a scale puts the Adam moments of the rescaled effects in the new coordinates (exactly the moments of the same gradient history
-taken there).
+update of an amplitude puts the Adam moments of the rescaled tensors in the new coordinates (exactly the moments of the same gradient
+history taken there); the displacement decoder has no bias (a gauge the model never sees) and old checkpoints that hold one still load.
 """
 
+import math
 from types import SimpleNamespace
 
 import pytest
 import torch
 
-from _exposure_fit_common import TINY_INTERNAL, tiny_config, tiny_field
 from torchsky.map.exposure_fit._fit import (
     em_update,
     rescale_adam_moments,
     sky_optimizer,
 )
 from torchsky.map.exposure_fit._items import ItemSky, RBFBasis
-from torchsky.map.exposure_fit._skyfit import _fit_exposures
+from torchsky.map.exposure_fit._response import LATTICE
+from torchsky.map.exposure_fit._state import InstrumentState
+
+from test_exposure_fit_latent_state import _fit
 
 
-def _sky(N=31, seed=0):
+def _sky(N=31, n=4, seed=0):
     g = torch.Generator().manual_seed(seed)
     s = ItemSky(
         torch.zeros(3, N, N, dtype=torch.float64), 0.04, RBFBasis(3), 1, n_levels=1
@@ -40,12 +43,6 @@ def _fresh(s):
     s._cache = None
     with torch.no_grad():
         return s.coeffs(0).clone()
-
-
-def _stale(s):
-    with torch.no_grad():
-        cached = s.coeffs(0).clone()
-    return not torch.equal(cached, _fresh(s))
 
 
 def test_cache_key_reads_nothing_back_from_the_device(monkeypatch):
@@ -75,6 +72,12 @@ def test_cache_hit_skips_the_raster(monkeypatch):
     assert calls == [0, 0]
 
 
+def _stale(s):
+    with torch.no_grad():
+        cached = s.coeffs(0).clone()
+    return not torch.equal(cached, _fresh(s))
+
+
 @pytest.mark.parametrize("kw", [{"foreach": False}, {"foreach": True}])
 def test_cache_sees_plain_adam_steps(kw):
     s = _sky()
@@ -92,7 +95,9 @@ def test_cache_sees_fused_adam_steps_of_the_sky_optimiser():
     v = probe._version
     probe.grad = torch.ones(3)
     torch.optim.Adam([probe], fused=True).step()
-    fused_bumps = probe._version > v  # the fused kernel may write without a bump
+    fused_bumps = (
+        probe._version > v
+    )  # the fused kernel writes without bumping the version counter (torch 2.14)
     cfg = SimpleNamespace(
         item_lr_pos=0.05, item_lr_width=0.03, item_lr_angle=0.05, item_lr_coef=0.05
     )
@@ -117,7 +122,9 @@ def test_cache_sees_loads_and_marked_data_writes():
     s.mark_modified()
     assert not _stale(s)
     with torch.no_grad():
-        s.lc[0, 0] += 1.0  # in place under no_grad: the version counter sees it
+        s.lc[0, 0] += (
+            1.0  # in place under no_grad: the version counter sees it on its own
+        )
     assert not _stale(s)
 
 
@@ -154,19 +161,17 @@ def test_moment_rescaling_skips_other_and_stateless_parameters():
     assert torch.equal(opt.state[b]["exp_avg"], mb)
 
 
-def test_em_update_rescales_the_moments_with_the_effects():
-    torch.set_num_threads(1)
-    sf = _fit_exposures(
-        tiny_field(), tiny_config(2), internal=TINY_INTERNAL, sky_half_extent=1.8
-    )
-    op = sf.operator
-    assert set(op.tau.raw) == {"k_exp", "g_exp"}
+def test_em_update_rescales_the_moments_with_the_tensors():
+    fit = _fit(3, state_dim=8, state_hidden=16, tau_start=0.0)
+    op = fit.operator
     torch.manual_seed(5)
     with torch.no_grad():
+        for h in op.state.heads():
+            h.weight.normal_(0, 0.5)
         op.codes.z.normal_(0, 2.0)
-        op.u.normal_(0, 0.1)
     tr = [i for i in range(op.E) if op.train_mask[i]]
-    tens = [op.codes.z, op.u]
+    heads = [p for h in op.state.heads() for p in h.parameters()]
+    tens = heads + [op.codes.z, op.u]
     opt = torch.optim.Adam(tens, lr=1e-3)
     for p in tens:
         p.grad = torch.randn_like(p)
@@ -184,10 +189,36 @@ def test_em_update_rescales_the_moments_with_the_effects():
     for p in tens:
         p0, m0, v0 = before[id(p)]
         nz = p0.abs() > 1e-12
-        c = float((p.detach()[nz] / p0[nz]).mean())  # the factor applied to p
+        if not bool(nz.any()):
+            continue
+        c = float(
+            (p.detach()[nz] / p0[nz]).mean()
+        )  # the factor the update applied to this tensor
         moved += abs(c - 1.0) > 1e-6
         assert torch.allclose(opt.state[p]["exp_avg"], m0 / c, rtol=1e-5, atol=0)
         assert torch.allclose(
             opt.state[p]["exp_avg_sq"], v0 / (c * c), rtol=1e-5, atol=0
         )
-    assert moved == 2  # both the kernel code and the gain were rescaled
+    assert moved >= 2  # at least the kernel code and one state decoder were rescaled
+
+
+def test_displacement_decoder_has_no_bias_and_old_checkpoints_load():
+    st = InstrumentState(2, 1, m=4, hidden=8, dh=3)
+    assert st.head_d.bias is None
+    old = st.state_dict()
+    old["head_d.bias"] = torch.tensor([0.3, -0.2])  # saved before the bias was removed
+    InstrumentState(2, 1, m=4, hidden=8, dh=3).load_state_dict(old, strict=True)
+    st.rescale("s_d", 2.0)  # no bias to scale
+
+
+def test_state_shift_has_zero_mean_without_a_bias():
+    fit = _fit(1, state_dim=8, state_hidden=16)
+    op = fit.operator
+    torch.manual_seed(3)
+    with torch.no_grad():
+        op.state.head_d.weight.normal_(0, 0.5)
+        e = op.et(1)
+        d = op.state_shift(e, LATTICE, op.lam[op.e_filt[e]])
+    assert float(d.abs().max()) > 1e-5
+    assert float(d.mean((0, 1)).abs().max()) < 1e-6
+    assert math.isfinite(float(d.sum()))

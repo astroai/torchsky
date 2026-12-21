@@ -6,6 +6,7 @@
     "coords",
     "cosmology",
     "encoders",
+    "experimental",
     "extinction",
     "field",
     "guide",
@@ -154,6 +155,9 @@
     "harmonic_sky_encoding",
     "log_spectral_encoding",
     "marginalize_association_logits"
+  ],
+  "torchsky.experimental": [
+    "exposure_fit"
   ],
   "torchsky.extinction": [
     "ExtinctionLaw",

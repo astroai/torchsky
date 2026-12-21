@@ -399,17 +399,21 @@ class PyramidPlan:
             self.org.append(self.x0 - E * pl)
         self.L = len(self.pl) - 1  # number of coarse levels (0 = pyramid not used)
 
-    def assign(self, wid):
-        """Level of each item (detached widths (n, 2)): coarsest l with T_min >= thr_l, else 0."""
+    def assign(self, wid, cell=True):
+        """Level of each item (detached widths (n, 2)): coarsest l with T_min >= thr_l, else 0. cell=False: T = Sigma (point sampling)."""
         if self.L == 0:
             return torch.zeros(wid.shape[0], dtype=torch.long, device=wid.device)
-        tmin = wid.detach().amin(1).double() ** 2 + self.p**2 / 12.0
+        tmin = wid.detach().amin(1).double() ** 2 + (self.p**2 / 12.0 if cell else 0.0)
         thr = torch.tensor(self.thr[1:], dtype=torch.float64, device=wid.device)
         return torch.searchsorted(thr, tmin, right=True)  # number of thresholds <= tmin
 
-    def level_grid(self, lvl, K):
+    def level_grid(self, lvl, K, cell=True):
         return _ShearGrid(
-            self.org[lvl], self.pl[lvl], self.n[lvl], K, self.p**2 / 12.0 - self.S2[lvl]
+            self.org[lvl],
+            self.pl[lvl],
+            self.n[lvl],
+            K,
+            (self.p**2 / 12.0 if cell else 0.0) - self.S2[lvl],
         )
 
     def kernel(self, lvl, dtype, device):
@@ -432,6 +436,45 @@ class PyramidPlan:
         m = self.n[lvl - 1]
         Lt = y.shape[-1]
         return F.pad(y, (-start, start + m - Lt, -start, start + m - Lt))
+
+
+def _unit_feats(u, n=4):
+    """Features of a wavelength coordinate u in [0, 1] (lam_unit): u and n harmonics, 1 + 2n numbers."""
+    k = torch.arange(1, n + 1, device=u.device, dtype=u.dtype)
+    a_ = math.pi * u[..., None] * k
+    return torch.cat([u[..., None], torch.sin(a_), torch.cos(a_)], -1)
+
+
+class SpectrumDecoder(nn.Module):
+    """The shape of an item's spectrum from its latents, implicit in wavelength (onesky 2.11):
+
+        ln s(u; z) = sum_h B_h(z) T_h(u) / sqrt(H) + b(u),      u = lam_unit(lambda) in [0, 1]
+
+    B is a small network of the latents z (d numbers per item), T and b small networks of the wavelength coordinate: H templates that are
+    continuous functions of wavelength, shared by the whole sky, with coefficients that are a non-linear function of the latents. Evaluated at
+    the K centres of the spectral basis and normalised over them (log-softmax), so an item's K coefficients are exp(la) x softmax: the latents
+    carry the shape only, the amplitude la is the item's own. Any other set of wavelengths can be asked of the same networks."""
+
+    def __init__(self, d, templates=16, hidden=64):
+        super().__init__()
+        self.d, self.H, self.hidden = int(d), int(templates), int(hidden)
+
+        def net(i, o):
+            return nn.Sequential(
+                nn.Linear(i, hidden),
+                nn.SiLU(),
+                nn.Linear(hidden, hidden),
+                nn.SiLU(),
+                nn.Linear(hidden, o),
+            )
+
+        self.branch = net(self.d, self.H)
+        self.trunk = net(9, self.H + 1)
+
+    def forward(self, z, u):  # (n, d), (K,) -> (n, K): log of the normalised shape
+        t = self.trunk(_unit_feats(u.to(z.dtype)))
+        s = self.branch(z) @ t[:, :-1].T / math.sqrt(self.H) + t[:, -1]
+        return torch.log_softmax(s, -1)
 
 
 class ItemSky(nn.Module):
@@ -495,6 +538,8 @@ class ItemSky(nn.Module):
         self.coef_min = coef_min
         self._cache = None
         self._mut = 0
+        self.latent_d = 0  # > 0 once enable_latents() was called: the spectral coefficients are then decoded from latents
+        self.latent_report = None
         self.reset_from_coeffs(A0)
 
     # ------------------------------------------------------------------ bookkeeping
@@ -503,8 +548,117 @@ class ItemSky(nn.Module):
         return (self.N - 1) / 2 * self.pitch
 
     def n_fitted(self):
-        """Fitted sky numbers (one view): items x (2 position + 2 width + 1 angle + K)."""
+        """Fitted sky numbers (one view): items x (2 position + 2 width + 1 angle + K); with latents, items x (5 + 1 amplitude + d) and the
+        weights of the shared decoder."""
+        if self.latent_d:
+            return self.n_items * (6 + self.latent_d) + sum(
+                p.numel() for p in self.dec.parameters()
+            )
         return self.n_items * (5 + self.K)
+
+    # ------------------------------------------------------------------ spectral coefficients: free, or decoded from latents
+    def enable_latents(self, d, templates=16, hidden=64, fit_steps=400, fit=True):
+        """Switch the sky to latent spectra (onesky 2.8 level Z1, 2.11): item n keeps its own amplitude la_n and d latents z_n, and its K
+        log coefficients are la_n + SpectrumDecoder(z_n) with one decoder for the whole sky. With fit=True the latents and the decoder
+        are first fitted to the coefficients the sky holds now (the warm start); every later reset_from_coeffs() does the same again.
+        The free coefficients `lc` stay in the module as the last warm start and are no longer read by the renderer."""
+        if self.n_views != 1:
+            raise NotImplementedError("latent spectra: one view only")
+        if int(d) < 1:
+            raise ValueError("enable_latents needs at least one latent")
+        dev, dt = self.pos.device, self.pos.dtype
+        self.latent_d = int(d)
+        self._latent_fit_steps = int(fit_steps)
+        self.la = nn.Parameter(
+            torch.zeros(self.n_views, self.n_items, device=dev, dtype=dt)
+        )
+        self.z = nn.Parameter(
+            torch.zeros(self.n_views, self.n_items, self.latent_d, device=dev, dtype=dt)
+        )
+        self.dec = _to(
+            SpectrumDecoder(self.latent_d, templates, hidden), device=dev, dtype=dt
+        )
+        self._mut += 1
+        if fit:
+            self.fit_latents()
+        return self
+
+    def log_coeffs(self, v, idx=None):
+        """Log spectral coefficients of the items of view v, (n_items, K), or of the items `idx` only (the decoder is then run on those
+        items alone: the same numbers, without decoding the whole table)."""
+        if self.latent_d:
+            la, z = (
+                (self.la[v], self.z[v])
+                if idx is None
+                else (self.la[v][idx], self.z[v][idx])
+            )
+            return la[:, None] + self.dec(z, self.basis.c)
+        return self.lc[v] if idx is None else self.lc[v][idx]
+
+    def fit_latents(self):
+        """Fit amplitude, latents and decoder to the free coefficients `lc` (the warm start). The amplitude is exact (log of the summed
+        coefficients). The latents start at the leading principal directions of the log shapes (flux-weighted, unit variance), then latents
+        and decoder are trained together on the flux-weighted Kullback-Leibler divergence between the K-point shapes. Records the residual in
+        `latent_report`."""
+        d, K = self.latent_d, self.K
+        with torch.no_grad():
+            lc = self.lc.data[0].double()
+            la = torch.logsumexp(lc, 1)
+            y = lc - la[:, None]
+            w = torch.exp(la - la.max())
+            w = (w / w.mean().clamp(min=1e-300)).clamp(min=0.05, max=20.0)
+            yc = y - (w[:, None] * y).sum(0) / w.sum()
+            cov = (w[:, None] * yc).T @ yc / w.sum()
+            ev, V = torch.linalg.eigh(cov)
+            r = min(d, K - 1)
+            Vr, er = V[:, -r:].flip(1), ev[-r:].flip(0).clamp(min=1e-12)
+            z0 = torch.zeros(self.n_items, d, dtype=torch.float64, device=lc.device)
+            z0[:, :r] = yc @ Vr / er.sqrt()
+            self.la.data[0] = la.to(self.la.dtype)
+            self.z.data[0] = z0.clamp(-6.0, 6.0).to(self.z.dtype)
+        target = torch.softmax(y, 1).to(self.z.dtype)
+        wn = (w / w.sum()).to(self.z.dtype)
+        params = [
+            {"params": list(self.dec.parameters()), "lr": 3e-3},
+            {"params": [self.z], "lr": 1e-2},
+        ]
+        opt = torch.optim.Adam(params)
+        kl = None
+        with torch.enable_grad():
+            old = {p: p.requires_grad for p in self.parameters()}
+            for p in self.parameters():
+                p.requires_grad_(False)
+            for p in list(self.dec.parameters()) + [self.z]:
+                p.requires_grad_(True)
+            for _ in range(max(self._latent_fit_steps, 0)):
+                lq = self.dec(self.z[0], self.basis.c)
+                kl = (
+                    wn * (target * (torch.log(target.clamp(min=1e-30)) - lq)).sum(1)
+                ).sum()
+                opt.zero_grad()
+                kl.backward()
+                opt.step()
+            for p, r_ in old.items():
+                p.requires_grad_(r_)
+        with torch.no_grad():
+            lq = self.dec(self.z[0], self.basis.c)
+            err = (lq.double() - y)[:, :]
+            top = (
+                torch.softmax(y, 1) > 0.05
+            )  # coefficients that carry at least 5% of an item's total
+            self.latent_report = {
+                "latents": d,
+                "steps": int(self._latent_fit_steps),
+                "kl_flux_weighted": float(
+                    (
+                        wn * (target * (torch.log(target.clamp(min=1e-30)) - lq)).sum(1)
+                    ).sum()
+                ),
+                "rms_log_main_coefficients": float(err[top].pow(2).mean().sqrt())
+                if bool(top.any())
+                else 0.0,
+            }
+        self._mut += 1
 
     def widths(self, view):
         lw = self.lw[view].clamp(max=math.log(self.max_width))
@@ -546,6 +700,8 @@ class ItemSky(nn.Module):
         self.lc.data[:] = torch.log(c.clamp(min=1e-30))[None]
         self.level.copy_(lv.to(dev))
         self._mut += 1
+        if self.latent_d:
+            self.fit_latents()
 
     def opt_groups(self, cfg):
         """Adam parameter groups with their own step sizes (each scaled by the run's schedule through 'base')."""
@@ -556,7 +712,25 @@ class ItemSky(nn.Module):
             ("ang", self.ang, cfg.item_lr_angle),
             ("lc", self.lc, cfg.item_lr_coef),
         ]
-        return [{"params": [t], "lr": lr, "base": lr, "name": n} for n, t, lr in gs]
+        if self.latent_d:
+            gs = gs[:3] + [
+                ("la", self.la, cfg.item_lr_coef),
+                ("z", self.z, float(getattr(cfg, "item_lr_latent", 0.02))),
+                (
+                    "dec",
+                    list(self.dec.parameters()),
+                    float(getattr(cfg, "item_lr_decoder", 1e-3)),
+                ),
+            ]
+        return [
+            {
+                "params": t if isinstance(t, list) else [t],
+                "lr": lr,
+                "base": lr,
+                "name": n,
+            }
+            for n, t, lr in gs
+        ]
 
     # ------------------------------------------------------------------ continuous reads of the coefficient grid
     def sample_coeffs(self, A, X, Y):
@@ -572,6 +746,18 @@ class ItemSky(nn.Module):
             align_corners=True,
         )[0, :, 0]
         return out.view(A.shape[0], *shp)
+
+    def sample_coeffs_cubic(self, C, X, Y):
+        """Cubic B-spline interpolation at positions X, Y (any equal shape) of a coefficient grid given by its B-spline coefficients C =
+        bspline_prefilter(A), (K, N, N) -> (K, *shape). Zero outside. Fourth order in pitch / width, against second order for the tent of
+        sample_coeffs: the interpolant of the direct path for the extended items."""
+        from ._render import bspline_read
+
+        shp = X.shape
+        out = bspline_read(
+            C[None], (self.x0, self.x0), self.pitch, X.reshape(1, -1), Y.reshape(1, -1)
+        )
+        return out[0].view(C.shape[0], *shp)
 
     def pooled(self, A, m):
         """Box average of the coefficient grid over m x m blocks (level grids, F3). Returns (K, Nm, Nm) and the coordinate of pooled node 0."""
@@ -590,6 +776,8 @@ class ItemSky(nn.Module):
     # ------------------------------------------------------------------ rasterisation
     def _key(self, view):
         ps = [self.pos, self.lw, self.ang, self.lc]
+        if self.latent_d:
+            ps = ps[:3] + [self.la, self.z] + list(self.dec.parameters())
         # No content checksum: reading one back (float(t.sum())) waits for the device on every call. In-place updates of a parameter
         # (optimiser steps, copy_ under no_grad, load_state_dict) bump its version counter, and a swap of its storage changes data_ptr.
         # A write through .data bumps neither, so every such writer calls mark_modified() (or bumps _mut) after it.
@@ -601,6 +789,7 @@ class ItemSky(nn.Module):
         """Tell the raster caches that a parameter was written in a way its version counter does not see (through .data)."""
         self._mut += 1
         self._cache = None
+        self._cache_split = None
 
     def plan(self):
         """Pyramid geometry (F40), built once: the number of levels follows from the largest possible item variance
@@ -614,25 +803,30 @@ class ItemSky(nn.Module):
             )
         return self._plan
 
-    def raster(self, v):
+    def raster(self, v, sel=None, cell=True):
         """Items of view v rasterised on the coefficient grid: (K, N, N). Items whose smaller principal variance of T is below the level-1
         threshold are rasterised on the fine grid; the others on the coarsest level l they qualify for (detached widths), with covariance
         T - S_l^2 I, and the levels are combined coarse to fine by the fixed upsample-and-blur cascade (ordinary autograd on dense grids).
-        Per-level scatters use _ItemRaster (recompute-in-chunks backward), always with the sheared patch (_ShearGrid), level 0 included."""
+        Per-level scatters use _ItemRaster (recompute-in-chunks backward), always with the sheared patch (_ShearGrid), level 0 included.
+        sel: index tensor of the items to rasterise (None = all of them, the reference path). cell=False: the items are point-sampled at
+        the nodes (covariance Sigma, no cell average), which is accurate for items at least ~0.7 pitch wide and leaves the choice of
+        interpolant to the reader (sample_coeffs_cubic)."""
         N, K = self.N, self.K
         pl = self.plan()
         pos, wid, ang, c = (
             self.pos[v],
             self.widths(v),
             self.ang[v],
-            torch.exp(self.lc[v]),
+            torch.exp(self.log_coeffs(v)),
         )
-        lev = pl.assign(wid)
+        if sel is not None:
+            pos, wid, ang, c = pos[sel], wid[sel], ang[sel], c[sel]
+        lev = pl.assign(wid, cell)
         G = None
         for lvl in range(int(lev.max()) if lev.numel() else 0, 0, -1):
             idx = torch.nonzero(lev == lvl).squeeze(1)
             if idx.numel():
-                lg = pl.level_grid(lvl, K)
+                lg = pl.level_grid(lvl, K, cell)
                 R = _ItemRaster.apply(pos[idx], wid[idx], ang[idx], c[idx], lg)[
                     : lg.N * lg.N
                 ].T.reshape(K, lg.N, lg.N)
@@ -641,7 +835,7 @@ class ItemSky(nn.Module):
                 G = pl.up(G, lvl)
         idx = torch.nonzero(lev == 0).squeeze(1)
         if idx.numel():
-            lg = pl.level_grid(0, K)
+            lg = pl.level_grid(0, K, cell)
             R = _ItemRaster.apply(pos[idx], wid[idx], ang[idx], c[idx], lg)[
                 : N * N
             ].T.reshape(K, N, N)
@@ -651,6 +845,76 @@ class ItemSky(nn.Module):
                 pos.sum() + wid.sum() + ang.sum() + c.sum()
             )
         return G
+
+    # ------------------------------------------------------------------ compact items read at a kernel level's own scale
+    def coeffs_split(self, width, view=None):
+        """The coefficient grid in two parts, for the direct path of the renderer: (A_wide, A_compact, idx). idx lists the COMPACT items,
+        those whose larger width is below `width` [arcsec] (detached widths, as the pyramid's level assignment). A_compact is their
+        raster as in coeffs() (cell average); the fine kernel levels read them through window() instead. A_wide holds the other items
+        POINT-SAMPLED at the nodes (exact Gaussians, no cell average), to be read by sample_coeffs_cubic: `width` must be at least ~0.7
+        pitch for that. One view only."""
+        if self.n_views != 1 and view is None:
+            raise NotImplementedError("coeffs_split: one view only")
+        v = 0 if view is None else view
+        live = torch.is_grad_enabled() and any(
+            t.requires_grad for t in self.parameters()
+        )
+        key = None
+        if not live:
+            key = (float(width),) + self._key(v)
+            hit = getattr(self, "_cache_split", None)
+            if hit is not None and hit[0] == key:
+                return hit[1]
+        compact = self.widths(v).detach().amax(1) < float(width)
+        idx = torch.nonzero(compact).squeeze(1)
+        out = (
+            self.raster(v, torch.nonzero(~compact).squeeze(1), cell=False),
+            self.raster(v, idx),
+            idx,
+        )
+        self._cache_split = (
+            (key, (out[0].detach(), out[1].detach(), idx)) if not live else None
+        )
+        return out
+
+    def window(self, v, idx, pitch, n, org, R=None, proj=None):
+        """The items idx of view v sampled on a square window of n x n nodes at `pitch` [arcsec]: (K, n, n), with out[k, i, j] the
+        surface brightness of coefficient k at the node of grid coordinates org + (j, i) pitch (x along columns). The grid frame is the
+        sky frame turned by R (a node at grid coordinates g sits at sky position R g; R orthogonal, None = the sky frame itself).
+
+        This is the sky read at a kernel level's own scale: every item is an exact Gaussian evaluated at the nodes (no cell average, no
+        interpolation), normalised to its flux on its patch (the items' flux is exact; nodes outside the window are dropped). The node
+        sum of the renderer is then a quadrature of kernel x item, accurate when the item's smaller width is at least ~0.7 pitch
+        (aliasing of a sampled Gaussian: 2 exp(-2 pi^2 sigma^2 / pitch^2) = 1.3e-4 at 0.7). Items farther than PYR_R of their larger
+        width from the window are skipped. Gradients flow to positions, widths, angles and coefficients (first order).
+        proj (Q, K): the items' coefficients are projected first (c @ proj^T) and the result is (Q, n, n): the caller's wavelength
+        nodes instead of the K spectral coefficients, which is cheaper when Q < K."""
+        pos, wid = self.pos[v][idx], self.widths(v)[idx]
+        ang, c = self.ang[v][idx], torch.exp(self.log_coeffs(v, idx))
+        if proj is not None:
+            c = c @ proj.to(c.dtype).T
+        nk = c.shape[1]
+        if R is not None:
+            R = R.to(pos.dtype)
+            cs, sn = torch.cos(ang), torch.sin(ang)
+            pos = pos @ R  # grid coordinates g = R^T x
+            ang = torch.atan2(
+                cs * R[0, 1] + sn * R[1, 1], cs * R[0, 0] + sn * R[1, 0]
+            )  # direction R^T (cos, sin) of the first principal axis
+        pos = pos - org.to(pos.dtype)
+        reach = PYR_R * wid.detach().amax(1) + pitch
+        span = (n - 1) * pitch
+        near = (
+            (pos.detach() > -reach[:, None]) & (pos.detach() < span + reach[:, None])
+        ).all(1)
+        keep = torch.nonzero(near).squeeze(1)
+        if keep.numel() == 0:
+            return torch.zeros(nk, n, n, device=pos.device, dtype=pos.dtype) + 0.0 * (
+                pos.sum() + wid.sum() + ang.sum() + c.sum()
+            )
+        grid = _ShearGrid(0.0, pitch, n, nk, 0.0)
+        out = _ItemRaster.apply(pos[keep], wid[keep], ang[keep], c[keep], grid)
+        return out[: n * n].T.reshape(nk, n, n)
 
     def coeffs(self, view=None):
         live = torch.is_grad_enabled() and any(

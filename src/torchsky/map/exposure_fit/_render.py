@@ -261,6 +261,17 @@ def bspline_read(coef, X0, pitch, X, Y):
     return (g * w[:, None]).sum((-1, -2))
 
 
+def direct_levels(levels, sky_pitch, item_floor):
+    """Kernel levels that can read compact items at exact positions (ItemSky.window): the levels that sample the sky themselves (not the
+    box-averaged ones) and whose pitch is at most item_floor / 0.7, so that the narrowest item is a smooth function on their nodes."""
+    return frozenset(
+        lvl
+        for lvl in range(levels.L + 1)
+        if not pooled_level(levels, sky_pitch, lvl)
+        and levels.pitch[lvl] <= item_floor / 0.7 + 1e-12
+    )
+
+
 def render_fft_batch(
     sky,
     A,
@@ -272,6 +283,7 @@ def render_fft_batch(
     shift0=None,
     Rs=None,
     det_frame=(),
+    direct=None,
     source_weights=None,
 ):
     """Overlap-add FFT render of B patches at once (same channel = same level grids), one fixed window size per level.
@@ -280,7 +292,13 @@ def render_fft_batch(
     pos (B, Q, Np, 2). Rs (B, 2, 2) sky <- detector rotations; levels in det_frame use a detector-aligned window (smaller for rotated
     detectors: the sky-aligned bounding box of a patch rotated by 45 deg has twice its area). For a source-conditioned PSF,
     source_weights supplies one callable per patch evaluating (n, h, w) weights on a sky-aligned grid passed as X, Y; node_w is unused.
-    Returns c (B, Q, Np)."""
+    Returns c (B, Q, Np).
+
+    direct: None (the reference path: every level reads the tent interpolant of the coefficient grid A), or a dict {"levels", "C_wide",
+    "A_comp", "idx", "view", "detach"} (ItemSky.coeffs_split). The levels that sample the sky themselves then read the extended items by
+    cubic B-spline interpolation of their point-sampled grid ("C_wide": its B-spline coefficients), plus the compact items "idx":
+    sampled exactly on the level's own nodes (ItemSky.window) for the levels in "levels", through the tent of their raster "A_comp" for
+    the others. The box-averaged levels read A, which holds every item."""
     B, Q, Np, _ = pos.shape
     n_h = levels.n_h
     dev, dt = A.device, A.dtype
@@ -304,6 +322,7 @@ def render_fft_batch(
         m = p / sky.pitch
         pooled = pooled_level(levels, sky.pitch, lvl)
         dfr = lvl in det_frame
+        S_exact = None
         lo, hi = (lo_d, hi_d) if dfr else (lo_s, hi_s)
         if pooled:
             Ap, X0g = sky.pooled(A, int(round(m)))
@@ -334,9 +353,49 @@ def render_fft_batch(
                     Rs[:, 1, 0, None, None] * XX + Rs[:, 1, 1, None, None] * YY,
                 )
         if not pooled:
-            Sk = sky.sample_coeffs(A, XX.reshape(B * h, w), YY.reshape(B * h, w)).view(
-                A.shape[0], B, h, w
-            )
+            Xf, Yf = XX.reshape(B * h, w), YY.reshape(B * h, w)
+            if direct is None:
+                Sk = sky.sample_coeffs(A, Xf, Yf).view(A.shape[0], B, h, w)
+            else:
+                Sk = sky.sample_coeffs_cubic(direct["C_wide"], Xf, Yf).view(
+                    A.shape[0], B, h, w
+                )
+                if lvl not in direct["levels"]:
+                    Sk = Sk + sky.sample_coeffs(direct["A_comp"], Xf, Yf).view(
+                        A.shape[0], B, h, w
+                    )
+                else:  # compact items at exact positions on this level's own nodes: no sky grid, no interpolation
+                    jit = (
+                        (float(shift0[0]), float(shift0[1]))
+                        if lvl == 0 and shift0 is not None
+                        else (0.0, 0.0)
+                    )
+                    side = max(h, w)
+                    turn = Rs if dfr else None
+                    live = torch.is_grad_enabled() and not direct["detach"]
+                    with torch.set_grad_enabled(live):
+                        # projected on the Q wavelength nodes of each patch's filter before the scatter (Q < K), added after the einsum
+                        S_exact = torch.stack(
+                            [
+                                sky.window(
+                                    direct["view"],
+                                    direct["idx"],
+                                    p,
+                                    side,
+                                    torch.tensor(
+                                        [
+                                            X0g + (int(j0[b]) + jit[0]) * p,
+                                            X0g + (int(i0[b]) + jit[1]) * p,
+                                        ],
+                                        device=dev,
+                                        dtype=torch.float64,
+                                    ),
+                                    None if turn is None else turn[b],
+                                    proj=Phi_b[b],
+                                )[:, :h, :w]
+                                for b in range(B)
+                            ]
+                        )
         else:
             Hn = Ap.shape[-1]
             pad = (
@@ -356,6 +415,8 @@ def render_fft_batch(
             cols = (j0d[:, None] + ar_w[None] + pad)[:, None, :]
             Sk = App[:, rows, cols]  # (K, B, h, w)
         S = torch.einsum("bqk,kbhw->bqhw", Phi_b, Sk)
+        if S_exact is not None:
+            S = S + S_exact
         if source_weights is None:
             Cimg = correlate_same(S[:, None], kernels[lvl])  # (B, n, Q, h, w)
         else:

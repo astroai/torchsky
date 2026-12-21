@@ -98,7 +98,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default, on other devices, when a gradient is needed, under `torch.func`
   transforms and after a build failure (reported once with a
   `RuntimeWarning`).
-
+- `torchsky.experimental`: a namespace for work under test, outside the
+  stable API. `import torchsky` does not load it, nothing stable re-exports
+  from it, and its names may change without a deprecation period. Its first
+  module is `torchsky.experimental.exposure_fit`, the exposure-fit
+  experiments developed in the private lab repository, which now lives here.
 - Neural ePSFs can fit detector-specific trends in selected conditioning
   variables and integrate rectangular pixel grids with separate axis
   contractions. Both features retain the common core and wing flux scale.
@@ -220,7 +224,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Spectral WCS discovery preserves FITS velocity conventions, alternate
   axes, declared rest coordinates and reference frames. Calibrated channel
   edges use the pixel boundary transform, including tabular grids.
-
 - `torchsky.map.exposure_fit` (experimental): `ProductSolver`, passed as
   `SkyFit.product(..., solver=)`, selects how the normal equations of the sky
   product are solved. `ProductSolver.for_real_data()` holds the settings that
@@ -242,6 +245,81 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Two optional header cards are read: `TSVISIT` (exposures that share a
   pointing error) and `TSSHIFTX`, `TSSHIFTY` (a known correction in arcsec
   added to the header positions before anything is fitted).
+- `torchsky.experimental.exposure_fit` (experimental, not re-exported
+  and without a deprecation period): `fit_response_to_sky`,
+  `fit_sky_with_kernel_start`, `compress_items`, `response_summary` and
+  `internal_settings`, for the cross-instrument test, a kernel started from
+  point-source images, and a compression of the item description, all under
+  test on real data. The public names of the package are unchanged.
+- `torchsky.spectral_operator` (experimental): a native per-pixel spectral
+  operator on a B-spline in `u = ln(λ/Å)`. `knot_vector` builds a clamped
+  knot vector from wavelength windows with target spacings in km/s, with
+  neighbouring intervals bounded by `max_ratio`. `bspline_basis` and
+  `evaluate_spline` give the sparse local basis and its exact derivatives,
+  differentiable in the coefficients and in `u`; NaN coordinates raise under
+  every out-of-domain policy. `pixel_response` describes a Gaussian LSF
+  convolved with the pixel boxcar, truncated at `n_sigma = 6` and
+  renormalised, with an optional pixel mask for ragged batches.
+  `native_operator` returns the sparse operator `W` (`m = W c`, with `apply`
+  and `adjoint`) for a spline shifted by the rapidity: closed-form on spans
+  at least σ/4 long and six-node Gauss–Legendre on shorter ones, accurate
+  to about 1e-11 for any σ ≥ 0 and knots finer than the pixels, one entry per
+  pixel and basis function under the support. Its `covered` flag marks pixels
+  whose support lies inside the knot domain under `outside="zero"`.
+  `native_model` builds and applies it, differentiably in the coefficients,
+  the rapidity and σ. `kernel_quadrature` and `apply_response` integrate other
+  inputs that are smooth on σ-wide panels. `sigma_u_from_wdisp` converts SDSS
+  `WDISP`. Coordinates must be float64, so MPS is not supported.
+- `torchsky.redshift_scan` (experimental): `profile_scan` computes the profile
+  `χ²` of a linear model `Σ a_km G_m(u) T_k(u − l Δu)` at every integer lag
+  on a uniform `ln λ` grid. The normal equations come from zero-padded real
+  FFT correlations for all lags at once, in float64, and `χ²` is evaluated
+  about a reference fit (`"best-constant"`, `"per-lag"` or given
+  coefficients) with batched Cholesky. Every lag scores the same pixels
+  (`outside="raise"` or `"drop"`). A normal matrix that is not positive
+  definite beyond its FFT round-off bound is refused unless `ridge > 0`, with
+  `NotPositiveDefiniteError` (a `ValueError` carrying the failing lags).
+  `direct_chi2` is the brute-force oracle; `local_minima` and
+  `parabolic_minimum` find and refine minima. Only the `M·K` distinct
+  correlations are computed, and the normal matrices are assembled, certified
+  and factored in lag blocks (about 64 MiB each), so memory no longer grows
+  as `lags × P²`. Forward substitution gives `χ²`; back-substitution runs only
+  where coefficients are needed. A 16-template, 31k-lag scan takes about
+  1.2 GB instead of 6.7 GB, with `χ²` equal to round-off.
+- `native_operator(..., return_derivative=True)` also returns `∂m/∂ζ` from the
+  same kernel moments (`NativeOperator.zeta_derivative`,
+  `apply_zeta_derivative`), so a refinement step needs one build, not two.
+- `native_operator(..., layout="band", max_width=None)` returns a
+  `BandOperator`: the same values as the default COO layout (bitwise in
+  float64; the default is unchanged), stored as `values [R, w]` with an int32
+  `start` and `width` per row, `w` being the widest row of the call. Pure
+  torch, so it runs under `TORCHSKY_DISABLE_CPP=1`. `apply` and
+  `apply_zeta_derivative` gather each row's window; `adjoint(y, per_group=False,
+  method="auto")` runs on the band without a transpose: a per-column
+  `index_add_` (order-free where a spectrum's starts strictly increase, the
+  build-time `strictly_increasing` flag), an output-stationary gather over each
+  column's row range (deterministic everywhere, also where starts step back),
+  or a flat `scatter` reference. Both are differentiable in their input and in
+  the values, including through the checkpointed build. `to_csr()` returns the
+  CSR of the COO layout (bitwise-equal products on CPU), `to_csr(padded=True)`
+  a `w`-per-row view, and `keep_rows` drops unmodelled pixels. `max_width`
+  refuses wider rows instead of clipping the LSF, `N_c ≥ 2³¹` is refused, and
+  `band_width_bound(knots, response, *, zeta_total=None, degree=3)` counts each
+  row's entries before building: exactly at a given `ζ`, and without `ζ` as a
+  bound for every `ζ` (`⌊(Δ + 2nσ)/h⌋ + p + 2` for simple knots, plus the
+  multiplicity of repeated interior knots), attained at WDISP 1.6–2.1 px.
+  Non-finite inputs differ from the COO layout in one place: `apply` multiplies
+  each row's padding slots (zero values) by the coefficients there, so a
+  non-finite coefficient inside a row's window but outside its entries
+  propagates; `adjoint` ignores pixels without entries (masked rows), as COO
+  does.
+  On 8 / 32 / 128 real BOSS coadds (47k coefficients, 4 CPU threads on a
+  loaded host) `w` was 66 / 73 / 87, equal to the bound; a float32 band takes
+  1.26–1.65 MB per coadd (`4w + 8` bytes per pixel) against 3.4–3.5 MB for
+  CSR plus its transpose. The one-column band adjoint (13 / 87 / 196 ms) is
+  slower than a cached transpose (1.6 / 8 / 24 ms) but needs no 0.15 / 0.8 /
+  1.9 s transpose build, so the transpose pays off only after about 10–13
+  adjoints per build; with 16 columns it pays off at once.
 - `render_gaussian_items` and `GaussianItemScene` (experimental) accept
   `pixel_integration="quadrature"`: each fine-grid pixel's cell integral is
   evaluated with 4x4 Gauss-Legendre nodes instead of the 1/12 pixel^2
@@ -349,6 +427,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer caches its spline system as a tensor per device. A first call inside
   a `torch.func` transform (nested `jvp`, say) cached a tensor of that
   transform's level, and every later call failed (`escaped?`).
+- `torchsky.spectral_operator`: the derivative of the operator with respect to
+  the rapidity was wrong when a pixel edge fell exactly on a knot (the side of
+  a tied piece was taken from its end, not its start). Values were unaffected.
 - `associate` with per-row right epochs could miss pairs of a left row that
   moves farther than `max_radius_arcsec` over the span of right epochs: the
   search radius capped the error gate and the motion together. The gate is

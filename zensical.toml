@@ -112,6 +112,8 @@ nav = [
       "reference/log-lambda.md",
       "reference/transforms.md",
       "reference/encoders.md",
+      "reference/experimental.md",
+      "reference/experimental-exposure-fit.md",
       "reference/quality.md",
       "reference/instrument.md",
       "reference/guide.md",
