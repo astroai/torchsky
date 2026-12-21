@@ -22,6 +22,7 @@ def test_top_level_namespaces_expose_science_modules() -> None:
         "redshift",
         "log_lambda",
         "spectral_operator",
+        "spectral_hermite",
         "redshift_scan",
         "extinction",
         "cosmology",

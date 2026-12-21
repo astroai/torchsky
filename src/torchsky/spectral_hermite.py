@@ -46,6 +46,7 @@ import torch
 from torch import Tensor
 
 from torchsky import _native_kernels
+from torchsky.device import _as_tensor
 from torchsky.spectral_operator import (
     BandOperator,
     PixelResponse,
@@ -278,7 +279,7 @@ def hermite_operator(
     sigma = sigma_u.to(f64)
     if mask is None:
         mask = torch.ones(n_obj, n_pix, dtype=torch.bool, device=dev)
-    zeta = torch.as_tensor(zeta_total, dtype=f64, device=dev)
+    zeta = _as_tensor(zeta_total, dtype=f64, device=dev)
     wing = wing.to(f64)
     amp = torch.where(wing[..., 0] > 0, wing[..., 0], 0.0)
     ratio = torch.where(amp > 0, wing[..., 1], 1.0)
