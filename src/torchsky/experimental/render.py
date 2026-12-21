@@ -435,6 +435,28 @@ class _Engine:
         with torch.no_grad():
             return self._adjoint(centers.detach(), cov.detach(), self._image(image))
 
+    def support_radius(self, shape_pix: Tensor) -> Tensor:
+        """``(N,)`` distance in native pixels from each item's centre beyond which it leaves
+        no light (to the rounding of the FFTs): its placement stencil on its own pyramid
+        level, the compact kernel and one pixel. Two items whose supports do not meet have exactly zero overlap, which is what
+        a sparse Fisher matrix of the item amplitudes is built on."""
+        engine: Renderer = getattr(self, "_template", self)  # type: ignore[assignment]
+        cov = _to(shape_pix.detach(), engine.device, engine.dtype).reshape(-1, 2, 2)
+        if cov.shape[0] == 0:
+            return torch.zeros(0, device=engine.device, dtype=engine.dtype)
+        levels = engine._levels(cov)
+        o = float(engine.oversample)
+        # an item near the grid's edge stays on the finest grid, so take both its level's
+        # stencil and the finest one
+        reach = (engine._radii(cov, 1) + 1).to(engine.dtype) / o
+        for idx, stride in enumerate(engine._strides):
+            sel = levels == idx
+            if idx == 0 or not bool(sel.any()):
+                continue
+            span = ((engine._radii(cov[sel], stride) + 1) * stride).to(engine.dtype) / o
+            reach[sel] = torch.maximum(reach[sel], span)
+        return reach + float(engine._half) + 1.0
+
     def kernel_gradient(
         self, centers_pix: Tensor, shape_pix: Tensor, flux: Tensor, image: Tensor
     ) -> Tensor:

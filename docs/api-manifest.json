@@ -158,7 +158,8 @@
   ],
   "torchsky.experimental": [
     "exposure_fit",
-    "render"
+    "render",
+    "scene_fit"
   ],
   "torchsky.extinction": [
     "ExtinctionLaw",

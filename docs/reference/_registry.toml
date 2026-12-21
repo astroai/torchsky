@@ -426,6 +426,13 @@ tier = "experimental"
 related = ["models/psf-conventions.md"]
 intro = "Gaussian and point items rendered through a tabulated PSF with shape modes onto detector pixels: exact flux at every sub-pixel position, an exact adjoint, closed-form centre and covariance gradients, tiling, and kernel learning."
 
+[[module]]
+name = "torchsky.experimental.scene_fit"
+slug = "experimental-scene-fit"
+tier = "experimental"
+related = ["models/scenes.md", "models/psf-conventions.md"]
+intro = "One sky of points and Gaussians, with proper motions and fluxes per band, fitted to exposures that each have their own projection, PSF and noise law: non-negative fluxes with profiled pedestals, the exact sparse Fisher matrix, slides of positions, motions and shapes, PSF kernel learning, and catalogue-free births and removals by likelihood ratio."
+
 [[namespace]]
 name = "torchsky.filter_profiles"
 slug = "filter-profiles"

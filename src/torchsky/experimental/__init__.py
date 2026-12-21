@@ -17,6 +17,9 @@ Modules (imported on first access):
 * :mod:`torchsky.experimental.render`: Gaussian and point items rendered through a
   tabulated PSF with shape modes onto detector pixels, with exact flux, an exact
   adjoint and closed-form gradients.
+* :mod:`torchsky.experimental.scene_fit`: one sky of points and Gaussians fitted to
+  many exposures, each with its own projection, PSF and noise, with catalogue-free
+  births and removals by likelihood ratio.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ from __future__ import annotations
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
-_MODULES = ("exposure_fit", "render")
+_MODULES = ("exposure_fit", "render", "scene_fit")
 
 __all__ = list(_MODULES)
 
@@ -42,4 +45,8 @@ def __dir__() -> list[str]:
 
 
 if TYPE_CHECKING:
-    from . import exposure_fit as exposure_fit, render as render
+    from . import (
+        exposure_fit as exposure_fit,
+        render as render,
+        scene_fit as scene_fit,
+    )
