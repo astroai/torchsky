@@ -37,6 +37,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `torchsky.map.exposure_fit.fit_sky(..., checkpoint=path)` saves the main
+  fit's state every 30 minutes and at its end, and a new run with the same
+  file resumes from it (registration skipped, main fit continued from the
+  saved step, or straight to the held-out stage). A checkpoint of other
+  observations or settings is refused; the file loads with
+  `torch.load(weights_only=True)`. Also on
+  `torchsky.experimental.exposure_fit.fit_sky_with_kernel_start`.
 - `torchsky.map.exposure_fit.fit_sky` fits observations cut for several sky
   boxes: one item sky per box under one response, with one set of
   per-exposure terms shared by an exposure's cuts (the prototype's tiles).
