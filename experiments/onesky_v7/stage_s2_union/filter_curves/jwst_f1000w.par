@@ -1,5 +1,5 @@
 # WAVELENGTH THROUGHPUT
-# 
+#
 # From MIRI_endtoend_throughputs_v4.0/MIRI_F1000W_endtoend_throughput_perphoton_ETC4.0.fits
 # via https://jwst-docs.stsci.edu/jwst-mid-infrared-instrument/miri-technical-library#MIRITechnicalLibrary-Technicaldata
 # Retrieved 31 March 2026
@@ -9,7 +9,7 @@
 # Computed using Pandeia Data Version 4.0
 # Includes optical telescope element (OTE) transmission
 # Includes detector quantum efficiency (QE)
-    
+
 84588.0 0
 84646.0 0
 84704.0 0

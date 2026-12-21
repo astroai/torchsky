@@ -99,9 +99,7 @@ def load_allwise_exposure(
         mad = float(1.4826 * np.nanmedian(np.abs(y_dn - med)))
         u_dn = np.full_like(y_dn, max(mad, 1e-3))
 
-    wcs = TorchskyTangentWCS(
-        h0, ra0_deg=ra0_deg, dec0_deg=dec0_deg, shape_hw=(H, W)
-    )
+    wcs = TorchskyTangentWCS(h0, ra0_deg=ra0_deg, dec0_deg=dec0_deg, shape_hw=(H, W))
     magzp = float(h0.get("MAGZP") or 20.5)
     dm_ab = WISE_VEGA_TO_AB[band]
     jy_per_dn = 3631.0 * (10.0 ** (-0.4 * (magzp + dm_ab)))
@@ -109,11 +107,7 @@ def load_allwise_exposure(
 
     y_mjysr = y_dn * mjysr_per_dn
     err_mjysr = u_dn * mjysr_per_dn
-    mask = (
-        np.isfinite(y_mjysr)
-        & np.isfinite(err_mjysr)
-        & (err_mjysr > 0.0)
-    )
+    mask = np.isfinite(y_mjysr) & np.isfinite(err_mjysr) & (err_mjysr > 0.0)
     med_v = float(np.median((err_mjysr[mask]) ** 2)) if np.any(mask) else 1.0
     y_clean = np.where(mask, y_mjysr, 0.0)
     var0 = np.where(mask, np.maximum(err_mjysr**2, 1e-12 * med_v), max(med_v, 1e-30))
@@ -292,12 +286,42 @@ def run_multiband_smacs_xray(
 # - `uc_mjysr_per_kcmb`: MJy/sr per K_CMB
 # - `g_tsz_kcmb`: dT_CMB [K_CMB] per unit Compton-y (signed! negative at 100/143, ~0 at 217, positive at 353/545)
 PLANCK_HFI_SPECS: dict[int, dict[str, float]] = {
-    100: {"fwhm_arcmin": 9.66, "uc_mjysr_per_kcmb": 244.10, "g_tsz_kcmb": -4.031, "in_mjysr": 0.0},
-    143: {"fwhm_arcmin": 7.22, "uc_mjysr_per_kcmb": 371.74, "g_tsz_kcmb": -2.785, "in_mjysr": 0.0},
-    217: {"fwhm_arcmin": 4.90, "uc_mjysr_per_kcmb": 483.69, "g_tsz_kcmb": +0.187, "in_mjysr": 0.0},
-    353: {"fwhm_arcmin": 4.92, "uc_mjysr_per_kcmb": 287.45, "g_tsz_kcmb": +6.205, "in_mjysr": 0.0},
-    545: {"fwhm_arcmin": 4.67, "uc_mjysr_per_kcmb": 58.04, "g_tsz_kcmb": +14.45, "in_mjysr": 1.0},
-    857: {"fwhm_arcmin": 4.22, "uc_mjysr_per_kcmb": 2.27, "g_tsz_kcmb": +26.0, "in_mjysr": 1.0},
+    100: {
+        "fwhm_arcmin": 9.66,
+        "uc_mjysr_per_kcmb": 244.10,
+        "g_tsz_kcmb": -4.031,
+        "in_mjysr": 0.0,
+    },
+    143: {
+        "fwhm_arcmin": 7.22,
+        "uc_mjysr_per_kcmb": 371.74,
+        "g_tsz_kcmb": -2.785,
+        "in_mjysr": 0.0,
+    },
+    217: {
+        "fwhm_arcmin": 4.90,
+        "uc_mjysr_per_kcmb": 483.69,
+        "g_tsz_kcmb": +0.187,
+        "in_mjysr": 0.0,
+    },
+    353: {
+        "fwhm_arcmin": 4.92,
+        "uc_mjysr_per_kcmb": 287.45,
+        "g_tsz_kcmb": +6.205,
+        "in_mjysr": 0.0,
+    },
+    545: {
+        "fwhm_arcmin": 4.67,
+        "uc_mjysr_per_kcmb": 58.04,
+        "g_tsz_kcmb": +14.45,
+        "in_mjysr": 1.0,
+    },
+    857: {
+        "fwhm_arcmin": 4.22,
+        "uc_mjysr_per_kcmb": 2.27,
+        "g_tsz_kcmb": +26.0,
+        "in_mjysr": 1.0,
+    },
 }
 
 
@@ -366,14 +390,18 @@ def fit_planck_smacs_signed_tsz(
             pix_arcmin = wcs_ref.pix_scale_arcsec / 60.0
         # Homogenize beam to target_fwhm_arcmin via exact Gaussian quadrature diff
         dfwhm2 = max(target_fwhm_arcmin**2 - spec["fwhm_arcmin"] ** 2, 0.0)
-        sig_pix = (math.sqrt(dfwhm2) / (2.0 * math.sqrt(2.0 * math.log(2.0)))) / pix_arcmin
+        sig_pix = (
+            math.sqrt(dfwhm2) / (2.0 * math.sqrt(2.0 * math.log(2.0)))
+        ) / pix_arcmin
         maps_kcmb[nu] = m_k
         maps_common[nu] = _gaussian_smooth_2d(m_k, sig_pix)
 
     assert wcs_ref is not None
     H, W = next(iter(maps_common.values())).shape
     yy, xx = np.mgrid[0:H, 0:W]
-    sky = wcs_ref.pixel_to_sky(np.stack([xx.ravel(), yy.ravel()], axis=-1).astype(np.float64))
+    sky = wcs_ref.pixel_to_sky(
+        np.stack([xx.ravel(), yy.ravel()], axis=-1).astype(np.float64)
+    )
     X_am = (sky[:, 0] / 60.0).reshape(H, W)  # arcmin East
     Y_am = (sky[:, 1] / 60.0).reshape(H, W)  # arcmin North
     R_am = np.hypot(X_am, Y_am)
@@ -383,16 +411,24 @@ def fit_planck_smacs_signed_tsz(
     bg_ring = interior & (R_am >= 15.0) & (R_am <= 38.0)
 
     # Local mean subtraction in background annulus (removes constant monopole/zero-level per map)
-    Y_stack = np.stack([maps_common[nu] - float(np.median(maps_common[nu][bg_ring])) for nu in freqs], axis=0)
+    Y_stack = np.stack(
+        [maps_common[nu] - float(np.median(maps_common[nu][bg_ring])) for nu in freqs],
+        axis=0,
+    )
 
     # Build exact 3-column physical mixing matrix A [N_freq x 3] in K_CMB units:
     #   col 0: signed tSZ spectral response g_tsz(nu) [K_CMB / y]
     #   col 1: CMB flat response 1.0 [K_CMB / K_CMB]
     #   col 2: Galactic modified blackbody dust in K_CMB units (normalized at 353 GHz)
-    a_tsz = np.array([PLANCK_HFI_SPECS[nu]["g_tsz_kcmb"] for nu in freqs], dtype=np.float64)
+    a_tsz = np.array(
+        [PLANCK_HFI_SPECS[nu]["g_tsz_kcmb"] for nu in freqs], dtype=np.float64
+    )
     a_cmb = np.ones(len(freqs), dtype=np.float64)
     a_dust_raw = np.array(
-        [_dust_mbb_mjysr(float(nu)) / PLANCK_HFI_SPECS[nu]["uc_mjysr_per_kcmb"] for nu in freqs],
+        [
+            _dust_mbb_mjysr(float(nu)) / PLANCK_HFI_SPECS[nu]["uc_mjysr_per_kcmb"]
+            for nu in freqs
+        ],
         dtype=np.float64,
     )
     a_dust = a_dust_raw / a_dust_raw[list(freqs).index(353)]
@@ -408,7 +444,9 @@ def fit_planck_smacs_signed_tsz(
     AtCi = A_full.T @ C_inv  # (3, 6)
     M_inv = np.linalg.inv(AtCi @ A_full)  # (3, 3)
     W_gls = M_inv @ AtCi  # (3, 6)
-    comp = np.tensordot(W_gls, Y_stack, axes=([1], [0]))  # (3, H, W): [y_map, cmb_map, dust_map]
+    comp = np.tensordot(
+        W_gls, Y_stack, axes=([1], [0])
+    )  # (3, H, W): [y_map, cmb_map, dust_map]
     y_map = comp[0]
 
     # Measure Compton-y SNR, peak location, and aperture-integrated Y_sz on SMACS 0723!
@@ -459,7 +497,9 @@ def fit_planck_smacs_signed_tsz(
 
         # Compare held-out cluster residual (R <= 8') with and without signed tSZ component
         eval_m = R_am <= 8.0
-        obs_tsz_resid = obs_h - pred_null  # pure held-out tSZ signal after removing CMB+dust!
+        obs_tsz_resid = (
+            obs_h - pred_null
+        )  # pure held-out tSZ signal after removing CMB+dust!
         pred_tsz_only = A_full[hi, 0] * y_tr
         mse_null = float(np.mean((obs_h[eval_m] - pred_null[eval_m]) ** 2))
         mse_full = float(np.mean((obs_h[eval_m] - pred_full[eval_m]) ** 2))

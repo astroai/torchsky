@@ -745,7 +745,9 @@ def test_multiscale_stamp_bounds_and_xcorr_extended_core_regression() -> None:
     from stage1_solver import _extract_centered_point_stamp, _local_stamp_approx
 
     # 1. Small/even-sized stamp bounds (Spitzer 40x40 / 16x16)
-    basis = make_gaussian_optical_psf(1.0, oversample=3, half_native=6, with_modes=False)
+    basis = make_gaussian_optical_psf(
+        1.0, oversample=3, half_native=6, with_modes=False
+    )
     op_small = FreeFormFFTF6(basis, 16, 16, device="cpu", dtype=torch.float32)
     k0c = _extract_centered_point_stamp(op_small, half=12)
     assert k0c.shape[0] % 2 == 1 and k0c.shape[1] % 2 == 1
@@ -753,7 +755,9 @@ def test_multiscale_stamp_bounds_and_xcorr_extended_core_regression() -> None:
     assert st.shape == (16, 16) and np.all(np.isfinite(st))
     # Even explicit even-shaped kernel must stay strictly in-bounds
     k0_even = np.ones((16, 16), dtype=np.float64) / 256.0
-    st2 = _local_stamp_approx(k0_even, 40, 40, 20.0, 20.0, np.zeros((2, 2)), 0, 40, 0, 40)
+    st2 = _local_stamp_approx(
+        k0_even, 40, 40, 20.0, 20.0, np.zeros((2, 2)), 0, 40, 0, 40
+    )
     assert st2.shape == (40, 40) and np.all(np.isfinite(st2))
 
     # 2. Extended galaxy core shifted by (-3, +2) px (broad shoulder at r=4px!) must register ok=True

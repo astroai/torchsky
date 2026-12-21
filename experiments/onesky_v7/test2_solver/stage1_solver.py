@@ -638,7 +638,9 @@ def _fit_weights_convex(
         if not active_e_idx:
             continue
 
-        det_coords = [_atoms_to_detector(atoms, exposures[i], t0_yr) for i in active_e_idx]
+        det_coords = [
+            _atoms_to_detector(atoms, exposures[i], t0_yr) for i in active_e_idx
+        ]
         ops = [exposures[i].f6_op for i in active_e_idx]
         assert all(op is not None for op in ops)
 
@@ -716,7 +718,9 @@ def _fit_weights_convex(
                 )
                 yt, wt = _get_yw(loc_idx)
                 if exp.bg_free and w_sum_exp[loc_idx] > 0:
-                    bg_out[gi] = float((wt * (yt - m0)).sum().item()) / w_sum_exp[loc_idx]
+                    bg_out[gi] = (
+                        float((wt * (yt - m0)).sum().item()) / w_sum_exp[loc_idx]
+                    )
                 wr = wt * (m0 + bg_out[gi] - yt)
                 g_S = op.transpose(pt, ct, wr).cpu().numpy().astype(np.float64)
                 g_w += np.sum(g_S * cq, axis=1) * f_fac
@@ -2379,7 +2383,9 @@ def run_stage1_solver(
     history: list[dict[str, Any]] = []
     converged = False
     stop_reason = "round_cap"
-    idle_excess: float | None = None  # excess of the previous round if nothing moved in it
+    idle_excess: float | None = (
+        None  # excess of the previous round if nothing moved in it
+    )
     max_excess = float("inf")
     min_surv = float("inf")
     any_rare_tail = any(e.rare_event_tail and e.pi_tail > 0.0 for e in exposures)

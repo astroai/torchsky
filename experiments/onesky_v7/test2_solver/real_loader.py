@@ -816,7 +816,9 @@ def register_exposures_xcorr(
     ref_img, ref_ok_np = _project_to_grid(ref)
     ref_hp, ref_ok = _high_pass_torch(ref_img, ref_ok_np, dx_grid, dev)
     rad_px = max(6, int(math.ceil(search_radius_arcsec / min(dx_grid, dy_grid))))
-    excl_px = max(4, min(rad_px // 2, int(round(1.0 / max(min(dx_grid, dy_grid), 1e-3)))))
+    excl_px = max(
+        4, min(rad_px // 2, int(round(1.0 / max(min(dx_grid, dy_grid), 1e-3))))
+    )
 
     reports: list[dict[str, Any]] = []
     for idx, exp in enumerate(exposures):

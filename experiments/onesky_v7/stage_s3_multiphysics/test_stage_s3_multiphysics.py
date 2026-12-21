@@ -62,7 +62,9 @@ def test_stage_s3a_real_3band_xray_icm_predicts_all_3_held_out_xmm_epn_bands() -
     print("\n[S3-A 3-BAND X-RAY]", json.dumps(res, indent=1))
     assert res["n_atoms"] >= 1
     icm = res["icm_brightest"]
-    assert not icm["is_point"], "Brightest SMACS X-ray component must be extended ICM gas!"
+    assert not icm["is_point"], (
+        "Brightest SMACS X-ray component must be extended ICM gas!"
+    )
     assert icm["r_core_arcsec"] < 25.0
     assert icm["sigma_arcsec"] > 5.0
     # Every single held-out XMM EPN energy band (soft, med, hard) must show strong positive gain!
@@ -89,7 +91,9 @@ def test_stage_s3b_real_allwise_w1_to_w4_22um_loading_and_stage1_detection() -> 
         assert np.all(np.isfinite(e.y)) and np.all(e.var0 > 0.0)
         # Physical sanity: AllWISE W1/W2 background ~0.1-1 MJy/sr, W3/W4 thermal zodi ~10-40 MJy/sr
         med_sb = float(np.median(e.y[e.mask]))
-        assert 1e-3 < med_sb < 500.0, f"Unexpected AllWISE {b} surface brightness: {med_sb} MJy/sr"
+        assert 1e-3 < med_sb < 500.0, (
+            f"Unexpected AllWISE {b} surface brightness: {med_sb} MJy/sr"
+        )
         exps.append(e)
 
     # Run compact joint Stage-One on real AllWISE W1+W2+W3+W4 (center 96x96 ~ 2.2'x2.2')
@@ -119,13 +123,15 @@ def test_stage_s3b_real_allwise_w1_to_w4_22um_loading_and_stage1_detection() -> 
 @pytest.mark.skipif(not HAS_PLANCK, reason="Local SMACS Planck PR3 samples not present")
 def test_stage_s3c_real_planck_signed_tsz_detection_and_leave_one_freq_out() -> None:
     """Real Planck PR3 HFI (100-857 GHz) signed tSZ (`onesky.md` §2.11) on SMACS 0723 must:
-      1. Detect the Compton-y cluster peak (`PSZ2 G284.97-23.69`) at high significance (`SNR >= 6`),
-      2. Align spatially within `< 3.0'` of the SMACS 0723 BCG / Chandra+XMM ICM centroid,
-      3. Strictly predict the NEGATIVE tSZ decrement out-of-sample on BOTH held-out `143 GHz` and `100 GHz`!
+    1. Detect the Compton-y cluster peak (`PSZ2 G284.97-23.69`) at high significance (`SNR >= 6`),
+    2. Align spatially within `< 3.0'` of the SMACS 0723 BCG / Chandra+XMM ICM centroid,
+    3. Strictly predict the NEGATIVE tSZ decrement out-of-sample on BOTH held-out `143 GHz` and `100 GHz`!
     """
     res = fit_planck_smacs_signed_tsz(PLANCK_DIR)
     print("\n[S3-C PLANCK SIGNED tSZ]", json.dumps(res, indent=1))
-    assert res["snr_peak"] >= 6.0, f"Expected strong PSZ2 tSZ detection, got SNR={res['snr_peak']:.2f}"
+    assert res["snr_peak"] >= 6.0, (
+        f"Expected strong PSZ2 tSZ detection, got SNR={res['snr_peak']:.2f}"
+    )
     assert res["peak_offset_from_bcg_arcmin"] < 3.0, (
         f"Planck Compton-y peak offset {res['peak_offset_from_bcg_arcmin']:.2f}' too far from SMACS BCG!"
     )
@@ -133,7 +139,9 @@ def test_stage_s3c_real_planck_signed_tsz_detection_and_leave_one_freq_out() -> 
     # Strictly out-of-sample negative tSZ decrement verification on held-out 143 GHz & 100 GHz!
     for band_lbl in ("143GHz", "100GHz"):
         lo = res["leave_one_freq_out"][band_lbl]
-        assert lo["sign_correct_decrement"], f"Expected negative tSZ decrement at {band_lbl}: {lo}"
+        assert lo["sign_correct_decrement"], (
+            f"Expected negative tSZ decrement at {band_lbl}: {lo}"
+        )
         assert lo["mse_reduction_frac"] > 0.20, (
             f"Signed tSZ failed to strongly reduce held-out {band_lbl} cluster residual MSE: {lo}"
         )
@@ -145,7 +153,7 @@ def test_stage_s3c_real_planck_signed_tsz_detection_and_leave_one_freq_out() -> 
         sep_am = math.hypot(dx_am, dy_am)
         print(
             f"[S3-C X-RAY <-> PLANCK tSZ ALIGNMENT] sep={sep_am:.2f}' "
-            f"(Planck peak={res['peak_xy_arcmin']}, X-ray ICM=({xr['icm_brightest']['x_arcsec']:.1f}\", {xr['icm_brightest']['y_arcsec']:.1f}\"))"
+            f'(Planck peak={res["peak_xy_arcmin"]}, X-ray ICM=({xr["icm_brightest"]["x_arcsec"]:.1f}", {xr["icm_brightest"]["y_arcsec"]:.1f}"))'
         )
         assert sep_am < 3.0
 
@@ -179,7 +187,9 @@ def test_stage_s3d_real_galex_fuv_nuv_poisson_discovery() -> None:
         dec0_deg=SMACS_DEC0_DEG,
         band_idx=1,
     )
-    assert isinstance(g_fuv, GalexPoissonBundle) and isinstance(g_nuv, GalexPoissonBundle)
+    assert isinstance(g_fuv, GalexPoissonBundle) and isinstance(
+        g_nuv, GalexPoissonBundle
+    )
     assert g_fuv.spec.counts.sum() > 1000.0 and g_nuv.spec.counts.sum() > 5000.0
     cfg = Stage1Config(
         k_sigma=5.0,

@@ -68,8 +68,12 @@ def score_spherex_atoms_against_specz(
         "n_matched_galaxies": len(gal_matches),
         "median_dz_over_1pz_all": float(np.median(dzs)) if dzs else None,
         "median_dz_over_1pz_galaxies": float(np.median(gal_dzs)) if gal_dzs else None,
-        "frac_within_0p05_all": float(np.mean([d < 0.05 for d in dzs])) if dzs else None,
-        "frac_within_0p10_all": float(np.mean([d < 0.10 for d in dzs])) if dzs else None,
+        "frac_within_0p05_all": float(np.mean([d < 0.05 for d in dzs]))
+        if dzs
+        else None,
+        "frac_within_0p10_all": float(np.mean([d < 0.10 for d in dzs]))
+        if dzs
+        else None,
         "matches": matches,
     }
 
