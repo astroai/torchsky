@@ -763,4 +763,7 @@ def _cost_table(capsys):
                 else f"{dense[0]:9.2f} {dense[1]:10.1f}"
             )
             print(f"{extent:6d} {levels:7d} {nested[0]:9.2f} {nested[1]:11.1f} {tail}")
-    assert rows[512][1][0] < 4.0 * rows[32][1][0]
+    # The workspace, not the wall time, is asserted here: timings of a few
+    # milliseconds flake on shared runners (wall time is gated in
+    # test_perf_gate.py). A dense stamp's cost grows as the extent squared.
+    assert rows[512][1][1] < 1.25 * rows[32][1][1]

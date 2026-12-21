@@ -326,3 +326,34 @@ def test_band_apply_adjoint_and_csr_wall_time(boss_batch) -> None:
     padded = _median_seconds(lambda: band.to_csr(padded=True))
     assert padded < _band_bound("TO_CSR_PADDED", 0.02)
     assert _median_seconds(band.to_csr) < _band_bound("TO_CSR", 1.0)
+
+
+def test_gate_nested_kernel_psf_wide_extent() -> None:
+    """A 512-pixel PSF extent on a 512 x 512 image stays cheap (dense: > 60 s)."""
+    from torchsky.map.operators.nested_kernel import NestedKernelPSF
+
+    def wing_field(offsets: torch.Tensor, condition: object) -> torch.Tensor:
+        r2 = (offsets**2).sum(-1)
+        sigma = 2.0 / 2.3548200450309493
+        core = 0.6 * torch.exp(-r2 / (2.0 * sigma**2)) / (2.0 * torch.pi * sigma**2)
+        wing = 0.2 * (1.0 + r2 / 9.0) ** (-1.5) / (2.0 * torch.pi * 9.0)
+        return (core + wing)[None]
+
+    size = 512
+    y, x = torch.meshgrid(
+        torch.arange(size, dtype=torch.float32),
+        torch.arange(size, dtype=torch.float32),
+        indexing="ij",
+    )
+    image = torch.rand(size, size, generator=torch.Generator().manual_seed(8))
+    psf = NestedKernelPSF(wing_field, core_half_width=16, extent=512.0)
+    threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        elapsed = _median_seconds(
+            lambda: psf(image, spatial_x=x, spatial_y=y, wavelength=0.0)
+        )
+    finally:
+        torch.set_num_threads(threads)
+    max_s = float(os.environ.get("TORCHSKY_PERF_GATE_NESTED_PSF_S", "1.0"))
+    assert elapsed < max_s, f"nested-kernel PSF {elapsed:.3f}s (max {max_s}s)"
