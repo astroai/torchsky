@@ -48,8 +48,8 @@ compose:
 Thresholds are likelihood ratios (``k_sigma ** 2``), the same for a birth and
 a survival; nothing else is tuned to the data.
 
-**Promotion needs**: the One Sky v7 Test 2 results (harness campaign
-``campaigns/onesky_v7/test2_solver``) reproduced with this module on the
+**Promotion needs**: the One Sky v7 Test 2 results
+(``experiments/onesky_v7/test2_solver``) reproduced with this module on the
 simulated and real exposures, a null-field calibration of the detection
 threshold, and measured cost against the number of atoms and exposures.
 """

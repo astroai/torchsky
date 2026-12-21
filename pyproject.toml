@@ -153,6 +153,7 @@ exclude = [
     "notes/**",
     "docs/**",
     "examples/**",
+    "experiments/**",
     "overrides/**",
     "site/**",
     "build/**",
