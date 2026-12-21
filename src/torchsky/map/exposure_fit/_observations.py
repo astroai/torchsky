@@ -5,7 +5,8 @@ Bookkeeping cards read from ``observation.header`` (all written by ``load_exposu
 * ``TSINST`` instrument name (``NIRCAM``, ``WFC3_IR``, ``ACS_WFC``), ``DETECTOR`` detector name;
 * ``TSNAME`` unique exposure name; ``TSSPLIT`` ``"train"`` (default) or ``"held"``; ``TSGROUP`` dither group (optional);
   ``TSVISIT`` visit (optional: exposures that share the telescope's pointing error; default the dither group);
-* ``TSMJD`` (optional) time of the exposure [day], read by the instrument state when it is on; ``TSKAPPA`` (optional) variance of the
+* ``TSMJD`` (optional; ``load_exposures`` sets it from the file's mid-exposure time) time of the exposure [MJD], read by the instrument
+  state and by item motion when they are on; ``TSKAPPA`` (optional) variance of the
   source's photon noise per unit of signal [data units], read by the model-based noise term when it is on;
 * ``TSSHIFTX``, ``TSSHIFTY`` (optional, default 0) a known correction [arcsec, tangent plane, X west and Y north] added to the header
   positions before anything is fitted, e.g. the translation an earlier fit found for this exposure;

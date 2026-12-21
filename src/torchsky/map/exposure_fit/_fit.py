@@ -748,6 +748,7 @@ def fit(model, exps, cfg, log=print, history=None, ts=None):
             with only_grad(model, skyp):
                 items = pool.draw(cfg.batch_patches, rng)
                 loss, _, _ = batch_loss(model, exps, items, P_sky, cfg, pool.mean_valid)
+                loss = loss + sky_prior_per_pixel(model, cfg, len(tr))
                 opt_sky.zero_grad()
                 loss.backward()
                 opt_sky.step()
@@ -759,6 +760,8 @@ def fit(model, exps, cfg, log=print, history=None, ts=None):
             eids = batch_eids(exps, items, dev)
             pri = model.priors(eids) / cfg.prior_pixels
             tot = loss + pri
+            if not frozen:
+                tot = tot + sky_prior_per_pixel(model, cfg, len(tr))
             opt_op.zero_grad()
             opt_nuis.zero_grad()
             opt_sky.zero_grad()
@@ -914,6 +917,12 @@ def fit(model, exps, cfg, log=print, history=None, ts=None):
         f"fit done: {step} steps in {rec['seconds']:.1f} s ({rec['s_per_step']:.3f} s/step); tau {model.tau.table()}"
         + (f"; per tile {ts.stats}" if ts.multi else "")
     )
+    if getattr(model.sky, "n_groups", 1) > 1:
+        log(
+            f"sky group departures (group: rms, max, counts): {model.sky.group_departures()}"
+        )
+    if getattr(model.sky, "motion", False):
+        log(f"item motion: {model.sky.motion_report()}")
     return rec
 
 
@@ -1388,7 +1397,9 @@ def _band_noise(img, wt, unseen, nf):
 
 def adopt_sky(src, exps, fset, cfg, half, dev):
     """The sky of an earlier fit (its ``ItemSky`` ``src``), copied for a response-only fit of other exposures: same items, same grid, same
-    spectral basis. Only the band-noise buffer (used to pick bright patches) is recomputed, for the filters of the new exposures.
+    spectral basis. Only the band-noise buffer (used to pick bright patches) is recomputed, for the filters of the new exposures. The
+    shared items are copied, not an instrument group's departures (the new exposures are not one of the earlier groups); the items'
+    motion and its reference time are copied when the earlier sky has them.
 
     Raises ValueError when the grid or the spectral basis of the new fit would differ from the earlier one."""
     from ._exposures import splat_coadd, untrained_filters
@@ -1416,14 +1427,21 @@ def adopt_sky(src, exps, fset, cfg, half, dev):
         n_levels=cfg.item_levels,
         n_views=src.n_views,
         seed=cfg.seed,
+        motion=getattr(src, "motion", False),
     )
+    sky.motion_t0 = getattr(src, "motion_t0", None)
+    sky.motion_span = getattr(src, "motion_span", 1.0)
     if abs(sky.floor - src.floor) > 1e-12 or abs(sky.max_width - src.max_width) > 1e-12:
         raise ValueError(
             f"the given sky was fitted with item widths in [{src.floor}, {src.max_width}] arcsec; this fit asks for [{sky.floor}, {sky.max_width}]"
         )
     if getattr(src, "latent_d", 0):
         sky.enable_latents(src.latent_d, src.dec.H, src.dec.hidden, fit=False)
-    state = {k: v.to(dev) for k, v in src.state_dict().items() if k != "sig_b"}
+    state = {
+        k: v.to(dev)
+        for k, v in src.state_dict().items()
+        if k not in ("sig_b", "dpos", "dlf")
+    }
     missing, unexpected = sky.load_state_dict(state, strict=False)
     if unexpected or [m for m in missing if m != "sig_b"]:
         raise ValueError(
@@ -1438,6 +1456,37 @@ def adopt_sky(src, exps, fset, cfg, half, dev):
     for p in sky.parameters():
         p.requires_grad_(False)
     return sky, N
+
+
+def sky_group_count(exps, cfg):
+    """Number of item-sky groups: one per instrument with --internal sky_groups:instrument, else one."""
+    mode = str(getattr(cfg, "sky_groups", "off"))
+    if mode == "off":
+        return 1
+    if mode != "instrument":
+        raise ValueError(f"sky_groups must be 'off' or 'instrument', got {mode!r}")
+    return max(int(e.inst) for e in exps) + 1
+
+
+def sky_motion_on(cfg):
+    """Whether the items move in time (--internal sky_motion:on)."""
+    mode = str(getattr(cfg, "sky_motion", "off"))
+    if mode not in ("off", "on"):
+        raise ValueError(f"sky_motion must be 'off' or 'on', got {mode!r}")
+    return mode == "on"
+
+
+def sky_prior_per_pixel(model, cfg, n_train):
+    """The item sky's priors on its departures (groups, motion) on the scale of the loss (mean negative log-likelihood per training
+    pixel), or 0.0 when the sky has neither."""
+    sky = model.sky
+    groups, motion = getattr(sky, "n_groups", 1) > 1, getattr(sky, "motion", False)
+    if not (groups or motion):
+        return 0.0
+    gp = sky.group_prior(cfg.group_pos_scale, cfg.group_flux_scale)
+    if motion:
+        gp = gp + sky.motion_prior(cfg.motion_scale)
+    return gp / (cfg.prior_pixels * max(int(n_train), 1))
 
 
 def make_sky(exps, fset, cfg, half, dev, basis=None):
@@ -1467,6 +1516,8 @@ def make_sky(exps, fset, cfg, half, dev, basis=None):
         n_levels=cfg.item_levels,
         n_views=1,
         seed=cfg.seed,
+        n_groups=sky_group_count(exps, cfg),
+        motion=sky_motion_on(cfg),
     )
     if int(getattr(cfg, "item_latents", 0) or 0) > 0:
         # made with the global random state put back: the rest of the model starts as it does without latents

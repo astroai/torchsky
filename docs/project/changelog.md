@@ -37,6 +37,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `torchsky.map.exposure_fit` (private setting `sky_groups`, off by
+  default): with `sky_groups: instrument` every instrument but the reference
+  (`gauge_ref_inst`) sees the shared items through its own departures, a
+  displacement and a log-flux offset per item, each under a Cauchy prior
+  (`group_pos_scale`, `group_flux_scale`). A joint fit can then follow an
+  instrument where it disagrees with the others (a star that moved between
+  epochs, a changed flux, a calibration one instrument gets wrong) instead
+  of forcing a compromise into the shared sky. The report and the end-of-fit
+  log give the departures per group; saved fits keep them.
+- `torchsky.map.exposure_fit` (private setting `sky_motion`, off by
+  default): with `sky_motion: on` every item may move linearly in time, by a
+  motion per item under a Cauchy prior (`motion_scale`), counted from the mean
+  time of the reference exposures. Exposures within `motion_epoch_days` of
+  the first of their epoch are rendered at the epoch's mean time. Two numbers
+  per item, however many epochs the data hold; one departure per instrument
+  cannot follow a star across an instrument's own epochs. Groups and motion
+  combine. The report and the end-of-fit log give the motions; saved fits
+  keep them. The uncertainty stage still reads the shared sky.
+- `field_observation_from_exposure_file(..., with_extras=True)` returns the
+  mid-exposure time in `metadata["MJD"]` (from `EXPMID`, or `EXPSTART` and
+  `EXPEND`), and `load_exposures` writes it to the `TSMJD` card when the
+  card is not already set.
 - `torchsky.experimental.scene_fit` (experimental): one sky of points and
   Gaussians with proper motions and per-band fluxes fitted jointly to
   exposures that each bring their own projection (`AffineProjection`,
