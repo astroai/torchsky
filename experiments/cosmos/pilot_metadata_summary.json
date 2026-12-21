@@ -1,0 +1,335 @@
+{
+  "schema_version": 1,
+  "metadata_only": true,
+  "training_ready": false,
+  "queried_at_utc": "2026-10-13T01:39:53.348218+00:00",
+  "finished_at_utc": "2026-10-13T01:41:37.896781+00:00",
+  "cone": {
+    "ra_deg": 150.116321,
+    "dec_deg": 2.20583,
+    "radius_deg": 0.03
+  },
+  "sources": {
+    "mast_api": "https://mast.stsci.edu/api/v0/MastApiTutorial.html",
+    "mast_products": "https://mast.stsci.edu/api/v0/_productsfields.html",
+    "hst_products": "https://hst-docs.stsci.edu/acsdhb/chapter-2-acs-data-structure/2-1-types-of-acs-files",
+    "jwst_products": "https://jwst-docs.stsci.edu/accessing-jwst-data/jwst-science-data-overview",
+    "cadc_tap": "https://www.cadc.hia.nrc-cnrc.gc.ca/en/doc/tap/",
+    "cadc_caom": "https://www.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/en/doc/caom2/",
+    "smoka_help": "https://smoka.nao.ac.jp/help/help.jsp",
+    "smoka_hsc": "https://smoka.nao.ac.jp/HSCsearch.jsp",
+    "smoka_sup": "https://smoka.nao.ac.jp/SUPsearch.jsp"
+  },
+  "artifact": {
+    "local_path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-12-pilot-metadata.json",
+    "git_policy": "ignored metadata artifact; no science images",
+    "sha256": "eb04efacf23678900fd11bb8e7800a4c0a92a16189aa6ccf5f6efc1c1b909e1c"
+  },
+  "mast": {
+    "observation_count": 713,
+    "observation_complete": true,
+    "collection_counts": {
+      "JWST": 208,
+      "HST": 505
+    },
+    "proposal_count": 51,
+    "instrument_counts": {
+      "NIRSPEC/MSA": 32,
+      "NIRCAM/IMAGE": 143,
+      "MIRI/IMAGE": 18,
+      "NIRSPEC": 8,
+      "NIRSPEC/SLIT": 5,
+      "NIRSPEC/IMAGE": 2,
+      "WFC3/IR": 226,
+      "ACS/WFC": 180,
+      "STIS/FUV-MAMA": 2,
+      "WFC3/UVIS": 33,
+      "WFPC2/PC": 20,
+      "NICMOS/NIC3": 5,
+      "ACS/SBC": 5,
+      "WFPC2": 19,
+      "STIS/CCD": 4,
+      "COS/FUV": 1,
+      "ACS": 8,
+      "STIS/NUV-MAMA": 1,
+      "ACS/HRC": 1
+    },
+    "duplicate_observation_count": 0,
+    "sampled_product_observation_ids": [
+      "207846788",
+      "106583743"
+    ],
+    "product_lineage_complete": false,
+    "unique_product_uris": 185,
+    "repeat_uri_occurrences": 4,
+    "product_query_summaries": [
+      {
+        "obsid": 207846788,
+        "lineage_row_count": 119,
+        "complete": true,
+        "candidate_counts": {
+          "auxiliary": 78,
+          "unknown": 32,
+          "native_exposure_candidate": 4,
+          "derived_reference": 5
+        }
+      },
+      {
+        "obsid": 106583743,
+        "lineage_row_count": 70,
+        "complete": true,
+        "candidate_counts": {
+          "auxiliary": 45,
+          "unknown": 4,
+          "native_exposure_candidate": 16,
+          "derived_reference": 5
+        }
+      }
+    ]
+  },
+  "cadc": {
+    "plane_count": 9820,
+    "observation_container_count": 5063,
+    "metadata_query_complete": true,
+    "duplicate_plane_count": 0,
+    "overflow": false,
+    "calibration_level_counts": {
+      "1": 5063,
+      "2": 4757
+    },
+    "algorithm_counts": {
+      "master_detrend": 8996,
+      "exposure": 824
+    },
+    "candidate_counts": {
+      "unknown": 6880,
+      "calibration_evidence_candidate": 2500,
+      "native_exposure_candidate": 440
+    },
+    "native_candidate_observation_count": 305,
+    "native_candidate_band_counts": {
+      "z.MP9801": 33,
+      "i.MP9702": 24,
+      "u.MP9301": 57,
+      "g.MP9401": 27,
+      "r.MP9601": 54,
+      "u.MP9302": 52,
+      "CaHK.MP9303": 180,
+      "i.MP9701": 13
+    }
+  },
+  "subaru": {
+    "status": "interactive_query_required",
+    "complete": false,
+    "instruments": {
+      "HSC": "https://smoka.nao.ac.jp/HSCsearch.jsp",
+      "Suprime-Cam": "https://smoka.nao.ac.jp/SUPsearch.jsp"
+    },
+    "fields": {
+      "resolver": "Don't Resolve",
+      "coordinate_system": "Equatorial",
+      "equinox": "J2000",
+      "ra_decimal_deg": 150.116321,
+      "dec_decimal_deg": 2.20583,
+      "radius_arcmin": 1.7999999999999998,
+      "field_of_view": "auto",
+      "date": "unrestricted",
+      "proposal": "unrestricted",
+      "observation_mode": "IMAG",
+      "data_type": "OBJECT",
+      "filters": "all",
+      "output": "ASCII",
+      "grouping": "SHOT then FRAME for CCD lineage",
+      "columns": [
+        "FRAMEID",
+        "EXP_ID",
+        "DATE_OBS",
+        "UT_START",
+        "EXPTIME",
+        "RA2000",
+        "DEC2000",
+        "FILTER"
+      ]
+    },
+    "limitations": [
+      "Radius search is a circumscribed square and auto expands for instrument FOV; not an exact footprint intersection.",
+      "ASCII output cap is 20000 rows; HTML cap is 5000. Check reported hit count and partition date/frame ranges if capped.",
+      "Web form uses cookies and JavaScript. No stable documented metadata API verified; failed/error HTML must not be parsed as zero results.",
+      "SMOKA raw data searches are public; FITS retrieval requires registration. No retrieval or email request is performed.",
+      "HSC/SUP raw frames need separate calibration and detector/header validation before training; SHOT is not CCD frame count."
+    ]
+  },
+  "queries": [
+    {
+      "requested_at_utc": "2026-10-13T01:39:53.348427+00:00",
+      "received_at_utc": "2026-10-13T01:40:29.446232+00:00",
+      "endpoint": "https://mast.stsci.edu/api/v0/invoke",
+      "request": {
+        "mast_request": {
+          "service": "Mast.Caom.Filtered.Position",
+          "params": {
+            "position": "150.116321, 2.20583, 0.03",
+            "columns": "*",
+            "filters": [
+              {
+                "paramName": "obs_collection",
+                "values": [
+                  "HST",
+                  "JWST"
+                ]
+              },
+              {
+                "paramName": "dataproduct_type",
+                "values": [
+                  "image"
+                ]
+              },
+              {
+                "paramName": "dataRights",
+                "values": [
+                  "PUBLIC"
+                ]
+              }
+            ]
+          },
+          "format": "json",
+          "pagesize": 500,
+          "page": 1
+        }
+      },
+      "http_status": 200,
+      "response_sha256": "f49ab9cebd19381c69e240bb225e2db9edc92eb07ff816d86813cf68b4788725",
+      "paging": {
+        "page": 1,
+        "pageSize": 500,
+        "pagesFiltered": 2,
+        "rows": 500,
+        "rowsFiltered": 713,
+        "rowsTotal": 713
+      }
+    },
+    {
+      "requested_at_utc": "2026-10-13T01:40:29.449663+00:00",
+      "received_at_utc": "2026-10-13T01:40:29.555512+00:00",
+      "endpoint": "https://mast.stsci.edu/api/v0/invoke",
+      "request": {
+        "mast_request": {
+          "service": "Mast.Caom.Filtered.Position",
+          "params": {
+            "position": "150.116321, 2.20583, 0.03",
+            "columns": "*",
+            "filters": [
+              {
+                "paramName": "obs_collection",
+                "values": [
+                  "HST",
+                  "JWST"
+                ]
+              },
+              {
+                "paramName": "dataproduct_type",
+                "values": [
+                  "image"
+                ]
+              },
+              {
+                "paramName": "dataRights",
+                "values": [
+                  "PUBLIC"
+                ]
+              }
+            ]
+          },
+          "format": "json",
+          "pagesize": 500,
+          "page": 2
+        }
+      },
+      "http_status": 200,
+      "response_sha256": "11cf8da32e735354aa3cb096c745d735ebcba6b06f7c942e885dac3829de9267",
+      "paging": {
+        "page": 2,
+        "pageSize": 500,
+        "pagesFiltered": 2,
+        "rows": 213,
+        "rowsFiltered": 713,
+        "rowsTotal": 713
+      }
+    },
+    {
+      "requested_at_utc": "2026-10-13T01:40:29.557206+00:00",
+      "received_at_utc": "2026-10-13T01:40:58.840497+00:00",
+      "endpoint": "https://mast.stsci.edu/api/v0/invoke",
+      "request": {
+        "mast_request": {
+          "service": "Mast.Caom.Products",
+          "params": {
+            "obsid": "207846788"
+          },
+          "format": "json",
+          "pagesize": 500,
+          "page": 1
+        }
+      },
+      "http_status": 200,
+      "response_sha256": "126107065d447e1398ab9e2e22ba79ebf688d88f52d9fc8795446702f87cd5de",
+      "paging": {
+        "page": 1,
+        "pageSize": 500,
+        "pagesFiltered": 1,
+        "rows": 119,
+        "rowsFiltered": 119,
+        "rowsTotal": 119
+      }
+    },
+    {
+      "requested_at_utc": "2026-10-13T01:40:58.841282+00:00",
+      "received_at_utc": "2026-10-13T01:41:31.227827+00:00",
+      "endpoint": "https://mast.stsci.edu/api/v0/invoke",
+      "request": {
+        "mast_request": {
+          "service": "Mast.Caom.Products",
+          "params": {
+            "obsid": "106583743"
+          },
+          "format": "json",
+          "pagesize": 500,
+          "page": 1
+        }
+      },
+      "http_status": 200,
+      "response_sha256": "20a028bc3b9c10ebc09977dab985bf454f05574a6d84fdb5570dbcf038a1cd07",
+      "paging": {
+        "page": 1,
+        "pageSize": 500,
+        "pagesFiltered": 1,
+        "rows": 70,
+        "rowsFiltered": 70,
+        "rowsTotal": 70
+      }
+    },
+    {
+      "requested_at_utc": "2026-10-13T01:41:31.228802+00:00",
+      "received_at_utc": "2026-10-13T01:41:37.639863+00:00",
+      "endpoint": "https://ws.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/argus/sync/xj54we9tpndoegvv/run",
+      "request": {
+        "tap_request": {
+          "REQUEST": "doQuery",
+          "LANG": "ADQL",
+          "FORMAT": "votable",
+          "MAXREC": "20000",
+          "QUERY": "SELECT o.observationID, o.obsID, o.collection, o.instrument_name,\no.algorithm_name, o.intent, o.type, o.proposal_id, o.target_name,\np.planeID, p.productID, p.calibrationLevel, p.dataProductType, p.dataRelease,\np.dataReadGroups, p.position_bounds, p.time_bounds_lower, p.time_bounds_upper,\np.time_exposure, p.energy_bandpassName, p.provenance_name,\np.provenance_version, p.provenance_inputs\nFROM caom2.Observation AS o JOIN caom2.Plane AS p ON o.obsID = p.obsID\nWHERE o.collection = 'CFHT' AND o.instrument_name = 'MegaPrime'\nAND INTERSECTS(p.position_bounds, CIRCLE('ICRS', 150.116321, 2.20583, 0.03)) = 1\nAND p.dataRelease <= '2026-10-13T01:41:31'\nORDER BY o.observationID, p.productID"
+        }
+      },
+      "http_status": 200,
+      "response_sha256": "5236925fcd0da0911ddee3e9fd6fbace0a58f326f309acde5334863713c93421"
+    }
+  ],
+  "limits": [
+    "No science-file/header/association/calibration file was fetched.",
+    "MAST complete observations do not establish complete native product lineage; products sample only one observation per collection.",
+    "CFHT master_detrend science rows require lineage/header review; they are not counted as native candidates.",
+    "The 1-degree campaign survey is configurable but not queried in this bounded pilot run.",
+    "HSC and Suprime-Cam remain required incomplete lanes until exported interactive query metadata are reviewed."
+  ]
+}

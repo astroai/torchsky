@@ -1,0 +1,974 @@
+{
+  "schema_version": 1,
+  "created_at_utc": "2026-10-13T18:25:14.234197+00:00",
+  "metadata_only": true,
+  "training_ready": false,
+  "science_files_downloaded": false,
+  "pilot_center_deg": [
+    150.116321,
+    2.20583
+  ],
+  "pilot_radius_deg": 0.03,
+  "source_product_metadata": {
+    "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-13-acquisition-products.json",
+    "sha256": "9b4914f384a5f1d5db6631a91f7dfd19841b4ed68e5b1a391bd4432395d0988d",
+    "bytes": 2409988
+  },
+  "frozen_census": {
+    "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-12-pilot-metadata.json",
+    "sha256": "eb04efacf23678900fd11bb8e7800a4c0a92a16189aa6ccf5f6efc1c1b909e1c"
+  },
+  "harness_import_path": "/Users/fabbros/src/astroai/torchsky-harness/src/torchsky_harness/archive_inventory.py",
+  "parent_queries": [
+    {
+      "obsid": 26256505,
+      "obs_id": "jdxf52010",
+      "instrument": "ACS/WFC",
+      "filters": "F435W",
+      "metadata_start_mjd": 58842.65637068287,
+      "metadata_end_mjd": 58842.817852314816,
+      "s_region": "POLYGON 150.14772049999996 2.2210746999999693 150.14765370209858 2.2211092305367979 150.14765656000012 2.2211137200000968 150.1230675699999 2.2338244500000921 150.09294007999992 2.1864942000000225 150.09294042766476 2.186494020289933 150.09292025000005 2.1864623200000124 150.09298704877324 2.1864277912998897 150.0929841900001 2.1864233000001354 150.11757266 2.1737130600001433 150.14770066999995 2.2210428099998918 150.14770031597223 2.2210429930110998 150.14772049999996 2.2210746999999693 150.14772049999996 2.2210746999999693 POLYGON 150.17355898000008 2.2078358099999678 150.17349254158759 2.20787078817752 150.17349503999992 2.2078748300001152 150.14815794000006 2.2212138500001126 150.14813819908758 2.2211819130996782 150.14813810999988 2.2211819599998566 150.11829157999989 2.172894300000066 150.1183580192947 2.1728593236764606 150.11835552000008 2.1728552799998622 150.14369206999993 2.1595167600000433 150.14371181019888 2.1595486972772666 150.14371189999994 2.15954864999996 150.17355898000008 2.2078358099999678 150.17355898000008 2.2078358099999678",
+      "contains_pilot_center": true,
+      "product_rows_fetched": 110,
+      "product_rows_reported": 110,
+      "complete": true,
+      "truncated": false,
+      "duplicate_lineage_rows": 0,
+      "native_exposure_roots_in_fetched_rows": 6,
+      "queries": [
+        {
+          "requested_at_utc": "2026-10-13T18:18:00.972226+00:00",
+          "received_at_utc": "2026-10-13T18:18:18.263208+00:00",
+          "endpoint": "https://mast.stsci.edu/api/v0/invoke",
+          "request": {
+            "mast_request": {
+              "service": "Mast.Caom.Products",
+              "params": {
+                "obsid": "26256505"
+              },
+              "format": "json",
+              "pagesize": 500,
+              "page": 1
+            }
+          },
+          "http_status": 200,
+          "response_sha256": "25d075e9c1c87359580a4d51db43a31a0d75209b82dc3eaababaa3931585a52a",
+          "paging": {
+            "page": 1,
+            "pageSize": 500,
+            "pagesFiltered": 1,
+            "rows": 110,
+            "rowsFiltered": 110,
+            "rowsTotal": 110
+          }
+        }
+      ],
+      "selection_reason": "Recorded parent footprint contains pilot center"
+    },
+    {
+      "obsid": 233289286,
+      "obs_id": "jffu0a010",
+      "instrument": "ACS/WFC",
+      "filters": "F606W",
+      "metadata_start_mjd": 60645.1805775463,
+      "metadata_end_mjd": 60645.20535744213,
+      "s_region": "POLYGON 150.1938761800001 2.2185603199999857 150.17039505315788 2.2260861405803802 150.17949235999995 2.2489259699999393 150.15222146999994 2.2576658799998843 150.15181370140624 2.256642097426198 150.15144680677344 2.2567596773665457 150.15174506 2.2574805800000641 150.12532008000011 2.265731520000092 150.12490375039653 2.2647251709070235 150.12309194 2.2652908700000087 150.10164680999998 2.2134516700000693 150.12551090707416 2.2060005193208339 150.11603190000005 2.1830867799998881 150.14245552 2.1748360000001297 150.14287181367496 2.1758422835760975 150.14392734660356 2.1755126783655649 150.14337555000009 2.1741271799999535 150.17064482000004 2.1653874300001372 150.17105263872924 2.1664113681174468 150.17287283000005 2.1658279800000266 150.1938761800001 2.2185603199999857 150.1938761800001 2.2185603199999857",
+      "contains_pilot_center": false,
+      "product_rows_fetched": 80,
+      "product_rows_reported": 80,
+      "complete": true,
+      "truncated": false,
+      "duplicate_lineage_rows": 0,
+      "native_exposure_roots_in_fetched_rows": 4,
+      "queries": [
+        {
+          "requested_at_utc": "2026-10-13T18:18:18.268543+00:00",
+          "received_at_utc": "2026-10-13T18:18:26.072826+00:00",
+          "endpoint": "https://mast.stsci.edu/api/v0/invoke",
+          "request": {
+            "mast_request": {
+              "service": "Mast.Caom.Products",
+              "params": {
+                "obsid": "233289286"
+              },
+              "format": "json",
+              "pagesize": 500,
+              "page": 1
+            }
+          },
+          "http_status": 200,
+          "response_sha256": "a15829bb18eb1eba37eed306d6d02fca5b732181c6414ccb5a25c1ad6a2077b3",
+          "paging": {
+            "page": 1,
+            "pageSize": 500,
+            "pagesFiltered": 1,
+            "rows": 80,
+            "rowsFiltered": 80,
+            "rowsTotal": 80
+          }
+        }
+      ],
+      "selection_reason": "Recorded footprint shares point (150.121321, 2.21083) with native NIRCam parent within pilot cone"
+    },
+    {
+      "obsid": 198513786,
+      "obs_id": "jw02514159001_03201_00002_nrcb1",
+      "instrument": "NIRCAM/IMAGE",
+      "filters": "F115W",
+      "metadata_start_mjd": 60287.02882842593,
+      "metadata_end_mjd": 60287.03777572916,
+      "s_region": "POLYGON 150.124936711 2.200549239 150.108883515 2.207570478 150.115774975 2.223531773 150.13194071 2.216668955",
+      "contains_pilot_center": true,
+      "product_rows_fetched": 12,
+      "product_rows_reported": 12,
+      "complete": true,
+      "truncated": false,
+      "duplicate_lineage_rows": 0,
+      "native_exposure_roots_in_fetched_rows": 1,
+      "queries": [
+        {
+          "requested_at_utc": "2026-10-13T18:18:26.076710+00:00",
+          "received_at_utc": "2026-10-13T18:18:38.282250+00:00",
+          "endpoint": "https://mast.stsci.edu/api/v0/invoke",
+          "request": {
+            "mast_request": {
+              "service": "Mast.Caom.Products",
+              "params": {
+                "obsid": "198513786"
+              },
+              "format": "json",
+              "pagesize": 500,
+              "page": 1
+            }
+          },
+          "http_status": 200,
+          "response_sha256": "4515cbbd34c16bda180ce5e412ca21997ba30526ca8ed8e2b785e01c642f8123",
+          "paging": {
+            "page": 1,
+            "pageSize": 500,
+            "pagesFiltered": 1,
+            "rows": 12,
+            "rowsFiltered": 12,
+            "rowsTotal": 12
+          }
+        }
+      ],
+      "selection_reason": "Recorded parent footprint contains pilot center"
+    },
+    {
+      "obsid": 400697194,
+      "obs_id": "jw07814-o003_t003_nircam_clear-f210m",
+      "instrument": "NIRCAM/IMAGE",
+      "filters": "F210M",
+      "metadata_start_mjd": 61178.6249772338,
+      "metadata_end_mjd": 61185.99307854167,
+      "s_region": "POLYGON 150.057359905 2.208467311 150.057263006 2.208498566 150.057410169 2.208954719 150.057313629 2.208985858 150.057689502 2.210150927 150.051165518 2.212149023 150.051309465 2.212607257 150.051215675 2.212635982 150.051359777 2.213094709 150.051266354 2.213123321 150.056615175 2.230150306 150.073621063 2.224684179 150.07347627 2.224227079 150.073570382 2.224196828 150.073425752 2.223740243 150.073520213 2.22370988 150.073155318 2.222557929 150.074067116 2.222249799 150.074760979 2.224428404 150.079807299 2.222779779 150.079877228 2.223002376 150.075017714 2.224559712 150.075165051 2.22501552 150.075067884 2.225046659 150.075215388 2.225502982 150.075118565 2.225534011 150.075612452 2.227061916 150.074669372 2.227358803 150.073886402 2.224976571 150.056880904 2.230461822 150.057027931 2.230917536 150.056931071 2.230948778 150.057078258 2.231404989 150.056981742 2.23143612 150.057357648 2.232601249 150.050832899 2.234599541 150.050976852 2.23505779 150.050883062 2.235086514 150.051027159 2.235545222 150.050933736 2.235573834 150.056282622 2.252600821 150.070654999 2.247981272 150.070767467 2.248325965 150.056548353 2.252912345 150.056695386 2.253368074 150.056598504 2.253399323 150.056745687 2.253855515 150.056649195 2.253886638 150.057024885 2.255051085 150.050500578 2.257049207 150.05064459 2.257507635 150.050550985 2.257536302 150.050695028 2.257994832 150.05060142 2.2580235 150.055950378 2.275050491 150.07032334 2.270430834 150.070435811 2.270775525 150.05621611 2.275362015 150.056363204 2.275817925 150.056266483 2.275849121 150.056413609 2.276305133 150.056316955 2.276336308 150.056692904 2.277501543 150.050167923 2.279499836 150.050311924 2.279958225 150.050218311 2.279986894 150.050362374 2.280445483 150.05026879 2.280474143 150.055617806 2.297501141 150.069991009 2.292881501 150.070103472 2.293226161 150.055883532 2.297812648 150.056030615 2.298268519 150.055933877 2.29829972 150.056081023 2.298755791 150.055984387 2.298786959 150.056360423 2.299952449 150.049835664 2.30195059 150.049979622 2.302408847 150.049885827 2.302437571 150.050029915 2.302896238 150.049936458 2.302924858 150.055285461 2.319951888 150.069659291 2.315332208 150.069771781 2.315676947 150.055551226 2.320263444 150.055698265 2.320719181 150.05560142 2.320750416 150.055748593 2.321206567 150.055652041 2.321237707 150.056027841 2.322402471 150.049502529 2.324400821 150.049646504 2.324859108 150.049552742 2.324887822 150.049696833 2.325346476 150.049603353 2.325375104 150.054952599 2.342402083 150.069326676 2.33778225 150.069439157 2.33812696 150.055218365 2.342713618 150.055365421 2.343169386 150.055268606 2.343200611 150.055415782 2.343656749 150.055319197 2.3436879 150.055695409 2.344853886 150.049169862 2.346852192 150.049313819 2.347310433 150.049220102 2.347339131 150.049364214 2.347797865 150.049270673 2.347826509 150.054619781 2.364853559 150.068994554 2.360233784 150.069107019 2.360578446 150.054885573 2.365165056 150.055032611 2.365620779 150.054935825 2.365651993 150.055083022 2.366108208 150.054986367 2.36613938 150.060492404 2.383204396 150.068003934 2.380666354 150.070560334 2.388500297 150.08753249 2.382972612 150.087386283 2.382516438 150.087481936 2.382485284 150.087335863 2.382029528 150.087431628 2.381998337 150.087016906 2.380704377 150.08791564 2.380390995 150.088607735 2.382554039 150.093597096 2.380948251 150.093632045 2.381055346 150.093533262 2.38108601 150.093624465 2.381365488 150.088934209 2.382890982 150.089086066 2.383344898 150.088984519 2.383377926 150.089136517 2.383832262 150.089035072 2.383865256 150.089467186 2.385156889 150.088530582 2.385447174 150.087751156 2.383148495 150.070821949 2.388790868 150.070976431 2.38924312 150.070872261 2.389277838 150.071026871 2.389730461 150.070922801 2.389765146 150.071298065 2.390863742 150.064570686 2.392951887 150.064719586 2.393408204 150.064620959 2.393438817 150.064770021 2.393895628 150.064671456 2.393926222 150.070227166 2.410951977 150.087199672 2.405424512 150.087053442 2.404968251 150.087149187 2.404937069 150.087003127 2.404481343 150.087098899 2.404450152 150.086683729 2.403154763 150.087582383 2.402841405 150.088274939 2.405005952 150.099973094 2.401241185 150.100097061 2.401604082 150.088601494 2.405342813 150.088753338 2.405796701 150.088651783 2.40582973 150.088803806 2.406284152 150.088702267 2.406317175 150.094277128 2.422981258 150.110880623 2.417381341 150.110729983 2.416927642 150.11083015 2.416893857 150.1106797 2.416440732 150.110779847 2.416406954 150.11030664 2.414981745 150.122079568 2.410876421 150.121926448 2.410424873 150.122028803 2.41038918 150.121875803 2.409937983 150.121978687 2.409902106 150.116330952 2.393246844 150.10532938 2.396913741 150.111213206 2.394929138 150.111134564 2.394692288 150.116112286 2.393071004 150.115966078 2.39261485 150.116061545 2.392583756 150.115915448 2.392127945 150.116011407 2.39209669 150.115596224 2.390801356 150.116494948 2.39048795 150.117187533 2.392652417 150.128885977 2.388887195 150.129009962 2.389250115 150.11751401 2.392989315 150.117665894 2.39344329 150.117564148 2.393476383 150.117716144 2.393930696 150.11761489 2.39396363 150.123190124 2.410627571 150.139793326 2.405027233 150.139642727 2.40457369 150.139742562 2.404540014 150.139592063 2.404086771 150.139692431 2.404052916 150.139219127 2.402627516 150.150992493 2.3985216 150.150839343 2.398070004 150.150941854 2.398034253 150.150788858 2.397583113 150.150891578 2.397547289 150.145243385 2.380892197 150.134334568 2.384528581 150.140125104 2.382575293 150.140046327 2.38233805 150.145024721 2.380716365 150.144878483 2.380260159 150.144974078 2.380229019 150.144827985 2.379773268 150.144923808 2.379742054 150.144508698 2.378447073 150.14540741 2.378133646 150.146099944 2.380297746 150.162822021 2.374914987 150.162678278 2.374457602 150.16277137 2.374427635 150.162627773 2.373970715 150.162721095 2.373940674 150.162269452 2.372503559 150.169036589 2.37022065 150.168885972 2.369767089 150.168986021 2.369733337 150.168835519 2.369280122 150.16893568 2.369246332 150.163457914 2.352750645 150.146757468 2.358183426 150.146909364 2.358637401 150.146807795 2.358670442 150.146959799 2.359124739 150.146858365 2.359157736 150.147290362 2.360448856 150.146353812 2.360739186 150.14557445 2.358440991 150.13520942 2.361896178 150.140455381 2.360126632 150.140375931 2.359887348 150.145355774 2.35826516 150.14520956 2.357809023 150.145305204 2.357777867 150.145159093 2.357322052 150.145254878 2.35729085 150.14483995 2.355996421 150.145738632 2.355682997 150.146430979 2.35784654 150.163152782 2.352463767 150.16300906 2.352006442 150.1631022 2.351976459 150.162958587 2.351519481 150.163051871 2.351489452 150.162600406 2.350052887 150.169367444 2.347769966 150.169216813 2.347316357 150.169316772 2.347282635 150.169166313 2.346829544 150.169266523 2.346795737 150.163788842 2.33030005 150.149492602 2.334950818 150.149363425 2.334558537 150.163483712 2.33001309 150.163339977 2.329555718 150.163433023 2.329525765 150.16328945 2.329068911 150.163382806 2.329038858 150.162931584 2.327603044 150.169698028 2.325320357 150.169547414 2.324866779 150.169647305 2.32483308 150.169496825 2.324379905 150.169597127 2.324346067 150.164119677 2.307850334 150.149823966 2.312500867 150.149694804 2.31210863 150.163814553 2.307563427 150.163670835 2.307106087 150.163763827 2.307076152 150.163620234 2.30661921 150.163713657 2.306589136 150.163262199 2.305152503 150.170028341 2.302869844 150.169877705 2.3024162 150.16997778 2.302382438 150.16982731 2.301929294 150.169927426 2.301895518 150.164449978 2.285399812 150.150155089 2.290050232 150.15002594 2.289658031 150.164144873 2.285112942 150.164001133 2.284655533 150.164094298 2.284625541 150.163950715 2.284168634 150.164043958 2.284138617 150.163594192 2.282707372 150.170359243 2.280425091 150.170209398 2.279973811 150.170295974 2.279944603 150.170145352 2.279490982 150.170255974 2.279453662 150.164778711 2.262957922 150.150488581 2.267606773 150.150358806 2.267212652 150.164475975 2.262668154 150.164333046 2.26221331 150.164412721 2.262187661 150.164268947 2.261730127 150.164372705 2.261696725 150.163920719 2.260258363 150.170680621 2.257977775 150.170529109 2.257521471 150.170637193 2.257485006 150.17048739 2.257033853 150.170576781 2.257003695 150.165099611 2.240507952 150.150818141 2.24515405 150.150689227 2.244762545 150.164797421 2.240220845 150.164652813 2.23976065 150.164753945 2.239728093 150.164611044 2.239273336 150.164693612 2.239246755 150.164241516 2.237808017 150.171019263 2.235521403 150.170868028 2.235065919 150.170968337 2.235032077 150.17081657 2.23457499 150.170911706 2.234542893 150.170875376 2.234427392 150.165436455 2.218046531 150.151142298 2.222696811 150.151015046 2.222310337 150.165136224 2.217764449 150.164991913 2.217305187 150.16508531 2.21727512 150.164940508 2.216814293 150.165030464 2.216785334 150.159797709 2.200132274 150.152201161 2.202487423 150.149569247 2.194493987 150.132822664 2.199861638 150.132969349 2.200315378 150.132882815 2.200343114 150.133031223 2.200802176 150.132926392 2.200835776 150.13342087 2.202365333 150.132475199 2.20266308 150.131691386 2.200278539 150.126560406 2.201933835 150.126446461 2.20158774 150.131428882 2.199986001 150.131283206 2.199526166 150.131385304 2.199493343 150.131241309 2.199038816 150.131325157 2.199011861 150.130959482 2.197857577 150.131873856 2.19754853 150.13256877 2.199730183 150.149279878 2.194269813 150.149132553 2.193810998 150.149236277 2.193777105 150.149090666 2.193323632 150.149176149 2.1932957 150.148715229 2.191860247 150.155477938 2.189612052 150.155327695 2.189155745 150.155427041 2.189122718 150.155276275 2.188664822 150.155372144 2.188632951 150.149906372 2.17203255 150.133160035 2.177400186 150.133308642 2.17785988 150.133214946 2.177889911 150.133363063 2.178348091 150.13326583 2.178379256 150.133760547 2.179909596 150.132814493 2.180207468 150.132028774 2.177817086 150.120119312 2.181659191 150.120007317 2.181310365 150.131768346 2.177529476 150.131622951 2.177070514 150.131717463 2.17704013 150.131571588 2.176579651 150.131662551 2.176550408 150.12634701 2.159770967 150.109308144 2.164990355 150.109453301 2.165452396 150.109363071 2.165480035 150.109507778 2.165940648 150.109413941 2.165969392 150.110130756 2.168251059 150.098562768 2.171893 150.098708296 2.172349936 150.098612959 2.17237995 150.098758664 2.172837442 150.098663635 2.172867359 150.10400089 2.189625441 150.109044397 2.187977649 150.109114306 2.188200165 150.10425763 2.18975668 150.104404971 2.190212494 150.10430783 2.190243627 150.104455351 2.190699999 150.104358478 2.190731046 150.104852098 2.192258115 150.103909073 2.192555018 150.103126347 2.190173551 150.091212754 2.194016613 150.09109893 2.193662081 150.102861001 2.189881226 150.102716192 2.189424078 150.102810352 2.18939381 150.102665719 2.188937217 150.102760154 2.188906861 150.097445009 2.172127284 150.080405869 2.177346226 150.080549819 2.177804464 150.080456055 2.177833183 150.080600168 2.178291939 150.080506717 2.178320561 150.08122391 2.180603619 150.069654757 2.184245719 150.069800319 2.18470278 150.069704961 2.184732799 150.069850619 2.185190167 150.069755578 2.185220086 150.075092636 2.201978243 150.080138671 2.20032972 150.080208582 2.200552253 150.075349416 2.202109478 150.075496792 2.202565418 150.075399584 2.20259657 150.075547058 2.203052819 150.075450211 2.203083855 150.075944024 2.204611583 150.075001025 2.20490845 150.074218116 2.202526334 150.057212855 2.208011512 POLYGON 150.068536984 2.184479988 150.051497632 2.18969869 150.051641602 2.190157009 150.051547818 2.190185732 150.051691897 2.190644402 150.051598432 2.190673027 150.056947074 2.20770004 150.073952733 2.202234012 150.073807969 2.201776986 150.073902107 2.201746727 150.073757442 2.201290012 150.073851937 2.201259638 POLYGON 150.144194417 2.15426911 150.127464753 2.159536655 150.127611524 2.159997457 150.127519696 2.160026369 150.127665989 2.160485674 150.127570569 2.160515717 150.132908217 2.177273662 150.149619097 2.171813357 150.149472064 2.171355437 150.149568211 2.17132402 150.149420672 2.170864524 150.149513282 2.170834263 POLYGON 150.087418419 2.405600313 150.070488869 2.411242489 150.070643333 2.411694697 150.070539154 2.411729416 150.070693786 2.412182117 150.070589622 2.412216831 150.076353846 2.429092012 150.076360663 2.429089872 150.093166556 2.423230081 150.093013413 2.422778432 150.093116099 2.422742627 150.092963136 2.422291511 150.093065799 2.422255714 POLYGON 150.163127144 2.375201869 150.146426424 2.380634633 150.146578301 2.381088546 150.146476695 2.381121598 150.146628724 2.381575964 150.146527337 2.381608944 150.152103029 2.398272716 150.168705912 2.392671873 150.168555273 2.392218252 150.168655265 2.39218452 150.16850478 2.391731364 150.168604984 2.39169756",
+      "contains_pilot_center": true,
+      "product_rows_fetched": 2000,
+      "product_rows_reported": 8070,
+      "complete": false,
+      "truncated": true,
+      "duplicate_lineage_rows": 0,
+      "native_exposure_roots_in_fetched_rows": 143,
+      "queries": [
+        {
+          "requested_at_utc": "2026-10-13T18:18:38.291265+00:00",
+          "received_at_utc": "2026-10-13T18:19:28.584137+00:00",
+          "endpoint": "https://mast.stsci.edu/api/v0/invoke",
+          "request": {
+            "mast_request": {
+              "service": "Mast.Caom.Products",
+              "params": {
+                "obsid": "400697194"
+              },
+              "format": "json",
+              "pagesize": 500,
+              "page": 1
+            }
+          },
+          "http_status": 200,
+          "response_sha256": "ab18be58e4ebc2f3d7a6022e7c972e071b0de8bb302f11434f6a84de23c6717a",
+          "paging": {
+            "page": 1,
+            "pageSize": 500,
+            "pagesFiltered": 17,
+            "rows": 500,
+            "rowsFiltered": 8070,
+            "rowsTotal": 8070
+          }
+        },
+        {
+          "requested_at_utc": "2026-10-13T18:19:28.586661+00:00",
+          "received_at_utc": "2026-10-13T18:19:29.814811+00:00",
+          "endpoint": "https://mast.stsci.edu/api/v0/invoke",
+          "request": {
+            "mast_request": {
+              "service": "Mast.Caom.Products",
+              "params": {
+                "obsid": "400697194"
+              },
+              "format": "json",
+              "pagesize": 500,
+              "page": 2
+            }
+          },
+          "http_status": 200,
+          "response_sha256": "6e6b285875107253e9e80079d6eedc07d5e97b940fea6c97dbaa00dc3ddf64fa",
+          "paging": {
+            "page": 2,
+            "pageSize": 500,
+            "pagesFiltered": 17,
+            "rows": 500,
+            "rowsFiltered": 8070,
+            "rowsTotal": 8070
+          }
+        },
+        {
+          "requested_at_utc": "2026-10-13T18:19:29.817729+00:00",
+          "received_at_utc": "2026-10-13T18:19:30.126237+00:00",
+          "endpoint": "https://mast.stsci.edu/api/v0/invoke",
+          "request": {
+            "mast_request": {
+              "service": "Mast.Caom.Products",
+              "params": {
+                "obsid": "400697194"
+              },
+              "format": "json",
+              "pagesize": 500,
+              "page": 3
+            }
+          },
+          "http_status": 200,
+          "response_sha256": "6bf934afb5b32e4e2b5b6b45a6075717b6922557cb46a2983742ef4aba518a7a",
+          "paging": {
+            "page": 3,
+            "pageSize": 500,
+            "pagesFiltered": 17,
+            "rows": 500,
+            "rowsFiltered": 8070,
+            "rowsTotal": 8070
+          }
+        },
+        {
+          "requested_at_utc": "2026-10-13T18:19:30.128747+00:00",
+          "received_at_utc": "2026-10-13T18:19:30.267076+00:00",
+          "endpoint": "https://mast.stsci.edu/api/v0/invoke",
+          "request": {
+            "mast_request": {
+              "service": "Mast.Caom.Products",
+              "params": {
+                "obsid": "400697194"
+              },
+              "format": "json",
+              "pagesize": 500,
+              "page": 4
+            }
+          },
+          "http_status": 200,
+          "response_sha256": "a9c49fc81db99492a922e33577b0c5905f51b457604a0f08c3506110239faa70",
+          "paging": {
+            "page": 4,
+            "pageSize": 500,
+            "pagesFiltered": 17,
+            "rows": 500,
+            "rowsFiltered": 8070,
+            "rowsTotal": 8070
+          }
+        }
+      ],
+      "selection_reason": "Recorded parent footprint contains pilot center"
+    }
+  ],
+  "metadata_geometry_verification": {
+    "torchsky_import_path": "/Users/fabbros/src/astroai/torchsky/src/torchsky/__init__.py",
+    "distribution_version": "0.4.0.dev0",
+    "checkout_path": "/Users/fabbros/src/astroai/torchsky",
+    "checkout_head": "ref: refs/heads/main",
+    "checkout_commit": "e0d023b362717b5cd3f1a63cb17ee48679a559cd",
+    "frozen_source_sha256": "eb04efacf23678900fd11bb8e7800a4c0a92a16189aa6ccf5f6efc1c1b909e1c",
+    "records": [
+      {
+        "archive": "MAST",
+        "obsid": 26256505,
+        "point_deg": [
+          150.116321,
+          2.20583
+        ],
+        "native_contains": true,
+        "independent_winding_contains": true
+      },
+      {
+        "archive": "MAST",
+        "obsid": 198513786,
+        "point_deg": [
+          150.116321,
+          2.20583
+        ],
+        "native_contains": true,
+        "independent_winding_contains": true
+      },
+      {
+        "archive": "MAST",
+        "obsid": 400697194,
+        "point_deg": [
+          150.116321,
+          2.20583
+        ],
+        "native_contains": true,
+        "independent_winding_contains": true
+      },
+      {
+        "archive": "MAST",
+        "obsid": 233289286,
+        "point_deg": [
+          150.116321,
+          2.20583
+        ],
+        "native_contains": false,
+        "independent_winding_contains": false
+      },
+      {
+        "archive": "MAST",
+        "obsid": 233289286,
+        "point_deg": [
+          150.121321,
+          2.21083
+        ],
+        "native_contains": true,
+        "independent_winding_contains": true
+      },
+      {
+        "archive": "MAST",
+        "obsid": 198513786,
+        "point_deg": [
+          150.121321,
+          2.21083
+        ],
+        "native_contains": true,
+        "independent_winding_contains": true
+      },
+      {
+        "archive": "CADC",
+        "observationID": "1891408",
+        "productID": "1891408o",
+        "point_deg": [
+          150.116321,
+          2.20583
+        ],
+        "native_contains": true,
+        "independent_winding_contains": true
+      },
+      {
+        "archive": "CADC",
+        "observationID": "1891408",
+        "productID": "1891408p",
+        "point_deg": [
+          150.116321,
+          2.20583
+        ],
+        "native_contains": true,
+        "independent_winding_contains": true
+      },
+      {
+        "archive": "CADC",
+        "observationID": "2241196",
+        "productID": "2241196o",
+        "point_deg": [
+          150.116321,
+          2.20583
+        ],
+        "native_contains": true,
+        "independent_winding_contains": true
+      },
+      {
+        "archive": "CADC",
+        "observationID": "2241196",
+        "productID": "2241196p",
+        "point_deg": [
+          150.116321,
+          2.20583
+        ],
+        "native_contains": true,
+        "independent_winding_contains": true
+      }
+    ],
+    "agreement": true,
+    "header_wcs_verified": false,
+    "method": "Installed public SphericalPolygon.contains compared with independent unit-vector spherical winding and gnomonic point-in-polygon checks of archive metadata only.",
+    "checkout_dirty": true,
+    "checkout_commit_is_base_only": true,
+    "checkout_identity_limit": "Parent task confirms uncommitted working-tree changes. checkout_commit alone does not identify the installed implementation; no immutable source snapshot or benchmark identity is claimed."
+  },
+  "selected_exposure_count": 2,
+  "selected_native_calibrated_exposures": [
+    {
+      "parent_obsid": 26256505,
+      "instrument": "ACS/WFC",
+      "parent_filter": "F435W",
+      "exposure_id_from_metadata": "jdxf52o3q",
+      "variants": {
+        "raw": [
+          {
+            "productFilename": "jdxf52o3q_raw.fits",
+            "dataURI": "mast:HST/product/jdxf52o3q_raw.fits",
+            "obs_id": "jdxf52o3q",
+            "obsID": 26256500,
+            "parent_obsid": 26256505,
+            "filters": "F435W",
+            "size": 34344000,
+            "calib_level": 1,
+            "dataRights": "PUBLIC",
+            "type": "S",
+            "productSubGroupDescription": "RAW",
+            "description": "DADS RAW file - Raw exposure COS/NICMOS/STIS/WFC3/ACS",
+            "prvversion": null
+          }
+        ],
+        "native_calibrated": [
+          {
+            "productFilename": "jdxf52o3q_flc.fits",
+            "dataURI": "mast:HST/product/jdxf52o3q_flc.fits",
+            "obs_id": "jdxf52o3q",
+            "obsID": 26256500,
+            "parent_obsid": 26256505,
+            "filters": "F435W",
+            "size": 168217920,
+            "calib_level": 2,
+            "dataRights": "PUBLIC",
+            "type": "S",
+            "productSubGroupDescription": "FLC",
+            "description": "DADS FLC file - CTE-corrected calibrated exposure ACS/WFC3",
+            "prvversion": "10.4.1 (08-Aug-2025)"
+          },
+          {
+            "productFilename": "jdxf52o3q_flt.fits",
+            "dataURI": "mast:HST/product/jdxf52o3q_flt.fits",
+            "obs_id": "jdxf52o3q",
+            "obsID": 26256500,
+            "parent_obsid": 26256505,
+            "filters": "F435W",
+            "size": 168212160,
+            "calib_level": 2,
+            "dataRights": "PUBLIC",
+            "type": "S",
+            "productSubGroupDescription": "FLT",
+            "description": "DADS FLT file - Calibrated exposure ACS/WFC3/STIS/COS",
+            "prvversion": "10.4.1 (08-Aug-2025)"
+          }
+        ],
+        "native_intermediate": []
+      },
+      "derived_references": [
+        {
+          "productFilename": "jdxf52010_drc.fits",
+          "dataURI": "mast:HST/product/jdxf52010_drc.fits",
+          "obs_id": "jdxf52010",
+          "obsID": 26256505,
+          "parent_obsid": 26256505,
+          "filters": "F435W",
+          "size": 214888320,
+          "calib_level": 3,
+          "dataRights": "PUBLIC",
+          "type": "D",
+          "productSubGroupDescription": "DRC",
+          "description": "DADS DRC file - CTE-corrected calibrated combined image ACS/WFC3",
+          "prvversion": "DrizzlePac 3.11.0"
+        },
+        {
+          "productFilename": "jdxf52010_drz.fits",
+          "dataURI": "mast:HST/product/jdxf52010_drz.fits",
+          "obs_id": "jdxf52010",
+          "obsID": 26256505,
+          "parent_obsid": 26256505,
+          "filters": "F435W",
+          "size": 214882560,
+          "calib_level": 3,
+          "dataRights": "PUBLIC",
+          "type": "D",
+          "productSubGroupDescription": "DRZ",
+          "description": "DADS DRZ file - Calibrated combined image ACS/WFC3/WFPC2/STIS",
+          "prvversion": "DrizzlePac 3.11.0"
+        }
+      ],
+      "verified_native": false,
+      "header_wcs_detector_calibration_verified": false,
+      "child_footprint_in_frozen_census": false,
+      "primary_native_calibrated_product": {
+        "productFilename": "jdxf52o3q_flc.fits",
+        "dataURI": "mast:HST/product/jdxf52o3q_flc.fits",
+        "obs_id": "jdxf52o3q",
+        "obsID": 26256500,
+        "parent_obsid": 26256505,
+        "filters": "F435W",
+        "size": 168217920,
+        "calib_level": 2,
+        "dataRights": "PUBLIC",
+        "type": "S",
+        "productSubGroupDescription": "FLC",
+        "description": "DADS FLC file - CTE-corrected calibrated exposure ACS/WFC3",
+        "prvversion": "10.4.1 (08-Aug-2025)"
+      },
+      "selection_status": "metadata candidate for bounded transfer and header review; not science ready"
+    },
+    {
+      "parent_obsid": 198513786,
+      "instrument": "NIRCAM/IMAGE",
+      "parent_filter": "F115W",
+      "exposure_id_from_metadata": "jw02514159001_03201_00002_nrcb1",
+      "variants": {
+        "raw": [
+          {
+            "productFilename": "jw02514159001_03201_00002_nrcb1_uncal.fits",
+            "dataURI": "mast:JWST/product/jw02514159001_03201_00002_nrcb1_uncal.fits",
+            "obs_id": "jw02514159001_03201_00002_nrcb1",
+            "obsID": 198513786,
+            "parent_obsid": 198513786,
+            "filters": "F115W",
+            "size": 75553920,
+            "calib_level": 1,
+            "dataRights": "PUBLIC",
+            "type": "S",
+            "productSubGroupDescription": "UNCAL",
+            "description": "exposure (L1b): Uncalibrated 4D exposure data",
+            "prvversion": "3.0.0"
+          }
+        ],
+        "native_calibrated": [
+          {
+            "productFilename": "jw02514159001_03201_00002_nrcb1_cal.fits",
+            "dataURI": "mast:JWST/product/jw02514159001_03201_00002_nrcb1_cal.fits",
+            "obs_id": "jw02514159001_03201_00002_nrcb1",
+            "obsID": 198513786,
+            "parent_obsid": 198513786,
+            "filters": "F115W",
+            "size": 117576000,
+            "calib_level": 2,
+            "dataRights": "PUBLIC",
+            "type": "S",
+            "productSubGroupDescription": "CAL",
+            "description": "exposure (L2b): 2D calibrated exposure average over integrations",
+            "prvversion": "3.0.0"
+          }
+        ],
+        "native_intermediate": [
+          {
+            "productFilename": "jw02514159001_03201_00002_nrcb1_rate.fits",
+            "dataURI": "mast:JWST/product/jw02514159001_03201_00002_nrcb1_rate.fits",
+            "obs_id": "jw02514159001_03201_00002_nrcb1",
+            "obsID": 198513786,
+            "parent_obsid": 198513786,
+            "filters": "F115W",
+            "size": 83972160,
+            "calib_level": 2,
+            "dataRights": "PUBLIC",
+            "type": "S",
+            "productSubGroupDescription": "RATE",
+            "description": "exposure (L2a): 2D count rate averaged over integrations",
+            "prvversion": "3.0.0"
+          },
+          {
+            "productFilename": "jw02514159001_03201_00002_nrcb1_rateints.fits",
+            "dataURI": "mast:JWST/product/jw02514159001_03201_00002_nrcb1_rateints.fits",
+            "obs_id": "jw02514159001_03201_00002_nrcb1",
+            "obsID": 198513786,
+            "parent_obsid": 198513786,
+            "filters": "F115W",
+            "size": 83977920,
+            "calib_level": 2,
+            "dataRights": "PUBLIC",
+            "type": "S",
+            "productSubGroupDescription": "RATEINTS",
+            "description": "exposure (L2a): 3D countrate per integration",
+            "prvversion": "3.0.0"
+          }
+        ]
+      },
+      "derived_references": [
+        {
+          "productFilename": "jw02514159001_03201_00002_nrcb1_i2d.fits",
+          "dataURI": "mast:JWST/product/jw02514159001_03201_00002_nrcb1_i2d.fits",
+          "obs_id": "jw02514159001_03201_00002_nrcb1",
+          "obsID": 198513786,
+          "parent_obsid": 198513786,
+          "filters": "F115W",
+          "size": 118523520,
+          "calib_level": 2,
+          "dataRights": "PUBLIC",
+          "type": "S",
+          "productSubGroupDescription": "I2D",
+          "description": "exposure/target (L2b/L3): rectified 2D image",
+          "prvversion": "3.0.0"
+        }
+      ],
+      "verified_native": false,
+      "header_wcs_detector_calibration_verified": false,
+      "child_footprint_in_frozen_census": true,
+      "primary_native_calibrated_product": {
+        "productFilename": "jw02514159001_03201_00002_nrcb1_cal.fits",
+        "dataURI": "mast:JWST/product/jw02514159001_03201_00002_nrcb1_cal.fits",
+        "obs_id": "jw02514159001_03201_00002_nrcb1",
+        "obsID": 198513786,
+        "parent_obsid": 198513786,
+        "filters": "F115W",
+        "size": 117576000,
+        "calib_level": 2,
+        "dataRights": "PUBLIC",
+        "type": "S",
+        "productSubGroupDescription": "CAL",
+        "description": "exposure (L2b): 2D calibrated exposure average over integrations",
+        "prvversion": "3.0.0"
+      },
+      "selection_status": "metadata candidate for bounded transfer and header review; not science ready"
+    }
+  ],
+  "planned_primary_transfer_bytes": 285793920,
+  "raw_history_and_reference_variants_are_not_independent_exposures": true,
+  "withheld_recent_association_candidates": [
+    {
+      "parent_obsid": 233289286,
+      "instrument": "ACS/WFC",
+      "parent_filter": "F606W",
+      "exposure_id_from_metadata": "jffu0ahbq",
+      "variants": {
+        "raw": [
+          {
+            "productFilename": "jffu0ahbq_raw.fits",
+            "dataURI": "mast:HST/product/jffu0ahbq_raw.fits",
+            "obs_id": "jffu0ahbq",
+            "obsID": 233289287,
+            "parent_obsid": 233289286,
+            "filters": "F606W",
+            "size": 34344000,
+            "calib_level": 1,
+            "dataRights": "PUBLIC",
+            "type": "S",
+            "productSubGroupDescription": "RAW",
+            "description": "DADS RAW file - Raw exposure COS/NICMOS/STIS/WFC3/ACS",
+            "prvversion": null
+          }
+        ],
+        "native_calibrated": [
+          {
+            "productFilename": "jffu0ahbq_flc.fits",
+            "dataURI": "mast:HST/product/jffu0ahbq_flc.fits",
+            "obs_id": "jffu0ahbq",
+            "obsID": 233289287,
+            "parent_obsid": 233289286,
+            "filters": "F606W",
+            "size": 168439680,
+            "calib_level": 2,
+            "dataRights": "PUBLIC",
+            "type": "S",
+            "productSubGroupDescription": "FLC",
+            "description": "DADS FLC file - CTE-corrected calibrated exposure ACS/WFC3",
+            "prvversion": "10.4.1 (08-Aug-2025)"
+          },
+          {
+            "productFilename": "jffu0ahbq_flt.fits",
+            "dataURI": "mast:HST/product/jffu0ahbq_flt.fits",
+            "obs_id": "jffu0ahbq",
+            "obsID": 233289287,
+            "parent_obsid": 233289286,
+            "filters": "F606W",
+            "size": 168431040,
+            "calib_level": 2,
+            "dataRights": "PUBLIC",
+            "type": "S",
+            "productSubGroupDescription": "FLT",
+            "description": "DADS FLT file - Calibrated exposure ACS/WFC3/STIS/COS",
+            "prvversion": "10.4.1 (08-Aug-2025)"
+          }
+        ],
+        "native_intermediate": []
+      },
+      "derived_references": [
+        {
+          "productFilename": "jffu0a010_drc.fits",
+          "dataURI": "mast:HST/product/jffu0a010_drc.fits",
+          "obs_id": "jffu0a010",
+          "obsID": 233289286,
+          "parent_obsid": 233289286,
+          "filters": "F606W",
+          "size": 439220160,
+          "calib_level": 3,
+          "dataRights": "PUBLIC",
+          "type": "D",
+          "productSubGroupDescription": "DRC",
+          "description": "DADS DRC file - CTE-corrected calibrated combined image ACS/WFC3",
+          "prvversion": "DrizzlePac 3.11.0"
+        },
+        {
+          "productFilename": "jffu0a010_drz.fits",
+          "dataURI": "mast:HST/product/jffu0a010_drz.fits",
+          "obs_id": "jffu0a010",
+          "obsID": 233289286,
+          "parent_obsid": 233289286,
+          "filters": "F606W",
+          "size": 439217280,
+          "calib_level": 3,
+          "dataRights": "PUBLIC",
+          "type": "D",
+          "productSubGroupDescription": "DRZ",
+          "description": "DADS DRZ file - Calibrated combined image ACS/WFC3/WFPC2/STIS",
+          "prvversion": "DrizzlePac 3.11.0"
+        }
+      ],
+      "verified_native": false,
+      "header_wcs_detector_calibration_verified": false,
+      "child_footprint_in_frozen_census": false,
+      "selection_status": "withheld recent association candidate",
+      "withheld_reason": "Child detector footprints and header/WCS lineage unverified"
+    },
+    {
+      "parent_obsid": 400697194,
+      "instrument": "NIRCAM/IMAGE",
+      "parent_filter": "F210M",
+      "exposure_id_from_metadata": "jw07814003001_08201_00001_nrca1",
+      "variants": {
+        "raw": [
+          {
+            "productFilename": "jw07814003001_08201_00001_nrca1_uncal.fits",
+            "dataURI": "mast:JWST/product/jw07814003001_08201_00001_nrca1_uncal.fits",
+            "obs_id": "jw07814003001_08201_00001_nrca1",
+            "obsID": 393380814,
+            "parent_obsid": 400697194,
+            "filters": "F210M",
+            "size": 58780800,
+            "calib_level": 1,
+            "dataRights": "PUBLIC",
+            "type": "S",
+            "productSubGroupDescription": "UNCAL",
+            "description": "exposure (L1b): Uncalibrated 4D exposure data",
+            "prvversion": "3.0.0"
+          }
+        ],
+        "native_calibrated": [
+          {
+            "productFilename": "jw07814003001_08201_00001_nrca1_cal.fits",
+            "dataURI": "mast:JWST/product/jw07814003001_08201_00001_nrca1_cal.fits",
+            "obs_id": "jw07814003001_08201_00001_nrca1",
+            "obsID": 393380814,
+            "parent_obsid": 400697194,
+            "filters": "F210M",
+            "size": 117576000,
+            "calib_level": 2,
+            "dataRights": "PUBLIC",
+            "type": "S",
+            "productSubGroupDescription": "CAL",
+            "description": "exposure (L2b): 2D calibrated exposure average over integrations",
+            "prvversion": "3.0.0"
+          }
+        ],
+        "native_intermediate": [
+          {
+            "productFilename": "jw07814003001_08201_00001_nrca1_rate.fits",
+            "dataURI": "mast:JWST/product/jw07814003001_08201_00001_nrca1_rate.fits",
+            "obs_id": "jw07814003001_08201_00001_nrca1",
+            "obsID": 393380814,
+            "parent_obsid": 400697194,
+            "filters": "F210M",
+            "size": 83972160,
+            "calib_level": 2,
+            "dataRights": "PUBLIC",
+            "type": "S",
+            "productSubGroupDescription": "RATE",
+            "description": "exposure (L2a): 2D count rate averaged over integrations",
+            "prvversion": "3.0.0"
+          },
+          {
+            "productFilename": "jw07814003001_08201_00001_nrca1_rateints.fits",
+            "dataURI": "mast:JWST/product/jw07814003001_08201_00001_nrca1_rateints.fits",
+            "obs_id": "jw07814003001_08201_00001_nrca1",
+            "obsID": 393380814,
+            "parent_obsid": 400697194,
+            "filters": "F210M",
+            "size": 83977920,
+            "calib_level": 2,
+            "dataRights": "PUBLIC",
+            "type": "S",
+            "productSubGroupDescription": "RATEINTS",
+            "description": "exposure (L2a): 3D countrate per integration",
+            "prvversion": "3.0.0"
+          }
+        ]
+      },
+      "derived_references": [
+        {
+          "productFilename": "jw07814003001_08201_00001_nrca1_i2d.fits",
+          "dataURI": "mast:JWST/product/jw07814003001_08201_00001_nrca1_i2d.fits",
+          "obs_id": "jw07814003001_08201_00001_nrca1",
+          "obsID": 393380814,
+          "parent_obsid": 400697194,
+          "filters": "F210M",
+          "size": 118704960,
+          "calib_level": 2,
+          "dataRights": "PUBLIC",
+          "type": "S",
+          "productSubGroupDescription": "I2D",
+          "description": "exposure/target (L2b/L3): rectified 2D image",
+          "prvversion": "3.0.0"
+        }
+      ],
+      "verified_native": false,
+      "header_wcs_detector_calibration_verified": false,
+      "child_footprint_in_frozen_census": false,
+      "selection_status": "withheld recent association candidate",
+      "withheld_reason": "Child detector footprints and header/WCS lineage unverified; product query capped at 2000 of 8070 rows"
+    }
+  ],
+  "cfht_frozen_relationships": [
+    {
+      "role": "CaHK representative",
+      "observationID": "2241196",
+      "filter": "CaHK.MP9303",
+      "planes": [
+        {
+          "observationID": "2241196",
+          "obsID": "00000000-0000-0000-e435-01610e670b6a",
+          "collection": "CFHT",
+          "instrument_name": "MegaPrime",
+          "algorithm_name": "exposure",
+          "intent": "science",
+          "type": "OBJECT",
+          "proposal_id": "17BO54",
+          "target_name": "COSMOS-HIZELS",
+          "planeID": "00000000-0000-0000-e435-01610e671a35",
+          "productID": "2241196o",
+          "calibrationLevel": "1",
+          "dataProductType": "image",
+          "dataRelease": "2019-02-28T00:00:00.000",
+          "dataReadGroups": "ivo://cadc.nrc.ca/gms?CADC ivo://cadc.nrc.ca/gms?CFHT-17BO54 ivo://cadc.nrc.ca/gms?CFHT-Staff",
+          "position_bounds": "polygon 149.61265342247643 1.831225892083026 149.50169681310223 2.0906017536708674 149.50014040555732 2.5702897985918867 149.60893141563858 2.829174295800385 150.59168344227945 2.832286761759761 150.70286148840862 2.572902858676116 150.70454336176178 2.0935925838765996 150.5957427683114 1.834631682034086",
+          "time_bounds_lower": "58137.5095392",
+          "time_bounds_upper": "58137.516484871296",
+          "time_exposure": "600.1059999999999",
+          "energy_bandpassName": "CaHK.MP9303",
+          "provenance_name": "ELIXIR",
+          "provenance_version": "",
+          "provenance_inputs": "",
+          "candidate_assessment": {
+            "classification": "native_exposure_candidate",
+            "verified_native": false,
+            "reason": "intent, product type, calibration level and algorithm only; verify headers and provenance"
+          }
+        },
+        {
+          "observationID": "2241196",
+          "obsID": "00000000-0000-0000-e435-01610e670b6a",
+          "collection": "CFHT",
+          "instrument_name": "MegaPrime",
+          "algorithm_name": "exposure",
+          "intent": "science",
+          "type": "OBJECT",
+          "proposal_id": "17BO54",
+          "target_name": "COSMOS-HIZELS",
+          "planeID": "00000000-0000-0000-c65e-016153525185",
+          "productID": "2241196p",
+          "calibrationLevel": "2",
+          "dataProductType": "image",
+          "dataRelease": "2019-02-28T00:00:00.000",
+          "dataReadGroups": "ivo://cadc.nrc.ca/gms?CADC ivo://cadc.nrc.ca/gms?CFHT-17BO54 ivo://cadc.nrc.ca/gms?CFHT-Staff",
+          "position_bounds": "polygon 149.61132865881797 1.8323133083195131 149.49976401283 2.089758889257155 149.49516911380977 2.565931820440298 149.6047274036666 2.826671053833664 150.58419252490864 2.8333891999011342 150.69582160320277 2.5757436475176547 150.6990306843328 2.0979003417874793 150.59015751215628 1.8388852297957214",
+          "time_bounds_lower": "58137.5095392",
+          "time_bounds_upper": "58137.516484871296",
+          "time_exposure": "600.1059999999999",
+          "energy_bandpassName": "CaHK.MP9303",
+          "provenance_name": "ELIXIR",
+          "provenance_version": "2.0",
+          "provenance_inputs": "caom:CFHT/2241196/2241196o",
+          "candidate_assessment": {
+            "classification": "native_exposure_candidate",
+            "verified_native": false,
+            "reason": "intent, product type, calibration level and algorithm only; verify headers and provenance"
+          }
+        }
+      ],
+      "raw_processed_relationship": "Shared observation; processed provenance_inputs explicitly names the raw plane",
+      "recorded_planes_contain_pilot_center": true,
+      "artifact_uris": [],
+      "artifact_size_bytes": null,
+      "artifact_and_ccd_lineage_verified": false,
+      "remaining_gate": "Resolve actual public artifact URIs/bytes and inspect per-CCD header/WCS/calibration before transfer selection"
+    },
+    {
+      "role": "broadband u alternative",
+      "observationID": "1891408",
+      "filter": "u.MP9302",
+      "planes": [
+        {
+          "observationID": "1891408",
+          "obsID": "00000000-0000-0000-2099-0152a6bc92c2",
+          "collection": "CFHT",
+          "instrument_name": "MegaPrime",
+          "algorithm_name": "exposure",
+          "intent": "science",
+          "type": "OBJECT",
+          "proposal_id": "15BF11",
+          "target_name": "ECOSMOS_C",
+          "planeID": "00000000-0000-0000-2099-0152a6bc9775",
+          "productID": "1891408o",
+          "calibrationLevel": "1",
+          "dataProductType": "image",
+          "dataRelease": "2017-08-31T00:00:00.000",
+          "dataReadGroups": "",
+          "position_bounds": "polygon 149.6279719898339 1.7234798250432704 149.51702697263028 1.9828576713830586 149.51548016265184 2.4625457469247607 149.6242663821528 2.721428288659723 150.6069287725115 2.7245406932549656 150.7181017968966 2.4651587790204985 150.71979302131413 1.9858485375158068 150.61100391371463 1.7268856791401532",
+          "time_bounds_lower": "57421.4311114",
+          "time_bounds_upper": "57421.43805687454",
+          "time_exposure": "600.089",
+          "energy_bandpassName": "u.MP9302",
+          "provenance_name": "ELIXIR",
+          "provenance_version": "",
+          "provenance_inputs": "",
+          "candidate_assessment": {
+            "classification": "native_exposure_candidate",
+            "verified_native": false,
+            "reason": "intent, product type, calibration level and algorithm only; verify headers and provenance"
+          }
+        },
+        {
+          "observationID": "1891408",
+          "obsID": "00000000-0000-0000-2099-0152a6bc92c2",
+          "collection": "CFHT",
+          "instrument_name": "MegaPrime",
+          "algorithm_name": "exposure",
+          "intent": "science",
+          "type": "OBJECT",
+          "proposal_id": "15BF11",
+          "target_name": "ECOSMOS_C",
+          "planeID": "00000000-0000-0000-92eb-015560352afa",
+          "productID": "1891408p",
+          "calibrationLevel": "2",
+          "dataProductType": "image",
+          "dataRelease": "2017-08-31T00:00:00.000",
+          "dataReadGroups": "",
+          "position_bounds": "polygon 149.62742224373235 1.7280268471888576 149.51629309793256 1.9855395174600687 149.51287066536128 2.4633758699953745 149.6217032632516 2.72331762288826 150.60102559777278 2.7285171101388954 150.71318974590184 2.471405516762303 150.71517724752374 1.9935239358377288 150.60554345233544 1.7331900758155143",
+          "time_bounds_lower": "57421.4311114",
+          "time_bounds_upper": "57421.43805687454",
+          "time_exposure": "600.089",
+          "energy_bandpassName": "u.MP9302",
+          "provenance_name": "ELIXIR",
+          "provenance_version": "2.0",
+          "provenance_inputs": "caom:CFHT/1891408/1891408o",
+          "candidate_assessment": {
+            "classification": "native_exposure_candidate",
+            "verified_native": false,
+            "reason": "intent, product type, calibration level and algorithm only; verify headers and provenance"
+          }
+        }
+      ],
+      "raw_processed_relationship": "Shared observation; processed provenance_inputs explicitly names the raw plane",
+      "recorded_planes_contain_pilot_center": true,
+      "artifact_uris": [],
+      "artifact_size_bytes": null,
+      "artifact_and_ccd_lineage_verified": false,
+      "remaining_gate": "Resolve actual public artifact URIs/bytes and inspect per-CCD header/WCS/calibration before transfer selection"
+    }
+  ],
+  "remaining_gate": [
+    "Bounded exact-byte transfer followed by Torchfits header/SCI/DQ/ERR inspection; no transfer performed here.",
+    "Verify WCS, individual detector footprints/gaps, units, exposure timing, variance and calibration lineage before science runs.",
+    "Retain original calibrated/raw relationships; do not train on resampled references or count calibration variants as independent observations.",
+    "Recent NIRCam association query is incomplete; selected child is a lineage-review example, not an approved spatial/science input.",
+    "No subject execution occurred in the harness environment; bounded metadata geometry checks used the current installed subject in the torchsky Pixi test environment."
+  ]
+}

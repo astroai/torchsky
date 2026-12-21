@@ -1,0 +1,20 @@
+{
+  "protocol_id": "first-acs-native-fit-v1",
+  "training_ready": false,
+  "input": {"path": "/private/tmp/cosmos-native-inspection/jdxf52o3q_flc.fits", "bytes": 168217920, "sha256": "5626479a26b03af878e939c511e07953fd3519c94cf52eabb8b92b32f8484311"},
+  "planes": {"EXTVER": 2, "EXTNAME": ["SCI", "ERR", "DQ"], "CCDCHIP": 1, "BUNIT": "ELECTRONS"},
+  "roi_xy_halfopen": [1791, 1100, 2303, 1612],
+  "coordinates": "zero-based integer native detector pixel centers; x,y order; no resampling or crop normalization",
+  "working_noise": "fixed diagonal ERR squared, provisional and unvalidated for FLC CTE correlations",
+  "engineering_keep": "DQ==0 and finite SCI/ERR and ERR>0; this is not a science keep-mask",
+  "fold": "training: (global_x+2*global_y)%5!=0; audit: remainder; audit pixels excluded from proposals and fits",
+  "proposal": {"family": "unit-integrated axis-aligned Gaussian sigma=1 pixel", "support": [9, 9], "background": "one inverse-variance weighted flat fit to ROI training pixels", "score": "correlate(weight*(data-background), g)/sqrt(correlate(weight,g*g))", "strict_local_max_window": 25, "stamp_margin": 10, "rank_count": 6, "tie_order": "descending score then ascending global y,x", "population": "compact candidates, unconfirmed star identities; all ranked candidates retained including failures"},
+  "stamp_shape": [21, 21],
+  "model": "production profile_native_star with GaussianPixelResponse; signed flux plus affine background profiled by weighted QR on training pixels only; x/y background offsets relative to proposal peak",
+  "nonlinear": {"parameters": ["centroid_x", "centroid_y", "log_sigma_x", "log_sigma_y"], "initial_centroid": "proposal peak", "initial_sigma": [1.0, 1.0], "centroid_bounds": "initial peak +/-2 detector pixels", "sigma_bounds": [0.3, 5.0], "optimizer": "scipy L-BFGS-B with torch float64 CPU gradients", "objective": "0.5*training_chi2/n_training", "maxiter": 200, "maxls": 30, "gtol": 1e-7, "ftol": 1e-12},
+  "baseline": "inverse-variance affine background-only fit on training pixels; predict audit pixels without refit",
+  "selftest": {"truth_centroid_offset": [0.23, -0.31], "truth_sigma": [1.17, 0.86], "truth_flux": 5000.0, "truth_background": [8.0, 0.02, -0.03], "centroid_sigma_atol": 0.00001, "linear_atol": 0.001, "audit_perturbation": "add 100000 plus seeded normal*10000 on audit SCI only; proposals and nonlinear/linear fits must remain identical"},
+  "parity": {"response": "independent scipy.special.ndtr unit-pixel CDF difference; absolute tolerance 2e-15", "linear": "independent scipy.linalg.lstsq whitened final design; rtol=1e-9, atol=1e-7"},
+  "report": "counts, fitted centroid/width/flux/affine background, conditional linear covariance, response retained on whole footprint and training pixels, optimizer status/actual gradient/bound hits, training/audit chi2 and raw/standardized residual mean/RMS, audit background-only comparison, actual source/input/protocol/array hashes and installed subject identity",
+  "limits": ["single exposure and bounded ROI", "engineering Gaussian family only; not a calibrated ACS ePSF", "candidate selection, FLC CTE/ERR covariance, calibration and nonlinear parameter uncertainty unvalidated", "conditional linear covariance excludes nonlinear, selection and calibration uncertainty", "audit pixels correlated; no coverage, FDR, SNR, SOTA or training-ready claim", "independent Gaussian/linear parity only; no legacy PSF comparator claim"]
+}

@@ -1,0 +1,761 @@
+{
+  "recorded_at_utc": "2026-10-14T13:49:34.285992+00:00",
+  "scope": "One already verified native processed u exposure; official documentation and bounded metadata; actual static mask and 25-pixel flat cutout; no likelihood/fit.",
+  "science_uri": "cadc:CFHT/1891408p.fits.fz",
+  "science_sha256": "0016341399afa8608487bf9b868da22dc9609f3866ac8668d37a24043b11ce31",
+  "original_inspection_unchanged": true,
+  "training_ready": false,
+  "likelihood_ready": false,
+  "subject": {
+    "torchfits_import_path": "/Users/fabbros/src/astroai/torchsky/.pixi/envs/test/lib/python3.13/site-packages/torchfits/__init__.py",
+    "torchfits_version": "1.0.0",
+    "torchsky_import_path": "/Users/fabbros/src/astroai/torchsky/src/torchsky/__init__.py",
+    "subject_checkout_dirty": true
+  },
+  "checkout_base_commit": "e0d023b362717b5cd3f1a63cb17ee48679a559cd",
+  "checkout_identity_limit": "Dirty editable subject; base commit does not identify the installed implementation. No production computation beyond previously recorded WCS and public Torchfits reads.",
+  "verified_facts": {
+    "physical_output_unit": "Elixir processed ADU (DN); not ADU/s, electron counts, or calibrated spectral flux. BUNIT is absent in the actual product; identification combines its Elixir processing history with official CFHT output semantics.",
+    "encoding": {
+      "bscale": 1.31,
+      "bzero": 42826.52,
+      "decoded_by": "Public Torchfits read_subset applies physical scaling once; do not reapply BSCALE/BZERO.",
+      "sample_lattice_max_absolute_error_adu": 7.324222497118172e-06,
+      "sample_lattice_tolerance_adu": 2e-05,
+      "lattice_scope": "Previously read 25 Float32 physical values are consistent with this encoding; rounding/quantization are not a validated uncertainty law."
+    },
+    "photometry": {
+      "PHOT_C": 25.156,
+      "PHOT_CS": 0.0078,
+      "PHOT_NS": 37893,
+      "PHOT_NM": 120,
+      "PHOT_C0": 25.42,
+      "PHOT_X": -0.232,
+      "PHOT_DX": 0.0,
+      "PHOT_K": -0.35,
+      "PHOT_C1": "u_SNLS",
+      "PHOT_C2": "g_SNLS",
+      "exptime_s": 600.089,
+      "airmass": 1.1,
+      "header_equation": "m=-2.5 log10(DN)+2.5 log10(EXPTIME); M=m+PHOT_C+PHOT_K*(AIRMASS-1)+PHOT_X*(u_SNLS-g_SNLS-PHOT_DX)",
+      "color_independent_zero_point": 25.121,
+      "color_term_coefficient": -0.232,
+      "reference_system": "SNLS, as explicitly named by PHOT_C1/PHOT_C2 and official post-2015A documentation",
+      "meaning": "DN is a measured object signal after appropriate background handling; no magnitudes calculated from individual sky-containing crop pixels.",
+      "photometric_sky_verified": false,
+      "source_color_available": false
+    },
+    "static_mask": {
+      "uri": "test.mask.0.40.00.fits.fz",
+      "bytes": 11384640,
+      "archive_md5_match": true,
+      "sha256": "3d2b0c7ee24544f0416983a45201bdf382c31760ae2c9408475746d39679102a",
+      "matching_ccd": "ccd22",
+      "hdu_index": 23,
+      "shape_yx": [
+        4644,
+        2112
+      ],
+      "alignment_evidence": "Science IMRED_MK/HISTORY selects this exact file[ccd22]; same EXTNAME/array shape; sampled overscan=0 and active-edge=1. Mask DATASEC/DETSEC are [0:0,0:0], so no mask WCS or detector-position header claim.",
+      "applied_semantics": "Header and history specify multiplicative binary mask; 0 removes a pixel and 1 retains it.",
+      "pilot_crop_all_retained": true,
+      "pilot_bounds_xy_half_open": [
+        1016,
+        4198,
+        1021,
+        4203
+      ],
+      "limits": "Static mask does not certify transient cosmic rays, satellite tracks, saturation recovery, blooming or contemporaneous image quality."
+    },
+    "flat": {
+      "source_uri": "cadc:CFHT/15Bm09.flat.u3.40.01.fits.fz",
+      "cutout_fits1": "[23][1017:1021,4199:4203]",
+      "cutout_bytes": 51840,
+      "cli_cutout_sha256": "9285d57ffd3fafa2b4a928b1d2adda7c41f0012a8b860c8b12a88d86084d7538",
+      "http_cutout_sha256": "d8d3d0a797031fc5ee97b6ee118c2edf07378b51e038b3bf63c630d1035863d2",
+      "repeated_cutout_pixels_exactly_equal": true,
+      "full_archive_file_downloaded": false,
+      "full_archive_checksum_verified": false,
+      "ccdname": "8351-11-5",
+      "detsec_matches_science": true,
+      "values": [
+        [
+          0.7447000741958618,
+          0.7385000586509705,
+          0.7429000735282898,
+          0.7339000701904297,
+          0.7422000765800476
+        ],
+        [
+          0.7450000643730164,
+          0.7407000660896301,
+          0.7354000806808472,
+          0.7345000505447388,
+          0.7343000769615173
+        ],
+        [
+          0.7399000525474548,
+          0.7423000931739807,
+          0.7395000457763672,
+          0.7404000759124756,
+          0.7399000525474548
+        ],
+        [
+          0.7444000840187073,
+          0.7309000492095947,
+          0.7445001006126404,
+          0.7306000590324402,
+          0.7396000623703003
+        ],
+        [
+          0.7224000692367554,
+          0.7373000979423523,
+          0.7279000878334045,
+          0.7368000745773315,
+          0.7353000640869141
+        ]
+      ],
+      "min": 0.7224000692367554,
+      "max": 0.7450000643730164,
+      "imcmb_ni": 47,
+      "flatscal": 1.3142920814,
+      "variance_extension_returned": false,
+      "cutout_scope": "One calibration image cutout, not a complete census of the flat file HDUs."
+    },
+    "noise_header_cards": [
+      {
+        "keyword": "SATURATE",
+        "value": 86032,
+        "comment": "Pixel saturation level (ADU)"
+      },
+      {
+        "keyword": "GAIN",
+        "value": 1.2516,
+        "comment": "Converting gain (e-/ADU)"
+      },
+      {
+        "keyword": "GAINA",
+        "value": 1.2478,
+        "comment": "Converting gain of A amplifier (e-/ADU)"
+      },
+      {
+        "keyword": "GAINB",
+        "value": 1.2554,
+        "comment": "Converting gain of B amplifier (e-/ADU)"
+      },
+      {
+        "keyword": "RDNOISE",
+        "value": 3,
+        "comment": "Read noise (electrons) = Average [A,B] amps"
+      },
+      {
+        "keyword": "RDNOISEA",
+        "value": 3,
+        "comment": "Read noise (electrons) A amplifier"
+      },
+      {
+        "keyword": "RDNOISEB",
+        "value": 4,
+        "comment": "Read noise (electrons) B amplifier"
+      }
+    ],
+    "attached_fits_artifacts": [
+      "cadc:CFHT/1891408o.fits.fz",
+      "cadc:CFHT/1891408p.fits.fz"
+    ],
+    "attached_uncertainty_artifact_found": false,
+    "attached_artifact_scope": "All eight CAOM Artifact rows of observation CFHT/1891408; six are JPEG previews/thumbnails. This is not global absence evidence.",
+    "native_support_from_prior_inspection": {
+      "ccd": "ccd22",
+      "xy_origin0": [
+        1018.4226569546273,
+        4200.337839352916
+      ],
+      "icrs_pilot_point": [
+        150.116321,
+        2.20583
+      ],
+      "frame_conversion": "Astropy SkyCoord ICRS to FK5(J2000) reference conversion before native/Astropy numeric WCS; no implicit equality of frames."
+    }
+  },
+  "inferences_not_adopted_as_likelihood": {
+    "global_gain_scaling_consistency": {
+      "processed_gaina": 1.2478,
+      "flat_flatscal": 1.3142920814,
+      "product": 1.6399736591709202,
+      "flat_header_input_gaina": 1.64,
+      "interpretation": "Consistent with documented reference flat scaling of the CCD gain; actual raw science gain has not been read or independently certified."
+    },
+    "conditional_noise_algebra": "If y=(x-b)/f with verified input gain g0 and read noise R, then V_photon(y)=mu_y/(g0*f) and V_read(y)=R^2/(g0^2*f^2). This assumes a nonnegative source+sky mean and excludes detrend uncertainty/covariance and quantization. No variance or likelihood values were computed.",
+    "reason_not_use_scalar_header_gain": "The measured flat f varies per pixel. A reference CCD gain is insufficient to certify the local propagated variance."
+  },
+  "open_gates": [
+    "Contemporaneous transparency/QSO/SkyProbe evidence: selected CAOM environment_photometric/seeing/tau are unset and headers have no valid transparency flag; PHOT_C alone does not prove photometric conditions.",
+    "Source-specific SNLS color and independently checked photometric response/background model; no automatic universal AB flux conversion.",
+    "Explicit variance contract, local gain/flat normalization, bias/overscan/flat calibration error, possible covariance and encoding treatment; no attached calibrated uncertainty map.",
+    "Transient defect/quality mask and saturation/cosmic-ray handling beyond static mask plus DATASEC.",
+    "Independent astrometric calibration and instrument PSF/response validation; native/Astropy header parity is not external accuracy."
+  ],
+  "references": [
+    {
+      "observationID": "15Bm09.bias.0.40.00",
+      "instrument_name": "MegaPrime",
+      "productID": "15Bm09.bias.0.40.00",
+      "calibrationLevel": "2",
+      "dataRelease": "2016-02-19T14:17:29.000",
+      "provenance_name": "ELIXIR",
+      "uri": "cadc:CFHT/15Bm09.bias.0.40.00.fits.fz",
+      "contentLength": "115185600",
+      "contentChecksum": "md5:5df31143b5c836997bcd79df6c461e05",
+      "productType": "calibration",
+      "releaseType": "data",
+      "contentRelease": "",
+      "contentReadGroups": "",
+      "part_names": [
+        "0",
+        "1",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "2",
+        "20",
+        "21",
+        "22",
+        "23",
+        "24",
+        "25",
+        "26",
+        "27",
+        "28",
+        "29",
+        "3",
+        "30",
+        "31",
+        "32",
+        "33",
+        "34",
+        "35",
+        "36",
+        "37",
+        "38",
+        "39",
+        "4",
+        "40",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "provenance_inputs": "caom:CFHT/1890465/1890465b caom:CFHT/1890466/1890466b caom:CFHT/1890467/1890467b caom:CFHT/1890468/1890468b caom:CFHT/1890469/1890469b caom:CFHT/1890470/1890470b caom:CFHT/1890471/1890471b caom:CFHT/1890472/1890472b caom:CFHT/1890473/1890473b caom:CFHT/1890685/1890685b caom:CFHT/1890686/1890686b caom:CFHT/1890687/1890687b caom:CFHT/1890688/1890688b caom:CFHT/1890689/1890689b caom:CFHT/1890690/1890690b caom:CFHT/1890691/1890691b caom:CFHT/1890692/1890692b caom:CFHT/1890693/1890693b caom:CFHT/1892250/1892250b caom:CFHT/1892251/1892251b caom:CFHT/1892252/1892252b caom:CFHT/1892253/1892253b caom:CFHT/1892254/1892254b caom:CFHT/1892255/1892255b caom:CFHT/1892256/1892256b caom:CFHT/1892257/1892257b caom:CFHT/1892258/1892258b caom:CFHT/1892367/1892367b caom:CFHT/1892368/1892368b caom:CFHT/1892369/1892369b caom:CFHT/1892370/1892370b",
+      "public_by_release_metadata": true,
+      "rights_rule": "Unset Artifact.contentRelease inherits Plane.dataRelease for releaseType=data; no read groups recorded."
+    },
+    {
+      "observationID": "15Bm09.flat.u3.40.01",
+      "instrument_name": "MegaPrime",
+      "productID": "15Bm09.flat.u3.40.01",
+      "calibrationLevel": "2",
+      "dataRelease": "2016-02-22T11:03:32.000",
+      "provenance_name": "ELIXIR",
+      "uri": "cadc:CFHT/15Bm09.flat.u3.40.01.fits.fz",
+      "contentLength": "435026880",
+      "contentChecksum": "md5:cb1aa648bf2004f3ed9c8ad865bd6f1b",
+      "productType": "calibration",
+      "releaseType": "data",
+      "contentRelease": "",
+      "contentReadGroups": "",
+      "part_names": [
+        "0",
+        "1",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "2",
+        "20",
+        "21",
+        "22",
+        "23",
+        "24",
+        "25",
+        "26",
+        "27",
+        "28",
+        "29",
+        "3",
+        "30",
+        "31",
+        "32",
+        "33",
+        "34",
+        "35",
+        "36",
+        "37",
+        "38",
+        "39",
+        "4",
+        "40",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "provenance_inputs": "caom:CFHT/1891020/1891020f caom:CFHT/1891021/1891021f caom:CFHT/1891022/1891022f caom:CFHT/1891023/1891023f caom:CFHT/1891024/1891024f caom:CFHT/1891025/1891025f caom:CFHT/1891026/1891026f caom:CFHT/1891027/1891027f caom:CFHT/1891028/1891028f caom:CFHT/1891254/1891254f caom:CFHT/1891255/1891255f caom:CFHT/1891256/1891256f caom:CFHT/1891257/1891257f caom:CFHT/1891258/1891258f caom:CFHT/1891259/1891259f caom:CFHT/1891260/1891260f caom:CFHT/1891261/1891261f caom:CFHT/1891484/1891484f caom:CFHT/1891485/1891485f caom:CFHT/1891486/1891486f caom:CFHT/1891487/1891487f caom:CFHT/1891488/1891488f caom:CFHT/1891489/1891489f caom:CFHT/1891490/1891490f caom:CFHT/1891491/1891491f caom:CFHT/1891492/1891492f caom:CFHT/1891493/1891493f caom:CFHT/1891494/1891494f caom:CFHT/1891495/1891495f caom:CFHT/1891651/1891651f caom:CFHT/1891652/1891652f caom:CFHT/1892667/1892667f caom:CFHT/1892668/1892668f caom:CFHT/1892669/1892669f caom:CFHT/1892670/1892670f caom:CFHT/1893505/1893505f caom:CFHT/1893506/1893506f caom:CFHT/1893507/1893507f caom:CFHT/1893508/1893508f caom:CFHT/1894090/1894090f caom:CFHT/1894091/1894091f caom:CFHT/1894092/1894092f caom:CFHT/1894093/1894093f caom:CFHT/1894094/1894094f caom:CFHT/1894095/1894095f caom:CFHT/1894096/1894096f caom:CFHT/1894098/1894098f",
+      "public_by_release_metadata": true,
+      "rights_rule": "Unset Artifact.contentRelease inherits Plane.dataRelease for releaseType=data; no read groups recorded."
+    },
+    {
+      "observationID": "test.mask.0.40.00",
+      "instrument_name": "MegaPrime",
+      "productID": "test.mask.0.40.00",
+      "calibrationLevel": "2",
+      "dataRelease": "2010-02-03T23:08:34.000",
+      "provenance_name": "ELIXIR",
+      "uri": "cadc:CFHT/test.mask.0.40.00.fits.fz",
+      "contentLength": "11384640",
+      "contentChecksum": "md5:96603f9ba9a7fcd08242741e61e4b985",
+      "productType": "calibration",
+      "releaseType": "data",
+      "contentRelease": "",
+      "contentReadGroups": "",
+      "part_names": [
+        "0",
+        "1",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "2",
+        "20",
+        "21",
+        "22",
+        "23",
+        "24",
+        "25",
+        "26",
+        "27",
+        "28",
+        "29",
+        "3",
+        "30",
+        "31",
+        "32",
+        "33",
+        "34",
+        "35",
+        "36",
+        "37",
+        "38",
+        "39",
+        "4",
+        "40",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "provenance_inputs": "caom:CFHT/2003A.mask.0.00.0/2003A.mask.0.00.02 caom:CFHT/2003A.mask.0.01.0/2003A.mask.0.01.02 caom:CFHT/2003A.mask.0.02.0/2003A.mask.0.02.02 caom:CFHT/2003A.mask.0.03.0/2003A.mask.0.03.02 caom:CFHT/2003A.mask.0.04.0/2003A.mask.0.04.02 caom:CFHT/2003A.mask.0.05.0/2003A.mask.0.05.02 caom:CFHT/2003A.mask.0.06.0/2003A.mask.0.06.02 caom:CFHT/2003A.mask.0.07.0/2003A.mask.0.07.02 caom:CFHT/2003A.mask.0.08.0/2003A.mask.0.08.02 caom:CFHT/2003A.mask.0.09.0/2003A.mask.0.09.02 caom:CFHT/2003A.mask.0.10.0/2003A.mask.0.10.02 caom:CFHT/2003A.mask.0.11.0/2003A.mask.0.11.02 caom:CFHT/2003A.mask.0.12.0/2003A.mask.0.12.02 caom:CFHT/2003A.mask.0.13.0/2003A.mask.0.13.02 caom:CFHT/2003A.mask.0.14.0/2003A.mask.0.14.02 caom:CFHT/2003A.mask.0.15.0/2003A.mask.0.15.02 caom:CFHT/2003A.mask.0.16.0/2003A.mask.0.16.02 caom:CFHT/2003A.mask.0.17.0/2003A.mask.0.17.02 caom:CFHT/2003A.mask.0.18.0/2003A.mask.0.18.02 caom:CFHT/2003A.mask.0.19.0/2003A.mask.0.19.02 caom:CFHT/2003A.mask.0.20.0/2003A.mask.0.20.02 caom:CFHT/2003A.mask.0.21.0/2003A.mask.0.21.02 caom:CFHT/2003A.mask.0.22.0/2003A.mask.0.22.02 caom:CFHT/2003A.mask.0.23.0/2003A.mask.0.23.02 caom:CFHT/2003A.mask.0.24.0/2003A.mask.0.24.02 caom:CFHT/2003A.mask.0.25.0/2003A.mask.0.25.02 caom:CFHT/2003A.mask.0.26.0/2003A.mask.0.26.02 caom:CFHT/2003A.mask.0.27.0/2003A.mask.0.27.02 caom:CFHT/2003A.mask.0.28.0/2003A.mask.0.28.02 caom:CFHT/2003A.mask.0.29.0/2003A.mask.0.29.02 caom:CFHT/2003A.mask.0.30.0/2003A.mask.0.30.02 caom:CFHT/2003A.mask.0.31.0/2003A.mask.0.31.02 caom:CFHT/2003A.mask.0.32.0/2003A.mask.0.32.02 caom:CFHT/2003A.mask.0.33.0/2003A.mask.0.33.02 caom:CFHT/2003A.mask.0.34.0/2003A.mask.0.34.02 caom:CFHT/2003A.mask.0.35.0/2003A.mask.0.35.02 caom:CFHT/mask3/mask36 caom:CFHT/mask3/mask37 caom:CFHT/mask3/mask38 caom:CFHT/mask3/mask39",
+      "public_by_release_metadata": true,
+      "rights_rule": "Unset Artifact.contentRelease inherits Plane.dataRelease for releaseType=data; no read groups recorded."
+    }
+  ],
+  "query_provenance": {
+    "exact_reference_query": {
+      "queries": [
+        {
+          "requested_at_utc": "2026-10-14T13:30:04.604305+00:00",
+          "received_at_utc": "2026-10-14T13:30:04.821786+00:00",
+          "endpoint": "https://ws.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/argus/sync/xg4gyypuc57wk5xf/run",
+          "request": {
+            "tap_request": {
+              "REQUEST": "doQuery",
+              "LANG": "ADQL",
+              "FORMAT": "votable",
+              "MAXREC": "20",
+              "QUERY": "SELECT uri, contentLength, contentType, contentChecksum, planeID FROM caom2.Artifact WHERE uri IN ('cadc:CFHT/test.mask.0.40.00.fits','cadc:CFHT/test.mask.0.40.00.fits.fz','cadc:CFHT/15Bm09.bias.0.40.00.fits','cadc:CFHT/15Bm09.bias.0.40.00.fits.fz','cadc:CFHT/15Bm09.flat.u3.40.01.fits','cadc:CFHT/15Bm09.flat.u3.40.01.fits.fz')"
+            }
+          },
+          "http_status": 200,
+          "response_sha256": "c94e0de2e1fb3eab4e7c5d88f3453b4ced3b5220e846a09b49e3ada196cc471d"
+        }
+      ],
+      "rows": [
+        {
+          "uri": "cadc:CFHT/15Bm09.bias.0.40.00.fits.fz",
+          "contentLength": "115185600",
+          "contentType": "application/fits",
+          "contentChecksum": "md5:5df31143b5c836997bcd79df6c461e05",
+          "planeID": "00000000-0000-0000-be06-015ef4b387c6"
+        },
+        {
+          "uri": "cadc:CFHT/15Bm09.flat.u3.40.01.fits.fz",
+          "contentLength": "435026880",
+          "contentType": "application/fits",
+          "contentChecksum": "md5:cb1aa648bf2004f3ed9c8ad865bd6f1b",
+          "planeID": "00000000-0000-0000-6ec3-015ef3b2e8bc"
+        },
+        {
+          "uri": "cadc:CFHT/test.mask.0.40.00.fits.fz",
+          "contentLength": "11384640",
+          "contentType": "application/fits",
+          "contentChecksum": "md5:96603f9ba9a7fcd08242741e61e4b985",
+          "planeID": "00000000-0000-0000-e05b-015ca8daff58"
+        }
+      ],
+      "complete": true,
+      "candidate_uris": [
+        "cadc:CFHT/test.mask.0.40.00.fits",
+        "cadc:CFHT/test.mask.0.40.00.fits.fz",
+        "cadc:CFHT/15Bm09.bias.0.40.00.fits",
+        "cadc:CFHT/15Bm09.bias.0.40.00.fits.fz",
+        "cadc:CFHT/15Bm09.flat.u3.40.01.fits",
+        "cadc:CFHT/15Bm09.flat.u3.40.01.fits.fz"
+      ],
+      "scope": "Exact candidate identifiers constructed from actual named .fits references and archive compression suffix; absence does not establish global unavailability."
+    },
+    "reference_rights_queries": [
+      {
+        "requested_at_utc": "2026-10-14T13:33:06.914861+00:00",
+        "received_at_utc": "2026-10-14T13:33:07.200318+00:00",
+        "endpoint": "https://ws.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/argus/sync/m32ti6hjqejr7fjy/run",
+        "request": {
+          "tap_request": {
+            "REQUEST": "doQuery",
+            "LANG": "ADQL",
+            "FORMAT": "votable",
+            "MAXREC": "150",
+            "QUERY": "SELECT o.observationID, o.instrument_name, p.productID, p.calibrationLevel,\np.dataRelease, p.provenance_name, p.provenance_inputs, a.uri, a.contentLength,\na.contentChecksum, a.productType, a.releaseType, a.contentRelease, a.contentReadGroups,\npt.name AS part_name, pt.productType AS part_product_type\nFROM caom2.Observation AS o JOIN caom2.Plane AS p ON o.obsID=p.obsID\nJOIN caom2.Artifact AS a ON a.planeID=p.planeID\nLEFT OUTER JOIN caom2.Part AS pt ON pt.artifactID=a.artifactID\nWHERE a.uri IN ('cadc:CFHT/test.mask.0.40.00.fits.fz',\n'cadc:CFHT/15Bm09.bias.0.40.00.fits.fz', 'cadc:CFHT/15Bm09.flat.u3.40.01.fits.fz')\nORDER BY a.uri, pt.name"
+          }
+        },
+        "http_status": 200,
+        "response_sha256": "2bea6e55e7ccf972ad76d379178527d24ca7f8102c9d4fbd0f29d52816f4b7e2"
+      }
+    ],
+    "selected_observation_artifacts": {
+      "queries": [
+        {
+          "requested_at_utc": "2026-10-14T13:47:19.507947+00:00",
+          "received_at_utc": "2026-10-14T13:47:19.594935+00:00",
+          "endpoint": "https://ws.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/argus/sync/izqt7en7uzxkv2s1/run",
+          "request": {
+            "tap_request": {
+              "REQUEST": "doQuery",
+              "LANG": "ADQL",
+              "FORMAT": "votable",
+              "MAXREC": "50",
+              "QUERY": "SELECT p.productID, p.calibrationLevel, p.dataRelease, a.uri,\na.productType, a.contentType, a.contentLength, a.contentChecksum,\na.releaseType, a.contentRelease, a.contentReadGroups\nFROM caom2.Observation AS o JOIN caom2.Plane AS p ON o.obsID=p.obsID\nJOIN caom2.Artifact AS a ON a.planeID=p.planeID\nWHERE o.collection='CFHT' AND o.observationID='1891408'\nORDER BY p.productID, a.uri"
+            }
+          },
+          "http_status": 200,
+          "response_sha256": "d1da3d94e56dd129313fd7b2b81f4ec165e27a0a4304d3d57dd5cb1bbcbcd5ac"
+        }
+      ],
+      "rows": [
+        {
+          "productID": "1891408o",
+          "calibrationLevel": "1",
+          "dataRelease": "2017-08-31T00:00:00.000",
+          "uri": "cadc:CFHT/1891408o.fits.fz",
+          "productType": "science",
+          "contentType": "application/fits",
+          "contentLength": "301098240",
+          "contentChecksum": "md5:cce44a4476a2583afa2f932d18a5dab2",
+          "releaseType": "data",
+          "contentRelease": "",
+          "contentReadGroups": ""
+        },
+        {
+          "productID": "1891408o",
+          "calibrationLevel": "1",
+          "dataRelease": "2017-08-31T00:00:00.000",
+          "uri": "cadc:CFHT/1891408o_preview_1024.jpg",
+          "productType": "preview",
+          "contentType": "image/jpeg",
+          "contentLength": "41308",
+          "contentChecksum": "md5:4f1e3066d67b50958fe86569f28db885",
+          "releaseType": "data",
+          "contentRelease": "",
+          "contentReadGroups": ""
+        },
+        {
+          "productID": "1891408o",
+          "calibrationLevel": "1",
+          "dataRelease": "2017-08-31T00:00:00.000",
+          "uri": "cadc:CFHT/1891408o_preview_256.jpg",
+          "productType": "thumbnail",
+          "contentType": "image/jpeg",
+          "contentLength": "6179",
+          "contentChecksum": "md5:260259dede9bd079f4665a360f960680",
+          "releaseType": "meta",
+          "contentRelease": "",
+          "contentReadGroups": ""
+        },
+        {
+          "productID": "1891408o",
+          "calibrationLevel": "1",
+          "dataRelease": "2017-08-31T00:00:00.000",
+          "uri": "cadc:CFHT/1891408o_preview_zoom_1024.jpg",
+          "productType": "preview",
+          "contentType": "image/jpeg",
+          "contentLength": "80205",
+          "contentChecksum": "md5:b475a33f74352cd7d2e9177de5c7dc0a",
+          "releaseType": "data",
+          "contentRelease": "",
+          "contentReadGroups": ""
+        },
+        {
+          "productID": "1891408p",
+          "calibrationLevel": "2",
+          "dataRelease": "2017-08-31T00:00:00.000",
+          "uri": "cadc:CFHT/1891408p.fits.fz",
+          "productType": "science",
+          "contentType": "application/fits",
+          "contentLength": "296147520",
+          "contentChecksum": "md5:7bdf27af529f74d83fe205294d111118",
+          "releaseType": "data",
+          "contentRelease": "",
+          "contentReadGroups": ""
+        },
+        {
+          "productID": "1891408p",
+          "calibrationLevel": "2",
+          "dataRelease": "2017-08-31T00:00:00.000",
+          "uri": "cadc:CFHT/1891408p_preview_1024.jpg",
+          "productType": "preview",
+          "contentType": "image/jpeg",
+          "contentLength": "209741",
+          "contentChecksum": "md5:6b0238512905fd09d4e3d8376cea6504",
+          "releaseType": "data",
+          "contentRelease": "",
+          "contentReadGroups": ""
+        },
+        {
+          "productID": "1891408p",
+          "calibrationLevel": "2",
+          "dataRelease": "2017-08-31T00:00:00.000",
+          "uri": "cadc:CFHT/1891408p_preview_256.jpg",
+          "productType": "thumbnail",
+          "contentType": "image/jpeg",
+          "contentLength": "18125",
+          "contentChecksum": "md5:58a6f628444fae5495b87fa5bcbf5e77",
+          "releaseType": "meta",
+          "contentRelease": "",
+          "contentReadGroups": ""
+        },
+        {
+          "productID": "1891408p",
+          "calibrationLevel": "2",
+          "dataRelease": "2017-08-31T00:00:00.000",
+          "uri": "cadc:CFHT/1891408p_preview_zoom_1024.jpg",
+          "productType": "preview",
+          "contentType": "image/jpeg",
+          "contentLength": "285605",
+          "contentChecksum": "md5:3bb9eeac649e3a80bf9c7faee535ec7b",
+          "releaseType": "data",
+          "contentRelease": "",
+          "contentReadGroups": ""
+        }
+      ],
+      "complete": true,
+      "scope": "CAOM artifacts attached to this observation; no claim about products absent from CAOM or global external uncertainty support."
+    },
+    "photometric_conditions": {
+      "queries": [
+        {
+          "requested_at_utc": "2026-10-14T13:29:01.663954+00:00",
+          "received_at_utc": "2026-10-14T13:29:01.924322+00:00",
+          "endpoint": "https://ws.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/argus/sync/yuixb0mbytxl6qyd/run",
+          "request": {
+            "tap_request": {
+              "REQUEST": "doQuery",
+              "LANG": "ADQL",
+              "FORMAT": "votable",
+              "MAXREC": "2",
+              "QUERY": "SELECT o.observationID, o.environment_photometric, o.environment_seeing,\no.environment_tau, o.requirements_flag, p.productID, p.provenance_name,\np.provenance_version, p.provenance_runID, p.provenance_inputs\nFROM caom2.Observation AS o JOIN caom2.Plane AS p ON o.obsID=p.obsID\nWHERE o.collection='CFHT' AND o.observationID='1891408' AND p.productID='1891408p'"
+            }
+          },
+          "http_status": 200,
+          "response_sha256": "eeff30e381c19eb119d5aa33e5ed5efdb88d919ad9fa8f3eb21cb284173bbb70"
+        }
+      ],
+      "rows": [
+        {
+          "observationID": "1891408",
+          "environment_photometric": "",
+          "environment_seeing": "",
+          "environment_tau": "",
+          "requirements_flag": "",
+          "productID": "1891408p",
+          "provenance_name": "ELIXIR",
+          "provenance_version": "2.0",
+          "provenance_runID": "15Bm09",
+          "provenance_inputs": "caom:CFHT/1891408/1891408o"
+        }
+      ],
+      "complete": true
+    },
+    "failed_initial_pattern_search": {
+      "status": "error",
+      "error": "archive transport error: HTTPSConnectionPool(host='ws.cadc-ccda.hia-iha.nrc-cnrc.gc.ca', port=443): Read timed out. (read timeout=70)",
+      "complete": false,
+      "queries": [
+        {
+          "endpoint": "https://ws.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/argus/sync",
+          "request": {
+            "REQUEST": "doQuery",
+            "LANG": "ADQL",
+            "FORMAT": "votable",
+            "MAXREC": "100",
+            "QUERY": "SELECT o.collection, o.observationID, p.productID, p.dataRelease,\na.uri, a.contentLength, a.contentType, a.productType, a.contentRelease\nFROM caom2.Observation AS o JOIN caom2.Plane AS p ON o.obsID=p.obsID\nJOIN caom2.Artifact AS a ON a.planeID=p.planeID\nWHERE o.collection='CFHT' AND (\na.uri LIKE '%test.mask.0.40.00%' OR a.uri LIKE '%15Bm09.bias.0.40.00%'\nOR a.uri LIKE '%15Bm09.flat.u3.40.01%' OR a.uri LIKE '%1891408%weight%'\nOR a.uri LIKE '%1891408%mask%' OR a.uri LIKE '%1891408%variance%')"
+          },
+          "requested_at_utc": "2026-10-14T13:26:56.589417+00:00",
+          "received_at_utc": "2026-10-14T13:28:06.773301+00:00"
+        }
+      ]
+    }
+  },
+  "documentation_provenance": [
+    {
+      "url": "https://www.cfht.hawaii.edu/Instruments/Imaging/Megacam/dataprocessing.html",
+      "requested_at_utc": "2026-10-14T13:26:55.812900+00:00",
+      "received_at_utc": "2026-10-14T13:26:56.365497+00:00",
+      "http_status": 200,
+      "sha256": "b3008c3848bb4dacf3f9d849bbab59fb00e30ef20bee784f59786e18a17f3666",
+      "local_filename": "dataprocessing.html"
+    },
+    {
+      "url": "https://www.cfht.hawaii.edu/Instruments/Imaging/Megacam/megaprimecalibration.html",
+      "requested_at_utc": "2026-10-14T13:26:56.365543+00:00",
+      "received_at_utc": "2026-10-14T13:26:56.458298+00:00",
+      "http_status": 200,
+      "sha256": "ee8c5a3bf490bc2cd61ba65e0cd93fe0a97385ff0246e86ed312df922aca273a",
+      "local_filename": "megaprimecalibration.html"
+    },
+    {
+      "url": "https://www.cfht.hawaii.edu/Instruments/Imaging/Megacam/specsinformation.html",
+      "requested_at_utc": "2026-10-14T13:26:56.458329+00:00",
+      "received_at_utc": "2026-10-14T13:26:56.589368+00:00",
+      "http_status": 200,
+      "sha256": "de00c7ccce428a4e5666d207b8abdde7f5f4eeba33c51c31ba53eae933f75b19",
+      "local_filename": "specsinformation.html"
+    },
+    {
+      "method": "GET",
+      "url": "https://www2.cadc.hia.nrc.gc.ca/en/doc/data/",
+      "params": null,
+      "requested_at_utc": "2026-10-14T13:47:10.077724+00:00",
+      "received_at_utc": "2026-10-14T13:47:10.218523+00:00",
+      "final_url": "https://www2.cadc.hia.nrc.gc.ca/en/doc/data/",
+      "status": 200,
+      "bytes": 45403,
+      "sha256": "e554e4748c071026444d313f6bcf1c0e994f7fae75ec087c9c9faae1f2bf02d9",
+      "headers": {
+        "date": "Wed, 14 Oct 2026 13:47:10 GMT",
+        "server": "Apache/2.4.62 (AlmaLinux)",
+        "accept-ranges": "bytes",
+        "vary": "Origin",
+        "content-language": "en",
+        "content-length": "45403",
+        "content-type": "text/html; charset=UTF-8",
+        "strict-transport-security": "max-age=63072000"
+      },
+      "redirects": []
+    }
+  ],
+  "download_provenance": {
+    "mask_command": [
+      "/Users/fabbros/cadcenv/bin/cadcget",
+      "-o",
+      "/private/tmp/megacam-calibration-investigation/test.mask.0.40.00.fits.fz",
+      "cadc:CFHT/test.mask.0.40.00.fits.fz"
+    ],
+    "mask_completion_file_mtime_utc": "2026-10-14T13:33:37.168000+00:00",
+    "mask_request_start_utc": null,
+    "mask_timing_limit": "cadcget request-start UTC was not captured; completion file timestamp and independently timed public HEAD retained, with full size/MD5/SHA-256 identity.",
+    "mask_availability_head": {
+      "method": "HEAD",
+      "url": "https://ws.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/data/pub/CFHT/test.mask.0.40.00.fits.fz",
+      "params": null,
+      "requested_at_utc": "2026-10-14T13:47:10.218999+00:00",
+      "received_at_utc": "2026-10-14T13:47:14.396414+00:00",
+      "final_url": "https://ws.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/data/pub/CFHT/test.mask.0.40.00.fits.fz",
+      "status": 200,
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "headers": {
+        "server": "OpenCADC/cadc-rest + data-2.0",
+        "x-vo-authenticated": "sfabbro",
+        "digest": "md5=lmA/m6mn/NCCQnQeYeS5hQ==",
+        "last-modified": "Wed, 14 Jun 2017 16:05:39 GMT",
+        "content-length": "11384640",
+        "date": "Wed, 14 Oct 2026 13:47:14 GMT",
+        "strict-transport-security": "max-age=63072000"
+      },
+      "redirects": []
+    },
+    "timed_flat_cutout_get": {
+      "method": "GET",
+      "url": "https://ws.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/data/pub/CFHT/15Bm09.flat.u3.40.01.fits.fz",
+      "params": {
+        "cutout": "[23][1017:1021,4199:4203]"
+      },
+      "requested_at_utc": "2026-10-14T13:47:14.396454+00:00",
+      "received_at_utc": "2026-10-14T13:47:19.507178+00:00",
+      "final_url": "https://ws-sf.canfar.net/minoc/files/dXJpPWNhZGM6Q0ZIVC8xNUJtMDkuZmxhdC51My40MC4wMS5maXRzLmZ6JmdudD1SZWFkR3JhbnQmc3ViPXNmYWJicm8=~rAtA-yOjdjr1S_J-4-Vi5cGJpIQA8BFtMP54R_YpWVF309tIlozjgIoyQG_cmo2E_I1mbuuo04GJ_pGxzz0FecLvLvAL2GoUeR7o5SA07KJxGnAYEzFxXiCPvR94idQTR4zeaT6R5vWv0LJ9NJauAP8p-kBVAUjOsFV8H3FNp5IFZpNt3zXiuEhmarQ2gi4AQS5M9AwiW1X7QHhECQJ0ffKOD0QKqPCtj_ycbScySGKiilFkObs-hjWyil4GZ5t2XVV0HDnALa7aohCEvfFE5HvATqoe0bWkUozm6Z2Z4f0F50JHY2GFt2GNACd7uKlvBFMOjQTiODlf4m87ouzg4-0_9_gIrvuBtBwRicQD3ptwaqpSBQU4Xwc3a1p6cueJmbvLCnqtYO5-26F1In6TIwacluTh6Pu3XYUTvSUuR8oZRoUxDqx_bKDvKGxF3Eg6bbLvPI4sJ0hB_Y-h7TgNvBA5ZLhntDHpt4UfmAd8Hs93oxjMfEnbjJeAqQHyUCHAWwEQeCzftfFew5OVYO77xeNtcPrEHqlHla7OSDnRUMjgok5dIy-8ozBHAurtURIxmj1jJkq7bZsG6NGoFdvwaB1l4inJhCHdwqDUbBOZ3o_aMo5jKB54cyJTdslG6eCAT88vCVkqSpKJZm_eELOl2zqloIfotxthFNwocVcXguU=/cadc:CFHT/15Bm09.flat.u3.40.01.fits.fz?SUB=%5B23%5D%5B1017%3A1021%2C4199%3A4203%5D",
+      "status": 200,
+      "bytes": 51840,
+      "sha256": "d8d3d0a797031fc5ee97b6ee118c2edf07378b51e038b3bf63c630d1035863d2",
+      "headers": {
+        "server": "OpenCADC/cadc-rest + storage-inventory/minoc-1.0",
+        "x-vo-authenticated": "sfabbro",
+        "content-disposition": "inline; filename=\"15Bm09.flat.u3.40.01.fits.23__1017_1021_4199_4203.fits\"",
+        "content-type": "application/fits",
+        "transfer-encoding": "chunked",
+        "date": "Wed, 14 Oct 2026 13:47:19 GMT"
+      },
+      "redirects": [
+        {
+          "status": 303,
+          "url": "https://ws.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/data/pub/CFHT/15Bm09.flat.u3.40.01.fits.fz?cutout=%5B23%5D%5B1017%3A1021%2C4199%3A4203%5D",
+          "location": "https://ws-sf.canfar.net/minoc/files/dXJpPWNhZGM6Q0ZIVC8xNUJtMDkuZmxhdC51My40MC4wMS5maXRzLmZ6JmdudD1SZWFkR3JhbnQmc3ViPXNmYWJicm8=~rAtA-yOjdjr1S_J-4-Vi5cGJpIQA8BFtMP54R_YpWVF309tIlozjgIoyQG_cmo2E_I1mbuuo04GJ_pGxzz0FecLvLvAL2GoUeR7o5SA07KJxGnAYEzFxXiCPvR94idQTR4zeaT6R5vWv0LJ9NJauAP8p-kBVAUjOsFV8H3FNp5IFZpNt3zXiuEhmarQ2gi4AQS5M9AwiW1X7QHhECQJ0ffKOD0QKqPCtj_ycbScySGKiilFkObs-hjWyil4GZ5t2XVV0HDnALa7aohCEvfFE5HvATqoe0bWkUozm6Z2Z4f0F50JHY2GFt2GNACd7uKlvBFMOjQTiODlf4m87ouzg4-0_9_gIrvuBtBwRicQD3ptwaqpSBQU4Xwc3a1p6cueJmbvLCnqtYO5-26F1In6TIwacluTh6Pu3XYUTvSUuR8oZRoUxDqx_bKDvKGxF3Eg6bbLvPI4sJ0hB_Y-h7TgNvBA5ZLhntDHpt4UfmAd8Hs93oxjMfEnbjJeAqQHyUCHAWwEQeCzftfFew5OVYO77xeNtcPrEHqlHla7OSDnRUMjgok5dIy-8ozBHAurtURIxmj1jJkq7bZsG6NGoFdvwaB1l4inJhCHdwqDUbBOZ3o_aMo5jKB54cyJTdslG6eCAT88vCVkqSpKJZm_eELOl2zqloIfotxthFNwocVcXguU=/cadc:CFHT/15Bm09.flat.u3.40.01.fits.fz?SUB=%5B23%5D%5B1017%3A1021%2C4199%3A4203%5D"
+        }
+      ]
+    }
+  },
+  "checks": {
+    "archive_mask_identity": "pass",
+    "flat_ccd_identity_and_detector_metadata": "pass",
+    "two_cutout_pixel_parity": "pass",
+    "science_encoding_lattice": "pass",
+    "reference_query_and_public_rights": "pass",
+    "static_pilot_mask": "pass",
+    "likelihood_or_stamp_science_experiment": "withheld because required uncertainty and photometric gates remain open",
+    "harness_preflight": {
+      "command": "pixi run preflight",
+      "result": "pass",
+      "scope": "Ruff and compileall only; no full suite or scientific benchmark. Existing installed-environment archspec warning recorded in trajectory."
+    }
+  }
+}

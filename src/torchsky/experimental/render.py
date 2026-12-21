@@ -53,7 +53,7 @@ the item's area.
 :class:`torchsky.map.operators.continuous_response.NativeQuadratureResponseOp`
 on the same scenes and PSFs, measured cost against scene size in the harness,
 and the real-data results of the One Sky v7 campaign
-(``campaigns/onesky_v7/test1_f6`` in ``torchsky-harness``) reproduced with this
+(``experiments/onesky_v7/test1_f6``) reproduced with this
 module.
 """
 

@@ -1,0 +1,472 @@
+{
+  "recorded_at_utc": "2026-10-15T16:35:28.344073+00:00",
+  "session_id": "j8wls5is",
+  "session_state_verified": "Completed",
+  "submission": {
+    "created_at_utc": "2026-10-15T16:31:21.613572+00:00",
+    "purpose": "Full-detector native product quality/variance inventory, no likelihood/PSF/noise fit or science-readiness claim.",
+    "run_name": "cosmos-native-quality-20261015163121",
+    "output_directory": "/arc/projects/ots/torchsky-runs/cosmos-native-quality-20261015163121",
+    "resources": {
+      "cpu": 2,
+      "memory_gb": 8,
+      "gpu": 0
+    },
+    "image": "images.canfar.net/astroai/base:latest",
+    "registry_image_id_observed": "60019005feea",
+    "input_archive": "/arc/projects/ots/torchsky-runs/cosmos-qa-runtime-20261015000118/audit-input.tgz",
+    "archive_sha256": "f2d91e20ff08c0754cc3fb01cd5493ca526782c4a111356726b97fff25c01bad",
+    "runner_sha256": "02c538502e5216cfef069086fe6df70df72322f1528c15df52774197ac3c8295",
+    "manifest_sha256": "43bae0db0b17c52a1bcf28e79d6f558078115083ac24704f9a65cba1c6a81874",
+    "runtime_inventory_session": "chy2dh21",
+    "argv": [
+      "/Users/fabbros/cadcenv/bin/canfar",
+      "create",
+      "headless",
+      "images.canfar.net/astroai/base:latest",
+      "--name",
+      "cosmos-native-quality-20261015163121",
+      "--cpu",
+      "2",
+      "--memory",
+      "8",
+      "--env",
+      "PYTHONNOUSERSITE=1",
+      "--",
+      "/bin/bash",
+      "/arc/projects/ots/torchsky-runs/cosmos-qa-runtime-20261015000118/run_audit.sh",
+      "/arc/projects/ots/torchsky-runs/cosmos-native-quality-20261015163121"
+    ],
+    "training_ready": false,
+    "bootstrap_script": "/arc/projects/ots/torchsky-runs/cosmos-qa-runtime-20261015000118/run_audit.sh",
+    "bootstrap_sha256": "d1c5187607970c20ee3542b1688e96d7e5d1f8a9b2969a29942948426a849465",
+    "retry_reason": "Prior long inline args returned HTTP400 and no session IDs; normal staged-script launch.",
+    "returncode": 0,
+    "stdout": "@production\nSuccessfully created session 'cosmos-native-quality-20261015163121' (ID: j8wls5is)\n",
+    "stderr": ""
+  },
+  "total_science_pixel_locations": 20971520,
+  "quality": {
+    "audit_kind": "streaming detector quality and variance inventory",
+    "audit_script_sha256": "02c538502e5216cfef069086fe6df70df72322f1528c15df52774197ac3c8295",
+    "complete": true,
+    "environment": {
+      "canfar_image_digest": null,
+      "cuda_available": false,
+      "pixi_prefix": "/scratch/src/cosmos-native-quality-audit/.pixi/envs/default",
+      "pixi_version": null,
+      "platform": "Linux-5.14.0-611.54.3.el9_7.x86_64-x86_64-with-glibc2.41",
+      "python": "3.13.14 | packaged by conda-forge | (main, Jun 12 2026, 09:50:25) [GCC 14.3.0]",
+      "python_executable": "/scratch/src/cosmos-native-quality-audit/.pixi/envs/default/bin/python",
+      "torch_cuda_version": null,
+      "torch_version": "2.13.0",
+      "torchfits_import_path": "/scratch/src/cosmos-native-quality-audit/.pixi/envs/default/lib/python3.13/site-packages/torchfits/__init__.py",
+      "torchfits_version": "1.0.0"
+    },
+    "files": [
+      {
+        "area_separate_scan": null,
+        "bytes": 168217920,
+        "expected_sha256": "5626479a26b03af878e939c511e07953fd3519c94cf52eabb8b92b32f8484311",
+        "groups": [
+          {
+            "complete": true,
+            "err_squared_component_sum": null,
+            "planes": {
+              "DQ": {
+                "bunit": "UNITLESS",
+                "extver": 1,
+                "hdu": 3,
+                "shape_yx": [
+                  2048,
+                  4096
+                ],
+                "source_bitpix": "16",
+                "stats": {
+                  "bit_width": 16,
+                  "count": 8388608,
+                  "nonzero": 867252,
+                  "set_bit_counts": {
+                    "10": 142256,
+                    "12": 355698,
+                    "2": 525,
+                    "4": 158992,
+                    "5": 18899,
+                    "6": 204307,
+                    "7": 104541,
+                    "8": 304,
+                    "9": 4212
+                  },
+                  "zero": 7521356
+                }
+              },
+              "ERR": {
+                "bunit": "ELECTRONS",
+                "extver": 1,
+                "hdu": 2,
+                "shape_yx": [
+                  2048,
+                  4096
+                ],
+                "source_bitpix": "-32",
+                "stats": {
+                  "count": 8388608,
+                  "finite": 8388608,
+                  "maximum": 18992.70703125,
+                  "minimum": 4.605942249298096,
+                  "nan": 0,
+                  "negative": 0,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              },
+              "SCI": {
+                "bunit": "ELECTRONS",
+                "extver": 1,
+                "hdu": 1,
+                "shape_yx": [
+                  2048,
+                  4096
+                ],
+                "source_bitpix": "-32",
+                "stats": {
+                  "count": 8388608,
+                  "finite": 8388608,
+                  "maximum": 92673.8984375,
+                  "minimum": -18282.78125,
+                  "nan": 0,
+                  "negative": 148984,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              }
+            },
+            "rows_scanned": 2048,
+            "rows_total": 2048,
+            "sci_extver": 1,
+            "shape_yx": [
+              2048,
+              4096
+            ],
+            "variance_components_present": []
+          },
+          {
+            "complete": true,
+            "err_squared_component_sum": null,
+            "planes": {
+              "DQ": {
+                "bunit": "UNITLESS",
+                "extver": 2,
+                "hdu": 6,
+                "shape_yx": [
+                  2048,
+                  4096
+                ],
+                "source_bitpix": "16",
+                "stats": {
+                  "bit_width": 16,
+                  "count": 8388608,
+                  "nonzero": 858487,
+                  "set_bit_counts": {
+                    "10": 136325,
+                    "12": 348763,
+                    "2": 5149,
+                    "4": 158534,
+                    "5": 19975,
+                    "6": 206238,
+                    "7": 103821,
+                    "8": 139,
+                    "9": 4178
+                  },
+                  "zero": 7530121
+                }
+              },
+              "ERR": {
+                "bunit": "ELECTRONS",
+                "extver": 2,
+                "hdu": 5,
+                "shape_yx": [
+                  2048,
+                  4096
+                ],
+                "source_bitpix": "-32",
+                "stats": {
+                  "count": 8388608,
+                  "finite": 8388608,
+                  "maximum": 17464.361328125,
+                  "minimum": 4.1340861320495605,
+                  "nan": 0,
+                  "negative": 0,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              },
+              "SCI": {
+                "bunit": "ELECTRONS",
+                "extver": 2,
+                "hdu": 4,
+                "shape_yx": [
+                  2048,
+                  4096
+                ],
+                "source_bitpix": "-32",
+                "stats": {
+                  "count": 8388608,
+                  "finite": 8388608,
+                  "maximum": 86829.75,
+                  "minimum": -17980.4140625,
+                  "nan": 0,
+                  "negative": 148585,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              }
+            },
+            "rows_scanned": 2048,
+            "rows_total": 2048,
+            "sci_extver": 2,
+            "shape_yx": [
+              2048,
+              4096
+            ],
+            "variance_components_present": []
+          }
+        ],
+        "name": "jdxf52o3q_flc.fits",
+        "path": "/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jdxf52o3q_flc.fits",
+        "sha256": "5626479a26b03af878e939c511e07953fd3519c94cf52eabb8b92b32f8484311"
+      },
+      {
+        "area_separate_scan": null,
+        "bytes": 117576000,
+        "expected_sha256": "22c44845cd6d9e837e5b15907571663fe8a031da5e33e1461a9d4a25be8075f4",
+        "groups": [
+          {
+            "complete": true,
+            "err_squared_component_sum": {
+              "all_finite_count": 4149957,
+              "all_finite_max_abs": 9.699234215077013e-05,
+              "all_finite_max_rel": 3.6304439459227795e-07,
+              "dq_zero_count": 3890885,
+              "dq_zero_max_abs": 1.115966319353845e-08,
+              "dq_zero_max_rel": 3.6304439459227795e-07
+            },
+            "planes": {
+              "AREA": {
+                "bunit": null,
+                "extver": 1,
+                "hdu": 4,
+                "shape_yx": [
+                  2048,
+                  2048
+                ],
+                "source_bitpix": "-32",
+                "stats": {
+                  "count": 4194304,
+                  "finite": 4194304,
+                  "maximum": 1.0147429704666138,
+                  "minimum": 0.990352988243103,
+                  "nan": 0,
+                  "negative": 0,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              },
+              "DQ": {
+                "bunit": null,
+                "extver": 1,
+                "hdu": 3,
+                "shape_yx": [
+                  2048,
+                  2048
+                ],
+                "source_bitpix": "32",
+                "stats": {
+                  "bit_width": 32,
+                  "count": 4194304,
+                  "nonzero": 303419,
+                  "set_bit_counts": {
+                    "0": 44347,
+                    "1": 1492,
+                    "10": 2828,
+                    "11": 3146,
+                    "14": 4284,
+                    "15": 2949,
+                    "16": 98,
+                    "18": 3673,
+                    "19": 32704,
+                    "2": 257652,
+                    "20": 36392,
+                    "21": 32704,
+                    "22": 2177,
+                    "24": 291,
+                    "31": 32704
+                  },
+                  "zero": 3890885
+                }
+              },
+              "ERR": {
+                "bunit": "MJy/sr",
+                "extver": 1,
+                "hdu": 2,
+                "shape_yx": [
+                  2048,
+                  2048
+                ],
+                "source_bitpix": "-32",
+                "stats": {
+                  "count": 4194304,
+                  "finite": 4149957,
+                  "maximum": 29.418745040893555,
+                  "minimum": 0.01828818768262863,
+                  "nan": 44347,
+                  "negative": 0,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              },
+              "SCI": {
+                "bunit": "MJy/sr",
+                "extver": 1,
+                "hdu": 1,
+                "shape_yx": [
+                  2048,
+                  2048
+                ],
+                "source_bitpix": "-32",
+                "stats": {
+                  "count": 4194304,
+                  "finite": 4149957,
+                  "maximum": 3207.601806640625,
+                  "minimum": -30.685800552368164,
+                  "nan": 44347,
+                  "negative": 236,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              },
+              "VAR_FLAT": {
+                "bunit": null,
+                "extver": 1,
+                "hdu": 7,
+                "shape_yx": [
+                  2048,
+                  2048
+                ],
+                "source_bitpix": "-32",
+                "stats": {
+                  "count": 4194304,
+                  "finite": 4149957,
+                  "maximum": 545.5359497070312,
+                  "minimum": 1.0969569697039105e-10,
+                  "nan": 44347,
+                  "negative": 0,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              },
+              "VAR_POISSON": {
+                "bunit": null,
+                "extver": 1,
+                "hdu": 5,
+                "shape_yx": [
+                  2048,
+                  2048
+                ],
+                "source_bitpix": "-32",
+                "stats": {
+                  "count": 4194304,
+                  "finite": 4149957,
+                  "maximum": 318.2820129394531,
+                  "minimum": 0.0,
+                  "nan": 44347,
+                  "negative": 0,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 377
+                }
+              },
+              "VAR_RNOISE": {
+                "bunit": null,
+                "extver": 1,
+                "hdu": 6,
+                "shape_yx": [
+                  2048,
+                  2048
+                ],
+                "source_bitpix": "-32",
+                "stats": {
+                  "count": 4194304,
+                  "finite": 4149957,
+                  "maximum": 3.323021173477173,
+                  "minimum": 0.00019573124882299453,
+                  "nan": 44347,
+                  "negative": 0,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              }
+            },
+            "rows_scanned": 2048,
+            "rows_total": 2048,
+            "sci_extver": 1,
+            "shape_yx": [
+              2048,
+              2048
+            ],
+            "variance_components_present": [
+              "VAR_POISSON",
+              "VAR_RNOISE",
+              "VAR_FLAT"
+            ]
+          }
+        ],
+        "name": "jw02514159001_03201_00002_nrcb1_cal.fits",
+        "path": "/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jw02514159001_03201_00002_nrcb1_cal.fits",
+        "sha256": "22c44845cd6d9e837e5b15907571663fe8a031da5e33e1461a9d4a25be8075f4"
+      }
+    ],
+    "inputs_verified_against_frozen_transfer_manifest": true,
+    "noise_fit_performed": false,
+    "pixi_lock_sha256": "de52b57d961887a2818115a4db96ec19b67d7c84be0da1f6dda826447bce9a87",
+    "pixi_manifest_sha256": "43bae0db0b17c52a1bcf28e79d6f558078115083ac24704f9a65cba1c6a81874",
+    "prefix_rows_limit": null,
+    "psf_claim": false,
+    "schema_version": 1,
+    "science_fit_run": false,
+    "source_transfer": {
+      "output_directory": "/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743",
+      "run_id": "cosmos-native-transfer-20261013182743",
+      "session_id": "njmey13p"
+    },
+    "tile_rows": 64,
+    "training_ready": false
+  },
+  "artifact_directory": ".local-artifacts/cosmos/2026-10-15-native-quality",
+  "artifact_sha256": {
+    "audit_detector_products.py": "02c538502e5216cfef069086fe6df70df72322f1528c15df52774197ac3c8295",
+    "pixi.lock": "de52b57d961887a2818115a4db96ec19b67d7c84be0da1f6dda826447bce9a87",
+    "pixi.toml": "43bae0db0b17c52a1bcf28e79d6f558078115083ac24704f9a65cba1c6a81874",
+    "quality.json": "e100b6a07278cd270af229147e41fc9a360c6d32c9b77c6c2c33b139595b58f2",
+    "run.log": "218abb2a45058e37522b03ed6cd32a3e90f6e066a486aaa9b46059211086949c",
+    "run_audit.sh": "d1c5187607970c20ee3542b1688e96d7e5d1f8a9b2969a29942948426a849465"
+  },
+  "assertions": "Complete group/plane counts, hashes, versions/CPU runtime, success marker and source/lock identity passed.",
+  "limits": [
+    "DQ zero is a named subset, not a scientifically validated keep-mask policy.",
+    "Matching aggregate NaN and DQ bit counts do not establish pixelwise mask alignment.",
+    "ERR/VAR algebra does not calibrate statistical errors or omitted covariance.",
+    "No independent photometric, PSF/background fit, raw-read likelihood or resolution claim.",
+    "Mutable image tag was advertised; actual image digest was unavailable and remains null."
+  ],
+  "training_ready": false
+}
