@@ -37,7 +37,7 @@ import torch
 from torch import Tensor
 from torch.utils.checkpoint import checkpoint
 
-from .device import _as_tensor, _to
+from .device import _as_tensor, _scatter_reduce_int, _to
 from .redshift import C_KM_S
 
 OutsidePolicy = Literal["raise", "zero"]
@@ -1073,9 +1073,9 @@ def _band_adjoint_gather(
     key = compact[group[rows]] * stride + index.start[rows]
     size = pick.numel() * stride
     first = torch.full((size,), n_rows, dtype=torch.int64, device=device)
-    first = first.scatter_reduce(0, key, rows, reduce="amin")
+    first = _scatter_reduce_int(first, 0, key, rows, "amin")
     last = torch.full((size,), -1, dtype=torch.int64, device=device)
-    last = last.scatter_reduce(0, key, rows, reduce="amax")
+    last = _scatter_reduce_int(last, 0, key, rows, "amax")
     r_lo = _window_reduce(first.view(-1, stride), width, torch.minimum, n_rows)
     r_hi = _window_reduce(last.view(-1, stride), width, torch.maximum, -1)
     local = (r_hi.reshape(-1) >= 0).nonzero().squeeze(-1)
@@ -1613,9 +1613,9 @@ def _operator_rows(
     col0 = span - p
     big = torch.iinfo(torch.int64).max
     band_lo = torch.full((n_rows,), big, dtype=torch.int64, device=device)
-    band_lo = band_lo.scatter_reduce(0, row, col0, reduce="amin")
+    band_lo = _scatter_reduce_int(band_lo, 0, row, col0, "amin")
     band_hi = torch.full((n_rows,), -1, dtype=torch.int64, device=device)
-    band_hi = band_hi.scatter_reduce(0, row, span, reduce="amax")
+    band_hi = _scatter_reduce_int(band_hi, 0, row, span, "amax")
     has_pieces = band_hi >= 0
     band = torch.where(has_pieces, band_hi - torch.where(has_pieces, band_lo, 0) + 1, 0)
     nnz = int(band.sum())
