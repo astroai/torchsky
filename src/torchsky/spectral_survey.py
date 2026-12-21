@@ -22,6 +22,7 @@ from ._gaia_spectral_survey import (
     read_gaia_dr3_rvs_fits,
     read_gaia_xp_fits,
 )
+from .device import _to
 from .map.operators.continuous_response import NativeQuadratureResponseOp
 from .wcs import WCS
 
@@ -346,7 +347,7 @@ def _read_plane(
     if name == "FLAGS":
         if image.is_floating_point() or image.is_complex() or image.dtype == torch.bool:
             raise ValueError("FLAGS must contain integral pixel bitmaps")
-        return image.to(device, dtype=torch.int64)
+        return _to(image, device, dtype=torch.int64)
     if not image.is_floating_point():
         raise ValueError(f"{name} must be a floating-point image")
     if device.type == "mps" and image.dtype == torch.float64:

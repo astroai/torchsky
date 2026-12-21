@@ -11,7 +11,7 @@ import torch
 import torchfits
 from torch import Tensor
 
-from .device import resolve_device
+from .device import _to, resolve_device
 
 
 def _gaia_backend() -> Any:
@@ -506,15 +506,15 @@ def read_gaia_dr3_rvs_fits(
     else:
         if not wave.is_floating_point():
             raise ValueError("Gaia RVS wavelength must contain floating nanometres")
-        wave = wave.to(dtype=coord_dtype, device=torch_device)
+        wave = _to(wave, dtype=coord_dtype, device=torch_device)
     dtype = (
         coord_dtype
         if torch_device.type == "mps"
         else torch.promote_types(flux.dtype, errors.dtype)
     )
     flux, errors = (
-        flux.to(dtype=dtype, device=torch_device),
-        errors.to(dtype=dtype, device=torch_device),
+        _to(flux, dtype=dtype, device=torch_device),
+        _to(errors, dtype=dtype, device=torch_device),
     )
 
     def identifier(name: str, supplied: int | None) -> Tensor | None:
@@ -528,7 +528,7 @@ def read_gaia_dr3_rvs_fits(
             )
         if values.is_floating_point() or values.is_complex():
             raise ValueError(f"Gaia RVS {name} must be integral")
-        values = values.to(dtype=torch.int64, device=torch_device).flatten()
+        values = _to(values, dtype=torch.int64, device=torch_device).flatten()
         if flux.ndim == 1:
             if values.numel() == 0 or not bool((values == values[0]).all()):
                 raise ValueError(

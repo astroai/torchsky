@@ -189,9 +189,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in `u = ln λ` to observed pixels at any rapidity, integrating the Gaussian
   line-spread function and the pixel boxcar in closed form, with its
   rapidity derivative, sparse and banded layouts, and their adjoints.
+  Guide: `docs/spectra/spectral-axes.md`.
 - `torchsky.redshift_scan`: float64 FFT profile-likelihood scan of a linear
   template model over integer shifts, with its brute-force oracle and
-  sub-lag minima.
+  sub-lag minima. Guide: `docs/spectra/kinematics.md`.
 - `python -m torchsky.guide` prints a one-page guide that matches the
   installed version. Its WCS, catalogue matching, HEALPix and PSF examples
   run in the test suite against astropy WCS, brute-force matching and

@@ -228,6 +228,131 @@ broadened = convolve_log_lambda(line, dln_lambda=dln_lambda, sigma_kms=sigma_R_k
 torch.testing.assert_close(broadened.sum(), torch.tensor(1.0, dtype=torch.float64))
 ```
 
+### Model Native Pixels From a Rest-Frame Spline
+
+[`torchsky.spectral_operator`](../reference/spectral-operator.md) (experimental)
+predicts each observed pixel directly from a rest-frame B-spline
+\(S(u)\) in \(u = \ln(\lambda/\mathrm{\AA})\), without resampling:
+
+\[
+m_p = \frac{1}{\Delta_p}\int_{a_p}^{b_p} (G_{\sigma_p} \circledast S)(u' - \zeta)\,du'
+    = \int K_p(u)\, S(u - \zeta)\, du .
+\]
+
+[`knot_vector`](../reference/spectral-operator.md#torchsky.spectral_operator.knot_vector)
+builds one graded knot vector from wavelength windows with target spacings in
+km/s; neighbouring intervals never differ by more than `max_ratio`.
+[`pixel_response`](../reference/spectral-operator.md#torchsky.spectral_operator.pixel_response)
+describes each pixel's edges and Gaussian LSF width (with an optional mask for
+padded pixels). The kernel is truncated at `n_sigma = 6` and renormalised,
+which costs at most \(3\times10^{-10}\,\sigma/\Delta\) of the input's range.
+[`native_operator`](../reference/spectral-operator.md#torchsky.spectral_operator.native_operator)
+integrates the kernel against every B-spline under each pixel's support,
+shifted by the rapidity \(\zeta\), and returns the sparse matrix
+\(W\) with \(m = W c\). On spans at least \(\sigma/4\) long the integral
+is closed-form (erf and exp terms); shorter spans, where the kernel is smooth,
+use six-node Gauss–Legendre. Both agree with dense quadrature to about
+\(10^{-11}\) of the coefficient scale, for any \(\sigma \ge 0\). Knots finer
+than the pixels therefore do not alias, and each pixel costs one entry per
+basis function under its support, so a finely knotted window only costs the
+pixels that see it.
+[`native_model`](../reference/spectral-operator.md#torchsky.spectral_operator.native_model)
+builds the operator and applies it. Coordinates and rapidities are float64;
+values keep the coefficient dtype. Gradients reach the coefficients,
+\(\zeta\) and \(\sigma\).
+
+<!-- docs: run -->
+```python
+import math
+
+import torch
+
+from torchsky.spectral_operator import (
+    knot_vector,
+    native_model,
+    native_operator,
+    pixel_response,
+    sigma_u_from_wdisp,
+)
+
+knots = knot_vector([(4980.0, 5130.0, 20.0)], u_min=math.log(4980.0), u_max=math.log(5130.0))
+coefficients = torch.ones(knots.numel() - 4, dtype=torch.float64)    # S(u) = 1
+
+dloglam = 1e-4                                                      # SDSS coadd pixel
+edges = math.log(5000.0) + torch.arange(41, dtype=torch.float64) * dloglam * math.log(10.0)
+sigma_u = sigma_u_from_wdisp(torch.full((40,), 1.1, dtype=torch.float64))
+response = pixel_response(edges, sigma_u)
+
+model = native_model(coefficients, knots, response, zeta_total=1.0e-4)
+torch.testing.assert_close(model, torch.ones(40, dtype=torch.float64))
+
+# At fixed zeta, build W once and reuse it and its transpose.
+W = native_operator(knots, response, zeta_total=1.0e-4)
+residual = torch.zeros(40, dtype=torch.float64)
+assert W.adjoint(residual).shape == coefficients.shape
+```
+
+A pixel whose support leaves the knot domain raises by default. With
+`outside="zero"` the spline is zero beyond the domain, such pixels are
+attenuated, and `W.covered` marks the pixels whose support lies inside; mask
+the others. For inputs other than a spline on the knot vector, such as an
+analytic line profile,
+[`kernel_quadrature`](../reference/spectral-operator.md#torchsky.spectral_operator.kernel_quadrature)
+returns Gauss–Legendre nodes on panels at most one σ wide and
+[`apply_response`](../reference/spectral-operator.md#torchsky.spectral_operator.apply_response)
+contracts values at them. A spline with knots finer than those panels aliases
+there, so splines go through `native_operator`.
+
+Every row of `W` is one contiguous run of columns, so
+`native_operator(..., layout="band")` stores it as a
+[`BandOperator`](../reference/spectral-operator.md#torchsky.spectral_operator.BandOperator):
+`values [R, w]` plus an int32 `start` and `width` per row, where `w` is the
+widest row of the call. In float32 that is `4w + 8` bytes per pixel, and the
+adjoint runs on the band without a stored transpose. It is deterministic on
+every device (`method="auto"`), and `to_csr()` returns the CSR of the default
+layout. `max_width` refuses a call that needs wider rows instead of clipping
+the LSF, and
+[`band_width_bound`](../reference/spectral-operator.md#torchsky.spectral_operator.band_width_bound)
+counts the entries each row gets at a given `ζ` before building, or, without
+`ζ`, bounds them for every `ζ` (`⌊(Δ + 2nσ)/h⌋ + p + 2` for simple knots;
+repeated interior knots add their multiplicity).
+
+<!-- docs: run -->
+```python
+import math
+
+import torch
+
+from torchsky.spectral_operator import (
+    band_width_bound,
+    knot_vector,
+    native_operator,
+    pixel_response,
+    sigma_u_from_wdisp,
+)
+
+knots = knot_vector([(4980.0, 5130.0, 20.0)], u_min=math.log(4980.0), u_max=math.log(5130.0))
+edges = math.log(5000.0) + torch.arange(41, dtype=torch.float64) * 1e-4 * math.log(10.0)
+response = pixel_response(edges, sigma_u_from_wdisp(torch.full((40,), 1.96, dtype=torch.float64)))
+
+bound = int(band_width_bound(knots, response, zeta_total=1.0e-4).max())
+band = native_operator(knots, response, 1.0e-4, layout="band", max_width=bound)
+coo = native_operator(knots, response, 1.0e-4)
+c = torch.randn(knots.numel() - 4, dtype=torch.float64)
+torch.testing.assert_close(band.apply(c), coo.apply(c))
+y = torch.randn(40, dtype=torch.float64)
+torch.testing.assert_close(band.adjoint(y), coo.adjoint(y))
+assert band.band_width <= bound
+```
+
+On four CPU threads, one BOSS-like spectrum (4600 pixels, `WDISP = 1`) on
+the 63k-coefficient v2 knot vector (20 km/s, 7 km/s in the Ca II triplet
+window) has about 51 entries per pixel; building takes about 0.08 s and
+applying it about 2 ms. Eight such spectra take about 0.5 s to build, and
+about 1.5 s for a forward and backward pass through `native_model`. The
+backward pass rebuilds each chunk instead of storing its graph, so peak
+memory stays below 1 GB for eight spectra.
+
 ## Pitfalls
 
 - **Rebin densities, not counts.** Feeding counts per pixel makes wide output
@@ -246,5 +371,6 @@ torch.testing.assert_close(broadened.sum(), torch.tensor(1.0, dtype=torch.float6
 - [Cubes and IFU](../maps/cubes.md): build spectral cubes from images and IFU
   frames.
 - Reference: [`torchsky.spectral`](../reference/spectral.md),
-  [`torchsky.log_lambda`](../reference/log-lambda.md), and the spectral
+  [`torchsky.log_lambda`](../reference/log-lambda.md),
+  [`torchsky.spectral_operator`](../reference/spectral-operator.md), and the spectral
   conversions in [`torchsky.wcs`](../reference/wcs.md#torchsky.wcs.convert_spectral).

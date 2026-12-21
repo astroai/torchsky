@@ -9,7 +9,8 @@ from typing import Literal
 import torch
 from torch import Tensor
 
-from .spectral_response import _BinKind, _CovarianceAction, _check_bin_kind, _check_grid
+from .device import _as_tensor, _to
+from .spectral_response import _BinKind, _check_bin_kind, _check_grid, _CovarianceAction
 
 _C = 299_792_458.0
 _H = 6.626_070_15e-34
@@ -148,7 +149,7 @@ class GaussianBeam:
 
     def _sky_covariance(self, like: Tensor) -> Tensor:
         major, minor, angle = (
-            value.to(device=like.device, dtype=like.dtype)
+            _to(value, device=like.device, dtype=like.dtype)
             for value in (self.major_deg, self.minor_deg, self.position_angle_deg)
         )
         valid = torch.isfinite(major) & torch.isfinite(minor) & torch.isfinite(angle)
@@ -180,7 +181,7 @@ class _Window:
 
 
 def _aligned(value: Tensor | float, like: Tensor) -> Tensor:
-    return torch.as_tensor(value, dtype=like.dtype, device=like.device)
+    return _as_tensor(value, dtype=like.dtype, device=like.device)
 
 
 def _prepare_window(  # noqa: PLR0913

@@ -211,6 +211,57 @@ radial-velocity reduction are not included. Converting UTC to TT, and site
 coordinates, are covered on the [Observed place](../coordinates/observed-place.md)
 and [Frames and time](../coordinates/frames.md) pages.
 
+### Scan Redshift With a Profile Likelihood
+
+[`profile_scan`](../reference/redshift-scan.md#torchsky.redshift_scan.profile_scan)
+(experimental) fits a linear model at every integer shift of a uniform
+\(u = \ln(\lambda/\mathrm{\AA})\) grid: rest-frame templates \(T_k\) shifted by
+\(\zeta = l\,\Delta u\), times observed-frame functions \(G_m\) such as
+Legendre terms or a fixed transmission. The coefficients are profiled out, so
+\(\chi^2(l) = \sum w f^2 - b^\top A^{-1} b\). The correlations in \(b\) and
+\(A\) come from FFTs for all lags at once, in float64, and \(\chi^2\) is
+evaluated about a reference fit, \(\chi^2_\mathrm{ref} - r^\top A^{-1} r\),
+with \(r = b - A a_\mathrm{ref}\).
+Every lag scores the same pixels, those with a template sample at every
+scanned lag; `outside="drop"` drops the others instead of raising. A normal
+matrix that is singular to within the FFT round-off is refused unless
+`ridge > 0`.
+[`parabolic_minimum`](../reference/redshift-scan.md#torchsky.redshift_scan.parabolic_minimum)
+refines a minimum below one lag, and
+[`direct_chi2`](../reference/redshift-scan.md#torchsky.redshift_scan.direct_chi2)
+is the brute-force oracle.
+
+<!-- docs: run -->
+```python
+import math
+
+import torch
+
+from torchsky.redshift_scan import direct_chi2, parabolic_minimum, profile_scan
+
+du = 1e-4 * math.log(10.0)                                  # SDSS pixel in ln(lambda)
+j = torch.arange(700, dtype=torch.float64)                  # template samples
+template = (1.0 - 0.6 * torch.exp(-0.5 * ((j - 350.0) / 4.0) ** 2)).unsqueeze(0)
+i = torch.arange(400, dtype=torch.float64)                  # data pixels
+flux = (1.0 - 0.6 * torch.exp(-0.5 * ((i - 200.0 - 12.3) / 4.0) ** 2)).unsqueeze(0)
+weight = torch.full_like(flux, 1e4)
+basis = torch.stack([torch.ones(400), torch.linspace(-1, 1, 400)]).double().unsqueeze(0)
+
+# Template sample j sits at data pixel j - 150 at lag 0.
+scan = profile_scan(flux, weight, template, basis, (-100, 100), du=du, template_offset=-150)
+best = scan.chi2.argmin(dim=-1)
+vertex = parabolic_minimum(scan.chi2, scan.lags, best)
+assert abs(float(vertex.lag[0]) - 12.3) < 0.05              # zeta = vertex.lag * du
+oracle = direct_chi2(flux, weight, template, basis, (-100, 100), template_offset=-150)
+torch.testing.assert_close(scan.chi2, oracle, rtol=1e-9, atol=1e-6)
+```
+
+The cost per object is about \(P^2 n \log n\) for \(P = KM\) coefficients
+and an FFT length \(n\) of the scored pixels plus the lag span, plus
+\(L P^3/3\) for the Cholesky factorizations. On four CPU threads, eight
+4600-pixel spectra with \(K = 4\), \(M = 3\) take about 0.4 s over 7000 lags
+and 0.03 s over 141.
+
 ## Pitfalls
 
 - **Air versus vacuum.** Convert air wavelengths to vacuum on the observed grid
@@ -229,5 +280,6 @@ and [Frames and time](../coordinates/frames.md) pages.
 - [Spectral axes](spectral-axes.md): grids, bins, and flux-conserving rebinning.
 - [Cosmology](cosmology.md): distances and ages for a cosmological redshift.
 - [Synthetic photometry](photometry.md): magnitudes of a redshifted spectrum.
-- Reference: [`torchsky.redshift`](../reference/redshift.md) and
+- Reference: [`torchsky.redshift`](../reference/redshift.md),
+  [`torchsky.redshift_scan`](../reference/redshift-scan.md), and
   [`torchsky.spectral`](../reference/spectral.md).
