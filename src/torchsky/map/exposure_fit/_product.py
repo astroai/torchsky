@@ -743,6 +743,15 @@ def make_product(
     chosen = resolve_bands(op.fset.names, bands)
     recs, unit = training_records(fit, list(observations))
     cfg = op.cfg
+    if getattr(cfg, "freeze_sky", 0):
+        raise NotImplementedError(
+            "this fit holds a sky taken from another fit (a response-only fit); make the product from the fit that owns the sky"
+        )
+    if getattr(cfg, "direct_compact", 0):
+        raise NotImplementedError(
+            "the sky product linearises the model in the sky grid; it is not available for a fit made with compact items read at exact "
+            "positions (direct_compact)"
+        )
     with _module_state(domain=fit._domain(), item_chunk=cfg.item_chunk):
         res = compute(
             op,

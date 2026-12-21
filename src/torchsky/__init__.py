@@ -22,6 +22,7 @@ _NAMESPACES: dict[str, str] = {
     "spectral": "torchsky.spectral",
     "spectral_batch": "torchsky.spectral_batch",
     "spectral_fit": "torchsky.spectral_fit",
+    "spectral_hermite": "torchsky.spectral_hermite",
     "spectral_measure": "torchsky.spectral_measure",
     "spectral_operator": "torchsky.spectral_operator",
     "spectral_response": "torchsky.spectral_response",
@@ -42,6 +43,7 @@ _NAMESPACES: dict[str, str] = {
     "quality": "torchsky.quality",
     "psf": "torchsky.psf",
     "guide": "torchsky.guide",
+    "experimental": "torchsky.experimental",
 }
 
 __all__ = (
@@ -52,6 +54,7 @@ __all__ = (
     "spectral",
     "spectral_batch",
     "spectral_fit",
+    "spectral_hermite",
     "spectral_measure",
     "spectral_operator",
     "spectral_response",
@@ -72,6 +75,7 @@ __all__ = (
     "quality",
     "psf",
     "guide",
+    "experimental",
 )
 
 
@@ -103,6 +107,7 @@ if TYPE_CHECKING:
         coords as coords,
         cosmology as cosmology,
         encoders as encoders,
+        experimental as experimental,
         extinction as extinction,
         field as field,
         guide as guide,
@@ -116,6 +121,7 @@ if TYPE_CHECKING:
         spectral as spectral,
         spectral_batch as spectral_batch,
         spectral_fit as spectral_fit,
+        spectral_hermite as spectral_hermite,
         spectral_measure as spectral_measure,
         spectral_operator as spectral_operator,
         spectral_response as spectral_response,

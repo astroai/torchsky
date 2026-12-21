@@ -36,8 +36,7 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
-from ..device import _as_tensor
-
+from ..device import _as_tensor, _to
 from ..sphere import healpix as _healpix
 from ..wcs.catalog_state import CatalogState
 from ..wcs.frames import (
@@ -745,7 +744,7 @@ class MotionPriorAccumulator:
         cell = torch.as_tensor(state["cell"])
         acc = cls(_count_argument(state["order"], "order", 0), device=cell.device)
         dev = acc.device
-        cell = cell.to(device=dev, dtype=torch.int64).reshape(-1)
+        cell = _to(cell, device=dev, dtype=torch.int64).reshape(-1)
         count = torch.as_tensor(state["count"]).to(device=dev).reshape(-1)
         mean = _as_tensor(state["mean"], dtype=_F64, device=dev).reshape(-1, 2)
         m2 = _as_tensor(state["m2"], dtype=_F64, device=dev).reshape(-1, 2, 2)

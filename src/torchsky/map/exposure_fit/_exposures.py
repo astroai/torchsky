@@ -235,6 +235,12 @@ def build_meta(exps, dets, chans, insts, cuts_by_eid=None):
         "shift0": [list(e.shift0) for e in exps],
         "stripes": [e.stripes for e in exps],
         "bkg0": [e.bkg0 for e in exps],
+        "mjd": [
+            float(e.extra.get("mjd", 0.0)) for e in exps
+        ],  # time of the exposure [day]; 0 when the card TSMJD is absent
+        "kappa": [
+            float(e.extra.get("kappa", 0.0)) for e in exps
+        ],  # photon-noise variance per unit signal; 0 = none (card TSKAPPA)
         "n_det": len(dets),
         "n_inst": len(insts),
         "n_chan": len(chans),

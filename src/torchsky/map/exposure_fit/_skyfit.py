@@ -34,6 +34,7 @@ from ._bandpass import Filter, FilterSet, finish_filter
 from ._config import _INTERNAL_SETTINGS, SkyFitConfig, _namespace
 from ._exposures import Exposure, build_meta, make_patches
 from ._fit import (
+    adopt_sky,
     filt_info_of,
     fit,
     heldout_stage,
@@ -43,7 +44,7 @@ from ._fit import (
     warm_kernel,
 )
 from ._items import RBFBasis
-from ._register import coarse_register
+from ._register import coarse_register, coarse_register_to_sky
 from ._response import FieldOperator
 from ._spectral import spectral_setup
 
@@ -440,6 +441,13 @@ class SkyFit(nn.Module):
                 n_views=1,
                 seed=cfg.seed,
             ).to(dev)
+            if int(getattr(cfg, "item_latents", 0) or 0) > 0:
+                sky.enable_latents(
+                    cfg.item_latents,
+                    cfg.item_latent_templates,
+                    cfg.item_latent_hidden,
+                    fit=False,
+                )
             sky.register_buffer("sig_b", torch.zeros(len(fset)).to(dev))
             op = FieldOperator(cfg, fset, meta, sky, dev).to(dev)
             op.load_state_dict(state["operator"], strict=True)
@@ -544,6 +552,40 @@ class _Response:
 
 
 # ----------------------------------------------------------------------------- fitting
+def _kernel_starts(kernel_start, exps, insts, finfo, dev) -> dict:
+    """``{(instrument name, filter name): (stamp, pitch in detector pixels)}`` to ``{filter index: (stamp, pitch in arcsec)}``. A key that
+    matches no filter of the exposures, or a stamp that is not a positive square image, is an error: a start that silently does nothing
+    would be reported as used."""
+    if not kernel_start:
+        return {}
+    by_key = {
+        (insts[e.inst], e.bandpass.name): e.filt for e in exps if e.bandpass is not None
+    }
+    unknown = sorted(str(k) for k in kernel_start if tuple(k) not in by_key)
+    if unknown:
+        raise ValueError(
+            f"kernel_start: no exposure has {unknown}; (instrument, filter) pairs present: {sorted(by_key)}"
+        )
+    out = {}
+    for key, (stamp, pitch_pix) in kernel_start.items():
+        st = torch.as_tensor(stamp, dtype=torch.float32)
+        if (
+            st.dim() != 2
+            or st.shape[0] != st.shape[1]
+            or st.shape[0] < 8
+            or not bool(torch.isfinite(st).all())
+            or not bool((st > 0).all())
+        ):
+            raise ValueError(
+                f"kernel_start {key}: the stamp must be a finite, positive, square image of at least 8 pixels (got shape {tuple(st.shape)})"
+            )
+        if not float(pitch_pix) > 0:
+            raise ValueError(f"kernel_start {key}: the pitch must be positive")
+        f = by_key[tuple(key)]
+        out[f] = (st.to(dev), float(pitch_pix) * float(finfo[f]["pixel_arcsec"]))
+    return out
+
+
 def _fit_exposures(
     exposures: Sequence[Exposure],
     config: SkyFitConfig,
@@ -552,8 +594,13 @@ def _fit_exposures(
     sky_half_extent: float | None = None,
     box_centre: tuple[float, float] | None = None,
     log: Callable[[str], None] | None = None,
+    sky_from: SkyFit | None = None,
+    kernel_start: Mapping | None = None,
 ) -> SkyFit:
     """Fit an item sky and the response to private exposure records (what ``fit_sky`` calls after converting its observations).
+
+    With ``sky_from`` the sky of that earlier fit is copied and held fixed, and only the response and the per-exposure terms of these
+    exposures are fitted (see :func:`_fit_response_to_sky`).
 
     Args:
         exposures: private ``Exposure`` records of one sky patch (``split`` is ``"train"`` or ``"held"``; each carries its filter curve). The
@@ -565,6 +612,14 @@ def _fit_exposures(
         log: receives one line of text at a time; None keeps the fit silent.
     """
     log = log or (lambda s: None)
+    if sky_from is not None:
+        # a given sky carries the flux scale, the frame, the zero level and the blur: the conventions that fix them in a joint fit are off
+        internal = {
+            **(internal or {}),
+            "freeze_sky": 1,
+            "pedestal_gauge": 0,
+            "blur_floor": 0.0,
+        }
     cfg = _namespace(config, internal)
     internal_used = {
         k: getattr(cfg, k) for k in _INTERNAL_SETTINGS
@@ -594,14 +649,36 @@ def _fit_exposures(
         spec_rec = spectral_setup(
             fset, cfg, log=log
         )  # spectral domain, curve grid and K from the filters
-        sky, N = make_sky(exps, fset, cfg, half, dev)
+        if sky_from is None:
+            sky, N = make_sky(exps, fset, cfg, half, dev)
+        else:
+            src_dom = [float(v) for v in sky_from._structure["spectral_domain"]]
+            if [float(v) for v in _items.SPECTRAL_DOMAIN] != src_dom:
+                raise ValueError(
+                    f"these exposures' filters need the spectral domain {list(_items.SPECTRAL_DOMAIN)} um; the given sky was fitted on {src_dom} um"
+                )
+            sky, N = adopt_sky(sky_from.operator.sky, exps, fset, cfg, half, dev)
         model = FieldOperator(cfg, fset, meta, sky, dev).to(dev)
         for e in exps:
             if not e.patches:  # prebuilt patches are kept (the prototype's synthetic fields set theirs)
                 pix = float(abs(np.linalg.det(np.asarray(e.extra["J"]))) ** 0.5)
                 make_patches(e, max(16, int(round(cfg.patch_arcsec / pix))))
-        winfo = warm_kernel(model, cfg, filt_info_of(exps, fset, insts), log=log)
-        coarse = coarse_register(model, exps, cfg, log=log, ts=None, inst_names=insts)
+        finfo = filt_info_of(exps, fset, insts)
+        winfo = warm_kernel(
+            model,
+            cfg,
+            finfo,
+            log=log,
+            starts=_kernel_starts(kernel_start, exps, insts, finfo, dev),
+        )
+        if sky_from is None:
+            coarse = coarse_register(
+                model, exps, cfg, log=log, ts=None, inst_names=insts
+            )
+        elif getattr(cfg, "coarse_reg", "off") != "off":
+            coarse = coarse_register_to_sky(model, exps, cfg, log=log)
+        else:
+            coarse = {}
         reg = register_prepass(model, exps, cfg, log=log)
         if coarse:
             reg = dict(reg, coarse=coarse)
@@ -670,6 +747,126 @@ def _fit_exposures(
         }
     )
     return SkyFit(model, config, structure, report, stage_state)
+
+
+def _fit_response_to_sky(
+    observations: "Sequence[FieldObservation]",
+    config: SkyFitConfig,
+    sky_fit: SkyFit,
+    *,
+    internal: Mapping | None = None,
+    log: Callable[[str], None] | None = None,
+) -> SkyFit:
+    """Fit only the response to exposures, against the sky of an earlier fit, which is copied and held fixed (private; the cross-instrument test).
+
+    What is fitted: the kernel and the throughput of every (instrument, filter) of ``observations``, the noise terms, and each exposure's own
+    terms (affine, background, gain, kernel code, stripes). What is not: the items of ``sky_fit`` (positions, shapes, spectra).
+
+    A given sky fixes what a joint fit fixes by convention, so those conventions are switched off here: the throughput keeps its mean (the
+    learned mean log-throughput of a filter is then the flux-scale offset between the sky and that filter's data), translations are not
+    re-centred, the background constants are free, and the common-blur rule is off (the kernel is identified by the sky).
+
+    Args:
+        observations: as for :func:`fit_sky`, cut for the same sky box as the earlier fit.
+        config: the earlier fit's configuration with the budget, the seed and the device changed as wanted; the sky geometry must be unchanged.
+        sky_fit: the fit whose sky is used.
+        internal: overrides of private settings (for example ``{"coarse_reg": "xcorr"}`` when the exposures start far from the sky).
+        log: receives one line of text at a time.
+
+    Raises:
+        ValueError: the sky box, the sky geometry or the spectral domain differ from the earlier fit's.
+
+    Approximation, stated: wavelengths that the earlier fit's exposures did not cover are read from spectral coefficients that no data
+    constrained; a filter there is an extrapolation, and nothing here detects it.
+    """
+    from ._observations import observations_to_exposures
+
+    settings = {**_INTERNAL_SETTINGS, **(internal or {})}
+    exposures, box_half = observations_to_exposures(
+        observations, n_lambda=settings["n_lambda"]
+    )
+    half = (
+        None
+        if box_half is None
+        else box_half - settings["data_margin"] + settings["sky_margin"]
+    )
+    h0 = observations[0].header
+    centre = (
+        (float(h0["TSBOXRA"]), float(h0["TSBOXDE"]))
+        if "TSBOXRA" in h0 and "TSBOXDE" in h0
+        else None
+    )
+    old = sky_fit._structure.get("box_centre_deg")
+    if (
+        centre is not None
+        and old is not None
+        and max(abs(centre[0] - old[0]), abs(centre[1] - old[1])) > 1e-9
+    ):
+        raise ValueError(
+            f"the exposures were cut for the sky box at {centre} deg; the given sky is on the box at {old} deg"
+        )
+    return _fit_exposures(
+        exposures,
+        config,
+        internal=internal,
+        sky_half_extent=half,
+        box_centre=centre,
+        log=log,
+        sky_from=sky_fit,
+    )
+
+
+def _fit_sky_with_kernel_start(
+    observations: "Sequence[FieldObservation]",
+    config: SkyFitConfig,
+    kernel_start: Mapping,
+    *,
+    internal: Mapping | None = None,
+    log: Callable[[str], None] | None = None,
+) -> SkyFit:
+    """:func:`fit_sky` with the kernel of some filters started from given images of a point source (private; a test of where the kernel
+    starts, not a public option yet).
+
+    Args:
+        observations, config, log: as for :func:`fit_sky`.
+        kernel_start: ``{(instrument name, filter name): (stamp, pitch)}``. ``stamp`` is a positive square image of a point source in the
+            detector frame (first axis along detector rows), centred on the array and including the pixel response; ``pitch`` is its
+            sampling in detector pixels (0.25 for an image oversampled four times). Filters without an entry start from the generic
+            profile.
+        internal: overrides of private settings; the stamp is fitted by the kernel field in ``warm_kernel_steps`` steps, and a detailed
+            stamp needs more of them than the generic profile does.
+
+    The stamp is a start only: the kernel is as free afterwards as in :func:`fit_sky`, and every convention on it is unchanged.
+
+    Approximations, stated: one stamp per filter (no dependence on the detector, on the position or on the wavelength inside the filter);
+    beyond the stamp the generic profile is used, joined in level on the circle where the stamp ends.
+    """
+    from ._observations import observations_to_exposures
+
+    settings = {**_INTERNAL_SETTINGS, **(internal or {})}
+    exposures, box_half = observations_to_exposures(
+        observations, n_lambda=settings["n_lambda"]
+    )
+    half = (
+        None
+        if box_half is None
+        else box_half - settings["data_margin"] + settings["sky_margin"]
+    )
+    h0 = observations[0].header
+    centre = (
+        (float(h0["TSBOXRA"]), float(h0["TSBOXDE"]))
+        if "TSBOXRA" in h0 and "TSBOXDE" in h0
+        else None
+    )
+    return _fit_exposures(
+        exposures,
+        config,
+        internal=internal,
+        sky_half_extent=half,
+        box_centre=centre,
+        log=log,
+        kernel_start=kernel_start,
+    )
 
 
 def fit_sky(

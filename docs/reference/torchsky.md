@@ -33,6 +33,7 @@ namespaces keep imports light: they load on first access.
 | `torchsky.coords` | core | [reference](coords.md) |
 | `torchsky.cosmology` | core | [reference](cosmology.md) |
 | `torchsky.encoders` | experimental | [reference](encoders.md) |
+| `torchsky.experimental` | experimental | [reference](experimental.md) |
 | `torchsky.extinction` | core | [reference](extinction.md) |
 | `torchsky.field` | experimental | [reference](field.md) |
 | `torchsky.guide` | core | [reference](guide.md) |
@@ -46,6 +47,7 @@ namespaces keep imports light: they load on first access.
 | `torchsky.spectral` | core | [reference](spectral.md) |
 | `torchsky.spectral_batch` | core | [reference](spectral-batch.md) |
 | `torchsky.spectral_fit` | core | [reference](spectral-fit.md) |
+| `torchsky.spectral_hermite` | core | [reference](spectral-hermite.md) |
 | `torchsky.spectral_measure` | core | [reference](spectral-measure.md) |
 | `torchsky.spectral_operator` | core | [reference](spectral-operator.md) |
 | `torchsky.spectral_response` | core | [reference](spectral-response.md) |

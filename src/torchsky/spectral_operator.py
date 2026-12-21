@@ -25,9 +25,11 @@ split into an int64 knot index and a float32 fraction; a float32
 
 from __future__ import annotations
 
+import ctypes
 import itertools
 import math
 import warnings
+import weakref
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, overload
@@ -37,6 +39,9 @@ import torch
 from torch import Tensor
 from torch.utils.checkpoint import checkpoint
 
+from . import _native_kernels
+from ._compile import compiled
+from .device import _as_tensor, _scatter_reduce_int, _to
 from .redshift import C_KM_S
 
 OutsidePolicy = Literal["raise", "zero"]
@@ -59,6 +64,22 @@ def _require_degree(degree: int) -> int:
     if isinstance(degree, bool) or not isinstance(degree, int) or degree < 1:
         raise ValueError(f"degree must be an integer >= 1, got {degree!r}")
     return degree
+
+
+def _require_continuous_curvature(knots: Tensor, degree: int) -> None:
+    """Refuse a spline whose ``S''`` jumps (``degree < 3`` or a repeated knot)."""
+    interior = knots[degree + 1 : knots.numel() - degree - 1]
+    repeat = (
+        int(torch.unique_consecutive(interior, return_counts=True)[1].max())
+        if interior.numel()
+        else 0
+    )
+    if degree < 3 or repeat > degree - 2:
+        raise ValueError(
+            "response_derivatives needs a continuous S'': degree >= 3 and no "
+            f"interior knot repeated more than degree - 2 times (degree "
+            f"{degree}, an interior knot repeated {repeat} times)"
+        )
 
 
 def _require_outside(outside: str) -> None:
@@ -626,8 +647,8 @@ def kernel_quadrature(
     width = bounds[..., 1:] - left
 
     x_gl, w_gl = np.polynomial.legendre.leggauss(nodes_per_panel)
-    x_t = torch.as_tensor(x_gl, dtype=torch.float64, device=device)
-    w_t = torch.as_tensor(w_gl, dtype=torch.float64, device=device)
+    x_t = _as_tensor(x_gl, dtype=torch.float64, device=device)
+    w_t = _as_tensor(w_gl, dtype=torch.float64, device=device)
     node = (left.unsqueeze(-1) + 0.5 * (x_t + 1.0) * width.unsqueeze(-1)).flatten(-2)
     base = (0.5 * w_t * width.unsqueeze(-1)).flatten(-2)
 
@@ -715,6 +736,50 @@ def _span_power_basis(knots: Tensor, span: Tensor, degree: int) -> list[Tensor]:
     ]
 
 
+_KNOT_TABLES: dict[int, tuple[weakref.ref, int, int, tuple]] = {}
+
+
+def _knot_tables(knots: Tensor, degree: int) -> tuple[Tensor, Tensor, Tensor | None]:
+    """The breakpoints, the span that starts at each and every span's power basis.
+
+    Returns ``breaks``, ``break_span`` (knot index of the span starting at each
+    breakpoint, the last copy of a repeated knot; the domain end, which
+    starts none, is clamped to the last span) and ``table``
+    ``[p + 1 (power), p + 1 (entry), n_breaks]``, :func:`_span_power_basis`
+    of every ``break_span`` transposed, or ``None`` for knots with a gradient
+    (the rows are then built by torch on the spans they reach). They depend
+    on the knots alone, so they are kept while the knot tensor lives and is
+    not modified in place: an operator rebuilt at each step of a fit
+    computes them once. Nothing is kept under a ``torch.func`` transform or
+    for an inference tensor, which has no version counter.
+    """
+    keep = not (
+        knots.requires_grad
+        or knots.is_inference()
+        or torch._C._are_functorch_transforms_active()
+    )
+    key = id(knots)
+    hit = _KNOT_TABLES.get(key) if keep else None
+    if hit is not None and hit[0]() is knots and hit[1:3] == (knots._version, degree):
+        return hit[3]
+    n_basis = knots.numel() - degree - 1
+    breaks = torch.unique_consecutive(knots[degree : n_basis + 1])
+    break_span = (torch.searchsorted(knots, breaks, right=True) - 1).clamp(
+        degree, n_basis - 1
+    )
+    table = None
+    if not knots.requires_grad:
+        table = torch.stack(
+            [c.T for c in _span_power_basis(knots, break_span, degree)]
+        ).contiguous()
+    tables = (breaks, break_span, table)
+    if keep:
+        if hit is None or hit[0]() is not knots:
+            weakref.finalize(knots, _KNOT_TABLES.pop, key, None)
+        _KNOT_TABLES[key] = (weakref.ref(knots), knots._version, degree, tables)
+    return tables
+
+
 def _powers(x: Tensor, p: int) -> list[Tensor]:
     """``[x^0, x^1, ..., x^p]`` by repeated multiplication."""
     out = [torch.ones_like(x)]
@@ -723,6 +788,7 @@ def _powers(x: Tensor, p: int) -> list[Tensor]:
     return out
 
 
+@compiled
 def _moments_by_parts(
     x0: Tensor,
     x1: Tensor,
@@ -755,17 +821,23 @@ def _moments_by_parts(
     ratio = s / h
     ends = torch.stack([v0, v1], dim=-1)  # [M, end]
     xs = torch.stack([x0, x1], dim=-1)
-    # c_k(end) = Σ_e s_e (−side_e)^k σ (σ/h)^k j_{k+1}(y_e(end)), side +1 left of e.
-    coef = [torch.zeros_like(ends) for _ in range(p + 1)]
-    for edge, edge_sign in ((e_a, 1.0), (e_b, -1.0)):
-        side = torch.where(v0 < edge, 1.0, -1.0).to(dtype)
-        y = side.unsqueeze(-1) * (edge.unsqueeze(-1) - ends) / safe.unsqueeze(-1)
-        tails = _tail_integrals(y, p + 1)
-        factor = (edge_sign * s).unsqueeze(-1)  # σ = 0 removes the tails
-        step = (-side * ratio).unsqueeze(-1)
-        for k in range(p + 1):
-            coef[k] = torch.addcmul(coef[k], factor, tails[k])
-            factor = factor * step
+    # c_k(end) = Σ_e s_e (−side_e)^k σ (σ/h)^k j_{k+1}(y_e(end)), side +1 left
+    # of e; both edges at once on [M, edge, end].
+    edges = torch.stack([e_a, e_b], dim=-1)
+    side = torch.where(v0.unsqueeze(-1) < edges, 1.0, -1.0).to(dtype)
+    y = (
+        side.unsqueeze(-1)
+        * (edges.unsqueeze(-1) - ends.unsqueeze(-2))
+        / safe[:, None, None]
+    )
+    tails = _tail_integrals(y, p + 1)
+    edge_sign = torch.tensor([1.0, -1.0], dtype=dtype, device=v0.device)
+    factor = (edge_sign * s.unsqueeze(-1)).unsqueeze(-1)  # σ = 0 removes the tails
+    step = (-side * ratio.unsqueeze(-1)).unsqueeze(-1)
+    coef = []
+    for k in range(p + 1):
+        coef.append((factor * tails[k]).sum(dim=-2))
+        factor = factor * step
     powers = _powers(xs, p)
     inside = ((v0 >= e_a) & (v0 < e_b)).to(dtype) * h
     out = []
@@ -800,8 +872,8 @@ def _moments_by_quadrature(
     del h
     dtype = v0.dtype
     x_gl, w_gl = np.polynomial.legendre.leggauss(_GAUSS_NODES)
-    t = torch.as_tensor(0.5 * (x_gl + 1.0), dtype=dtype, device=v0.device)
-    w = torch.as_tensor(0.5 * w_gl, dtype=dtype, device=v0.device)
+    t = _as_tensor(0.5 * (x_gl + 1.0), dtype=dtype, device=v0.device)
+    w = _as_tensor(0.5 * w_gl, dtype=dtype, device=v0.device)
     node = v0.unsqueeze(-1) + t * (v1 - v0).unsqueeze(-1)  # [M, n]
     a_, b_, s_ = e_a.unsqueeze(-1), e_b.unsqueeze(-1), s.unsqueeze(-1)
     # Φ((v−a)/σ) − Φ((v−b)/σ), mirrored past the centre so both terms are small.
@@ -813,6 +885,140 @@ def _moments_by_quadrature(
     weighted = w * (v1 - v0).unsqueeze(-1) * kernel
     x = x0.unsqueeze(-1) + t * (x1 - x0).unsqueeze(-1)
     return torch.stack([(weighted * xm).sum(-1) for xm in _powers(x, p)], dim=-1)
+
+
+#: The derivatives in :attr:`BandOperator.response_values`, in order: along
+#: ``ζ``, the stretch of each pixel's kernel (its boxcar and its LSF) about the
+#: pixel's centre, and the LSF's log width ``ln σ``, then their second
+#: derivatives.
+RESPONSE_DERIVATIVES: tuple[tuple[str, ...], ...] = (
+    ("zeta",),
+    ("stretch",),
+    ("log_sigma",),
+    ("zeta", "zeta"),
+    ("zeta", "stretch"),
+    ("zeta", "log_sigma"),
+    ("stretch", "stretch"),
+    ("stretch", "log_sigma"),
+    ("log_sigma", "log_sigma"),
+)
+
+
+@compiled
+def _entry_terms(
+    moments: Tensor,
+    mass: Tensor,
+    h: Tensor,
+    xc: Tensor,
+    s: Tensor,
+    v0: Tensor,
+    v1: Tensor,
+    e_a: Tensor,
+    e_b: Tensor,
+    p: int,
+    *,
+    derivative: bool,
+    response: bool,
+) -> list[list[tuple[int, Tensor]]]:
+    """Each output's entries in the pieces' power bases, ``[[(m, g_m), ...], ...]``.
+
+    Entry ``b`` of output ``o`` on piece ``i`` is ``Σ g_m[i] C[m][i, b]`` over
+    the terms of ``o`` (:func:`_span_power_basis`). Output 0 is the weight,
+    ``g_m = μ_m`` over the kernel's mass ``mass``; with ``response`` the
+    :data:`RESPONSE_DERIVATIVES` follow, the first being ``∂weight/∂ζ``,
+    which ``derivative`` alone adds by itself.
+
+    A pixel's model is ``m = ∫ K(w) S(c + w) dw``, ``K`` its kernel about its
+    centre ``c``. ``ζ`` moves ``c`` by ``−1``; the stretch ``λ`` dilates
+    ``K``, so ``m(λ) = ∫ K(w) S(c + λ w) dw``; the LSF's width obeys the heat
+    equation, ``∂K/∂ln σ = σ² ∂²K/∂w²``, so ``∂m/∂ln σ = σ² ∫ K S''``. Every
+    derivative is then ``∫ K w^k S^{(n)}``, ``n ≤ 4``. On a piece of
+    ``S = Σ_m C_m x^m`` (``x = (v − t)/h``) with kernel moments ``μ``, it is a
+    combination of ``m!/(m − n)! h^{−n} μ_{m−n}`` and ``xc``, ``c`` in the
+    piece's ``x``, except ``∫ K S''''`` at ``p = 3``: ``S'''`` is constant on
+    the piece, so that one is ``S''' [ΔK(v0) − ΔK(v1)]``. ``s`` is the row's
+    ``σ``.
+    """
+    mu = (moments / mass.unsqueeze(-1)).unbind(-1)
+    n_d = len(RESPONSE_DERIVATIVES) if response else int(derivative)
+    terms: list[list[tuple[int, Tensor]]] = [
+        [(m, mu[m]) for m in range(p + 1)],
+        *([] for _ in range(n_d)),
+    ]
+    if n_d == 0:
+        return terms
+    inv_h = 1.0 / h
+    inv_h2 = inv_h * inv_h
+    s2 = s * s
+    ends = None
+    if response and p == 3:
+        # ΔK at the piece's ends, mirrored past the pixel's centre for precision.
+        safe = torch.where(s > 0.0, s, torch.ones_like(s))
+        centre = 0.5 * (e_a + e_b)
+
+        def kernel(v: Tensor) -> Tensor:
+            side = torch.where(v < centre, 1.0, -1.0).to(v.dtype)
+            return side * (
+                torch.special.ndtr(side * (v - e_a) / safe)
+                - torch.special.ndtr(side * (v - e_b) / safe)
+            )
+
+        ends = (kernel(v0) - kernel(v1)) / mass
+    for m in range(1, p + 1):
+
+        def add(o: int, g: Tensor, m: int = m) -> None:
+            terms[o].append((m, g))
+
+        add(1, -(m * inv_h) * mu[m - 1])
+        if not response:
+            continue
+        add(2, m * (mu[m] - xc * mu[m - 1]))
+        if m < 2:
+            continue
+        c2 = m * (m - 1)
+        f2 = c2 * inv_h2 * mu[m - 2]
+        add(3, s2 * f2)
+        add(4, f2)
+        add(5, -(c2 * inv_h) * (mu[m - 1] - xc * mu[m - 2]))
+        add(7, c2 * (mu[m] - 2.0 * xc * mu[m - 1] + xc * xc * mu[m - 2]))
+        g3 = f4 = None
+        if m >= 3:
+            c3 = c2 * (m - 2)
+            add(6, -s2 * (c3 * inv_h2 * inv_h) * mu[m - 3])
+            g3 = c3 * inv_h2 * (mu[m - 2] - xc * mu[m - 3])
+        if m >= 4:
+            f4 = (c2 * (m - 2) * (m - 3)) * inv_h2 * inv_h2 * mu[m - 4]
+        elif ends is not None and m == p:
+            f4 = c3 * inv_h2 * inv_h * ends  # c3 = p! at m = p = 3
+        add(8, s2 * (2.0 * f2 if g3 is None else 2.0 * f2 + g3))
+        add(9, s2 * (2.0 * f2 if f4 is None else 2.0 * f2 + s2 * f4))
+    return terms
+
+
+@compiled
+def _contract_terms(
+    terms: list[list[tuple[int, Tensor]]],
+    power_basis: list[Tensor],
+    local: Tensor,
+    p: int,
+) -> Tensor:
+    """``entries[o, b, i] = Σ g_m[i] C[m][i, b]`` over the terms of output ``o``.
+
+    ``terms`` from :func:`_entry_terms`; ``power_basis[m]`` is ``[p + 1,
+    n_spans]``, gathered at each piece's span ``local``. Output-major, so each
+    term is one multiply-add over ``[p + 1, M]`` and the coalescing one scatter.
+    A separate kernel from :func:`_entry_terms`: compiled together, the terms
+    would be recomputed for every entry they feed.
+    """
+    basis = [power_basis[m].index_select(1, local) for m in range(p + 1)]
+    out = []
+    for output in terms:
+        (m0, g0), *rest = output
+        acc = basis[m0] * g0
+        for m, g in rest:
+            acc = torch.addcmul(acc, basis[m], g)
+        out.append(acc)
+    return torch.stack(out)
 
 
 def _group_by_response(
@@ -1072,9 +1278,9 @@ def _band_adjoint_gather(
     key = compact[group[rows]] * stride + index.start[rows]
     size = pick.numel() * stride
     first = torch.full((size,), n_rows, dtype=torch.int64, device=device)
-    first = first.scatter_reduce(0, key, rows, reduce="amin")
+    first = _scatter_reduce_int(first, 0, key, rows, "amin")
     last = torch.full((size,), -1, dtype=torch.int64, device=device)
-    last = last.scatter_reduce(0, key, rows, reduce="amax")
+    last = _scatter_reduce_int(last, 0, key, rows, "amax")
     r_lo = _window_reduce(first.view(-1, stride), width, torch.minimum, n_rows)
     r_hi = _window_reduce(last.view(-1, stride), width, torch.maximum, -1)
     local = (r_hi.reshape(-1) >= 0).nonzero().squeeze(-1)
@@ -1129,6 +1335,54 @@ def _band_adjoint(
     target, acc = _band_adjoint_gather(values, rhs, index, groups)
     out[target] = acc
     return out
+
+
+def _native_apply(
+    op: BandOperator, coeffs: Tensor, values: Tensor, batch: torch.Size
+) -> Tensor | None:
+    """``BandOperator._apply`` by the run-time C kernel ``band``, or ``None``.
+
+    The same sums in the same order, read through the coefficients' strides
+    (``[copies, groups, N_c]``, a group stride of 0 when they are shared) and
+    written as ``[copies, rows]``, so the torch path's padding, grouping and
+    per-slot passes go. ``None`` off the CPU, for dtypes other than float64,
+    when a gradient is needed, under a ``torch.func`` transform, or without
+    the kernel.
+    """
+    if (
+        values.device.type != "cpu"
+        or values.dtype != torch.float64
+        or coeffs.dtype != torch.float64
+        or (torch.is_grad_enabled() and (values.requires_grad or coeffs.requires_grad))
+        or torch._C._are_functorch_transforms_active()
+    ):
+        return None
+    lib = _native_kernels.library("band")
+    if lib is None:
+        return None
+    n_c, n_pix = op.n_coefficients, op.n_pixels
+    n_groups = math.prod(op.batch_shape)
+    n_m = math.prod(batch) // max(n_groups, 1)
+    block = coeffs.expand(*batch, n_c).reshape(n_m, n_groups, n_c)
+    if block.stride(-1) != 1:
+        block = block.contiguous()
+    values = values.contiguous()
+    start = op.start.contiguous()
+    n_rows, w = values.shape
+    out = values.new_empty(n_m, n_rows)
+    ptr, i64 = ctypes.c_void_p, ctypes.c_int64
+
+    def rows(r0: int, r1: int) -> None:
+        lib.band_apply(
+            i64(r0), i64(r1), i64(n_rows), i64(n_pix), ptr(values.data_ptr()),
+            i64(w), ptr(start.data_ptr()), ptr(block.data_ptr()), i64(n_c),
+            i64(n_m), i64(block.stride(0)), i64(block.stride(1)),
+            ptr(out.data_ptr()),
+        )  # fmt: skip
+
+    grain = max(256, 65536 // max(n_m * w, 1))
+    _native_kernels.parallel_rows(rows, n_rows, grain=grain)
+    return out.reshape(*batch, n_pix)
 
 
 def _resolve_method(method: str, device: torch.device) -> str:
@@ -1218,6 +1472,9 @@ class BandOperator:
             is deterministic on it.
         zeta_values: ``∂values/∂ζ`` on the same layout
             (``return_derivative=True``), else None.
+        response_values: ``[9, R, w]``, the derivatives of ``values`` in
+            :data:`RESPONSE_DERIVATIVES` order (``response_derivatives=True``),
+            else None.
 
     ``apply`` and ``adjoint`` are differentiable in their input and in the
     values, deterministic except ``adjoint(method="scatter")``, and run in
@@ -1238,6 +1495,7 @@ class BandOperator:
     row_offsets: Tensor
     strictly_increasing: Tensor
     zeta_values: Tensor | None = None
+    response_values: Tensor | None = None
 
     @property
     def band_width(self) -> int:
@@ -1246,8 +1504,15 @@ class BandOperator:
 
     @property
     def nbytes(self) -> int:
-        """Bytes of ``values``, ``zeta_values``, ``start`` and ``width``."""
-        parts = (self.values, self.zeta_values, self.start, self.width)
+        """Bytes of ``values``, ``zeta_values``, ``response_values``,
+        ``start`` and ``width``."""
+        parts = (
+            self.values,
+            self.zeta_values,
+            self.response_values,
+            self.start,
+            self.width,
+        )
         return sum(t.numel() * t.element_size() for t in parts if t is not None)
 
     def _index(self) -> _BandIndex:
@@ -1278,6 +1543,16 @@ class BandOperator:
             raise ValueError("build the operator with return_derivative=True")
         return self._apply(coefficients, self.zeta_values)
 
+    def apply_response_derivatives(self, coefficients: Tensor) -> Tensor:
+        """The :data:`RESPONSE_DERIVATIVES` of ``W c``, ``[..., 9, P]`` (needs
+        ``response_derivatives=True``)."""
+        if self.response_values is None:
+            raise ValueError("build the operator with response_derivatives=True")
+        return torch.stack(
+            [self._apply(coefficients, v) for v in self.response_values.unbind(0)],
+            dim=-2,
+        )
+
     def _apply(self, coefficients: Tensor, values: Tensor) -> Tensor:
         coeffs = torch.as_tensor(coefficients)
         if not coeffs.is_floating_point():
@@ -1291,6 +1566,9 @@ class BandOperator:
         batch, order, copies = _group_by_response(
             coeffs.shape[:-1], self.batch_shape, values.device
         )
+        native = _native_apply(self, coeffs, values, batch)
+        if native is not None:
+            return native
         index = self._index()
         n_op = len(self.batch_shape)
         if n_op == 0 or all(size == 1 for size in coeffs.shape[:-1][-n_op:]):
@@ -1385,13 +1663,16 @@ class BandOperator:
             raise ValueError(f"keep must have shape {shape}, got {tuple(keep_t.shape)}")
         rows = keep_t.reshape(-1)
         width = torch.where(rows, self.width, 0)
-        zeta = self.zeta_values
+        zeta, resp = self.zeta_values, self.response_values
         return replace(
             self,
             values=torch.where(rows.unsqueeze(-1), self.values, 0.0),
             zeta_values=None
             if zeta is None
             else torch.where(rows.unsqueeze(-1), zeta, 0.0),
+            response_values=None
+            if resp is None
+            else torch.where(rows.unsqueeze(-1), resp, 0.0),
             width=width,
             strictly_increasing=_strictly_increasing(
                 self.start, width, math.prod(self.batch_shape), self.n_pixels
@@ -1447,18 +1728,19 @@ class BandOperator:
     def to(
         self, device: torch.device | str | None = None, dtype: torch.dtype | None = None
     ) -> BandOperator:
-        """Move to ``device``; ``dtype`` casts ``values`` and ``zeta_values``."""
+        """Move to ``device``; ``dtype`` casts ``values`` and their derivatives."""
         if dtype is not None and not dtype.is_floating_point:
             raise TypeError(f"dtype must be floating point, got {dtype}")
 
         def move(t: Tensor, floating: bool = False) -> Tensor:
-            return t.to(device=device, dtype=dtype if floating else None)
+            return _to(t, device=device, dtype=dtype if floating else None)
 
-        zeta = self.zeta_values
+        zeta, resp = self.zeta_values, self.response_values
         return replace(
             self,
             values=move(self.values, True),
             zeta_values=None if zeta is None else move(zeta, True),
+            response_values=None if resp is None else move(resp, True),
             start=move(self.start),
             width=move(self.width),
             covered=move(self.covered),
@@ -1481,13 +1763,16 @@ def _operator_rows(
     degree: int,
     derivative: bool = False,
     as_band: bool = False,
+    response: bool = False,
 ) -> tuple[Tensor, ...]:
     """Coalesced ``(row, column, weight)`` for flat rows; ``a, b`` in the rest frame.
 
-    With ``derivative`` a fourth tensor holds ``∂weight/∂ζ`` on the same
-    entries (see :func:`native_operator`). With ``as_band`` the first two are
-    each row's first column and entry count instead (``[n_rows]``; 0 and 0
-    for rows without entries); the weights are the same, row by row.
+    With ``derivative`` the next tensor holds ``∂weight/∂ζ`` on the same
+    entries (see :func:`native_operator`), and with ``response`` the last
+    one ``[9, nnz]`` the response derivatives (:data:`RESPONSE_DERIVATIVES`,
+    :func:`_entry_terms`). With ``as_band`` the first two are each
+    row's first column and entry count instead (``[n_rows]``; 0 and 0 for
+    rows without entries); the weights are the same, row by row.
 
     Each row's support ``[a − nσ, b + nσ]``, clipped to the domain, is cut at
     ``a``, ``b`` and every breakpoint into pieces that each lie in one knot
@@ -1519,7 +1804,10 @@ def _operator_rows(
             empty = (none, none, a.new_empty(0))
         else:
             empty = (empty_i, empty_i, a.new_empty(0))
-        return (*empty, a.new_empty(0)) if derivative else empty
+        extra = (a.new_empty(0),) if derivative else ()
+        if response:
+            extra = (*extra, a.new_empty(len(RESPONSE_DERIVATIVES), 0))
+        return (*empty, *extra)
     rows = torch.arange(n_rows, device=device)
     offset = n_bounds.cumsum(0) - n_bounds
 
@@ -1588,42 +1876,48 @@ def _operator_rows(
             p,
         )
         moments = moments.index_put((pick,), part)
-    weight = moments.new_zeros(moments.shape)
-    d_weight = moments.new_zeros(moments.shape) if derivative else None
-    for j in range(p + 1):
-        table = power_basis[j][brk - power_offset]
-        weight = torch.addcmul(weight, moments[:, j : j + 1], table)
-        if d_weight is not None and j >= 1:
-            # B' = Σ_j (j/h) C[j] x^{j−1}, so ∫ ΔK B' = Σ_j (j/h) C[j] μ_{j−1}.
-            scale = (moments[:, j - 1] * (j / h)).unsqueeze(-1)
-            d_weight = torch.addcmul(d_weight, scale, table)
     # Mass of the truncated kernel: Δ − 2σ (j_1(n) − j_1(n + Δ/σ)).
     delta = b - a
-    n_t = torch.as_tensor(n_sigma, dtype=a.dtype, device=device)
+    n_t = _as_tensor(n_sigma, dtype=a.dtype, device=device)
     (j_n,) = _tail_integrals(n_t.expand_as(delta), 1)
     (j_far,) = _tail_integrals(n_t + delta / torch.where(sigma > 0.0, sigma, 1.0), 1)
     mass = delta - 2.0 * sigma * (j_n - j_far)
-    weight = weight / mass[row].unsqueeze(-1)
-    if d_weight is not None:
-        # m = ∫ ΔK S(v) dv / M with v = u − ζ: ∂m/∂ζ = −∫ ΔK S'(v) dv / M.
-        d_weight = -d_weight / mass[row].unsqueeze(-1)
+    terms = _entry_terms(
+        moments,
+        mass[row],
+        h,
+        (0.5 * (e_a + e_b) - t0) / h,
+        s,
+        v0,
+        v1,
+        e_a,
+        e_b,
+        p,
+        derivative=derivative,
+        response=response,
+    )
+    entries = _contract_terms(terms, power_basis, brk - power_offset, p)
 
     # Coalesce: each row's columns form one contiguous band.
     col0 = span - p
     big = torch.iinfo(torch.int64).max
     band_lo = torch.full((n_rows,), big, dtype=torch.int64, device=device)
-    band_lo = band_lo.scatter_reduce(0, row, col0, reduce="amin")
+    band_lo = _scatter_reduce_int(band_lo, 0, row, col0, "amin")
     band_hi = torch.full((n_rows,), -1, dtype=torch.int64, device=device)
-    band_hi = band_hi.scatter_reduce(0, row, span, reduce="amax")
+    band_hi = _scatter_reduce_int(band_hi, 0, row, span, "amax")
     has_pieces = band_hi >= 0
     band = torch.where(has_pieces, band_hi - torch.where(has_pieces, band_lo, 0) + 1, 0)
     nnz = int(band.sum())
     band_off = band.cumsum(0) - band
+    n_out = entries.shape[0]
+    # Piece i's entry b goes to its row's column col0 − band_lo + b.
     target = (
-        (band_off[row] + col0 - band_lo[row]).unsqueeze(-1)
-        + torch.arange(p + 1, device=device)
+        torch.arange(p + 1, device=device).unsqueeze(-1)
+        + (band_off[row] + col0 - band_lo[row])
     ).reshape(-1)
-    values = weight.new_zeros(nnz).index_add(0, target, weight.reshape(-1))
+    summed = entries.new_zeros(n_out, nnz).index_add_(
+        1, target, entries.reshape(n_out, -1)
+    )
     if as_band:
         out_row, out_col = torch.where(has_pieces, band_lo, 0), band
     else:
@@ -1631,10 +1925,97 @@ def _operator_rows(
         out_col = (
             band_lo[out_row] + torch.arange(nnz, device=device) - band_off[out_row]
         )
-    if d_weight is None:
-        return out_row, out_col, values
-    d_values = d_weight.new_zeros(nnz).index_add(0, target, d_weight.reshape(-1))
-    return out_row, out_col, values, d_values
+    out: tuple[Tensor, ...] = (out_row, out_col, summed[0])
+    if derivative:
+        out = (*out, summed[1])
+    if response:
+        out = (*out, summed[1:])
+    return out
+
+
+def _native_band(
+    a: Tensor,
+    b: Tensor,
+    sigma: Tensor,
+    keep: Tensor,
+    n_sigma: float,
+    knots: Tensor,
+    breaks: Tensor,
+    break_span: Tensor,
+    table: Tensor | None,
+    degree: int,
+    n_out: int,
+) -> tuple[Tensor, Tensor, Tensor] | None:
+    """Every flat row by the run-time C kernel ``band``, or ``None``.
+
+    Returns each row's first column and column count and the band
+    ``[n_out, n_rows, w]`` (``w`` the widest row; outputs as
+    :func:`_operator_rows`), to rounding the torch build's, from one pass a
+    row on CPU threads. ``None`` where the kernel is not available or does
+    not apply (a device other than the CPU, a gradient, a ``torch.func``
+    transform, degree above 7); the caller then runs the torch code.
+    ``table`` is every breakpoint's span power basis (:func:`_knot_tables`).
+    """
+    if (
+        table is None
+        or a.device.type != "cpu"
+        or degree > 7
+        or (
+            torch.is_grad_enabled()
+            and any(t.requires_grad for t in (a, b, sigma, table))
+        )
+        or torch._C._are_functorch_transforms_active()
+    ):
+        return None
+    lib = _native_kernels.library("band")
+    if lib is None:
+        return None
+    a, b, sigma = (t.detach().contiguous() for t in (a, b, sigma))
+    keep = keep.to(torch.bool).contiguous()
+    knots, breaks = knots.detach().contiguous(), breaks.detach().contiguous()
+    break_span = break_span.contiguous()
+    power = table.detach().contiguous()
+    n_rows, n_breaks = a.numel(), breaks.numel()
+    start = torch.zeros(n_rows, dtype=torch.int64)
+    width = torch.zeros(n_rows, dtype=torch.int64)
+    ptr = ctypes.c_void_p
+    f64, i64 = ctypes.c_double, ctypes.c_int64
+
+    def geometry(r0: int, r1: int) -> None:
+        lib.band_geometry(
+            i64(r0), i64(r1), ptr(a.data_ptr()), ptr(b.data_ptr()),
+            ptr(sigma.data_ptr()), ptr(keep.data_ptr()), f64(n_sigma),
+            ptr(breaks.data_ptr()), i64(n_breaks), ptr(break_span.data_ptr()),
+            i64(degree), ptr(start.data_ptr()), ptr(width.data_ptr()),
+        )  # fmt: skip
+
+    _native_kernels.parallel_rows(geometry, n_rows)
+    w = int(width.max()) if n_rows else 0
+    values = a.new_empty(n_out, n_rows, w)
+    x_gl, w_gl = np.polynomial.legendre.leggauss(_GAUSS_NODES)
+    gauss_t = torch.as_tensor(0.5 * (x_gl + 1.0), dtype=torch.float64)
+    gauss_w = torch.as_tensor(0.5 * w_gl, dtype=torch.float64)
+
+    def fill(r0: int, r1: int) -> None:
+        lib.band_fill(
+            i64(r0), i64(r1), i64(n_rows), ptr(a.data_ptr()), ptr(b.data_ptr()),
+            ptr(sigma.data_ptr()), ptr(keep.data_ptr()), f64(n_sigma),
+            ptr(knots.data_ptr()), ptr(breaks.data_ptr()), i64(n_breaks),
+            ptr(break_span.data_ptr()), ptr(power.data_ptr()), i64(0),
+            i64(power.shape[-1]), i64(degree), ptr(gauss_t.data_ptr()),
+            ptr(gauss_w.data_ptr()), i64(_GAUSS_NODES), f64(_BY_PARTS_SPAN_SIGMA),
+            f64(_TAIL_Y_MAX), i64(n_out), ptr(start.data_ptr()), i64(w),
+            ptr(values.data_ptr()),
+        )  # fmt: skip
+
+    if w:
+        # A row fills about w pieces of (degree + 1)² entries an output, each
+        # piece after a handful of normal tail evaluations: chunks get the
+        # apply's work quantum (_native_apply), so one spectrum's rows reach
+        # every thread.
+        grain = max(16, 65536 // (w * n_out * (degree + 1) ** 2))
+        _native_kernels.parallel_rows(fill, n_rows, grain=grain)
+    return start, width, values
 
 
 @overload
@@ -1648,6 +2029,7 @@ def native_operator(
     return_derivative: bool = ...,
     layout: Literal["coo"] = ...,
     max_width: None = ...,
+    response_derivatives: Literal[False] = ...,
 ) -> NativeOperator: ...
 
 
@@ -1662,6 +2044,7 @@ def native_operator(
     return_derivative: bool = ...,
     layout: Literal["band"],
     max_width: int | None = ...,
+    response_derivatives: bool = ...,
 ) -> BandOperator: ...
 
 
@@ -1675,6 +2058,7 @@ def native_operator(
     return_derivative: bool = False,
     layout: OperatorLayout = "coo",
     max_width: int | None = None,
+    response_derivatives: bool = False,
 ) -> NativeOperator | BandOperator:
     """Exact sparse operator ``m_p = ∫ K_p(u) S(u − ζ) du = Σ_j W_pj c_j``.
 
@@ -1701,6 +2085,19 @@ def native_operator(
         max_width: with ``layout="band"``, refuse (``ValueError``) a call
             whose widest row needs more columns; the LSF is never clipped to
             fit. :func:`band_width_bound` sizes it before building.
+        response_derivatives: with ``layout="band"``, also return the first
+            and second derivatives of the entries along ``ζ``, the stretch
+            of each pixel's kernel about its centre, and the LSF's log width
+            (``BandOperator.response_values``, :data:`RESPONSE_DERIVATIVES`);
+            it implies ``return_derivative``. They come from the same kernel
+            moments: on a span the stretch weights ``S'`` by ``w``, the
+            offset from the pixel's centre, and the heat equation gives
+            ``∂m/∂ln σ = σ² ∫ K S''``. The ``ζ`` and stretch derivatives are
+            exact for the truncated kernel; the width's are the untruncated
+            Gaussian's and differ by about ``n φ(n) σ/Δ`` of the input's
+            range (``4e−8 σ/Δ`` at ``n = 6``). Exact for covered pixels. They
+            need ``S''`` continuous: ``degree >= 3`` and no interior knot
+            repeated more than ``degree − 2`` times.
 
     Each entry integrates the truncated, renormalised kernel against one
     B-spline span by span: in closed form (erf and exp terms) on spans at
@@ -1739,9 +2136,15 @@ def native_operator(
                 "need N_c < 2**31"
             )
     band = layout == "band"
+    if response_derivatives:
+        if not band:
+            raise ValueError("response_derivatives needs layout='band'")
+        return_derivative = True
     lower = response.lower
     device = lower.device
     knots_t = _validate_knots(knots, degree).to(device)
+    if response_derivatives:
+        _require_continuous_curvature(knots_t, degree)
     batch = lower.shape[:-1]
     z = _checked_zeta(zeta_total, batch, device).unsqueeze(-1)
     a, b = lower - z, response.upper - z
@@ -1758,12 +2161,7 @@ def native_operator(
             "to model them with S = 0 there and mask them via covered"
         )
 
-    breaks = torch.unique_consecutive(knots_t[degree : n_basis + 1])
-    # Knot index of the span that starts at each breakpoint (last copy of a
-    # repeated knot); the domain end has none and is clamped to the last span.
-    break_span = (torch.searchsorted(knots_t, breaks, right=True) - 1).clamp(
-        degree, n_basis - 1
-    )
+    breaks, break_span, table = _knot_tables(knots_t, degree)
     n_pix = lower.shape[-1]
     flat = [t.reshape(-1) for t in (a, b, sigma.expand_as(a), keep.expand_as(a))]
     kept = flat[3]
@@ -1789,7 +2187,54 @@ def native_operator(
     brk_lo, brk_hi, n_total = (
         int(v) for v in torch.cat([brk_range, cum[-1:]]).tolist()
     )
-    power_basis = _span_power_basis(knots_t, break_span[brk_lo : brk_hi + 1], degree)
+    n_out = 1 + (
+        len(RESPONSE_DERIVATIVES) if response_derivatives else int(return_derivative)
+    )
+    built_band = _native_band(
+        flat[0],
+        flat[1],
+        flat[2],
+        flat[3],
+        response.n_sigma,
+        knots_t,
+        breaks,
+        break_span,
+        table,
+        degree,
+        n_out,
+    )
+    if built_band is not None:
+        start, width, values = built_band
+        if band:
+            return _band_operator(
+                start,
+                width,
+                values[0],
+                values[1] if return_derivative else None,
+                values[1:] if response_derivatives else None,
+                covered=covered,
+                batch_shape=torch.Size(batch),
+                n_pixels=n_pix,
+                n_coefficients=n_basis,
+                max_width=max_width,
+            )
+        in_band = torch.arange(values.shape[-1]) < width.unsqueeze(-1)
+        row = torch.arange(width.numel()).unsqueeze(-1).expand_as(in_band)[in_band]
+        return NativeOperator(
+            row=row,
+            column=(start.unsqueeze(-1) + torch.arange(values.shape[-1]))[in_band],
+            weight=values[0][in_band],
+            covered=covered,
+            batch_shape=torch.Size(batch),
+            n_pixels=n_pix,
+            n_coefficients=n_basis,
+            zeta_derivative=values[1][in_band] if return_derivative else None,
+        )
+    # Transposed, [p + 1, n_spans]: each piece gathers its span's column.
+    power_basis = [
+        c.T.contiguous()
+        for c in _span_power_basis(knots_t, break_span[brk_lo : brk_hi + 1], degree)
+    ]
     n_chunks = max(1, -(-n_total // _PIECE_CHUNK))
     budget = torch.arange(1, n_chunks, device=device) * _PIECE_CHUNK
     cuts = (torch.searchsorted(cum, budget) + 1).tolist()
@@ -1797,7 +2242,7 @@ def native_operator(
     differentiable = torch.is_grad_enabled() and any(
         t.requires_grad for t in (*flat[:3], *power_basis)
     )
-    rows_out, cols_out, vals_out, d_out = [], [], [], []
+    rows_out, cols_out, vals_out, d_out, r_out = [], [], [], [], []
     for r0, r1 in itertools.pairwise(edges_list):
         if r1 <= r0:
             continue
@@ -1815,6 +2260,7 @@ def native_operator(
             degree,
             return_derivative,
             band,
+            response_derivatives,
         )
         if differentiable:
             # Recompute each chunk in backward instead of keeping its graph:
@@ -1828,12 +2274,15 @@ def native_operator(
         vals_out.append(val)
         if return_derivative:
             d_out.append(built[3])
+        if response_derivatives:
+            r_out.append(built[4])
     if band:
         return _assemble_band(
             rows_out,
             cols_out,
             vals_out,
             d_out if return_derivative else None,
+            r_out if response_derivatives else None,
             covered=covered,
             batch_shape=torch.Size(batch),
             n_pixels=n_pix,
@@ -1857,6 +2306,7 @@ def _assemble_band(
     widths: list[Tensor],
     chunks: list[Tensor],
     d_chunks: list[Tensor] | None,
+    r_chunks: list[Tensor] | None,
     *,
     covered: Tensor,
     batch_shape: torch.Size,
@@ -1869,15 +2319,12 @@ def _assemble_band(
     n_rows = width.numel()
     device = width.device
     w = int(width.max()) if n_rows else 0
-    if max_width is not None and w > max_width:
-        n_over = int((width > max_width).sum())
-        raise ValueError(
-            f"{n_over} row(s) need more than max_width={max_width} columns "
-            f"(widest: {w}); the band layout never clips the LSF"
-        )
+    _check_width(width, w, max_width)
     start = torch.cat(starts)
     values = chunks[0].new_zeros(n_rows * w)
     d_values = None if d_chunks is None else chunks[0].new_zeros(n_rows * w)
+    n_r = len(RESPONSE_DERIVATIVES)
+    r_values = None if r_chunks is None else chunks[0].new_zeros(n_r, n_rows * w)
     r0 = 0
     for i, chunk in enumerate(chunks):
         r1 = r0 + widths[i].numel()
@@ -1893,20 +2340,61 @@ def _assemble_band(
         values.index_put_((target,), chunk)
         if d_values is not None and d_chunks is not None:
             d_values.index_put_((target,), d_chunks[i])
+        if r_values is not None and r_chunks is not None:
+            r_values.index_copy_(1, target, r_chunks[i])
         r0 = r1
+    return _band_operator(
+        start,
+        width,
+        values.reshape(n_rows, w),
+        None if d_values is None else d_values.reshape(n_rows, w),
+        None if r_values is None else r_values.reshape(n_r, n_rows, w),
+        covered=covered,
+        batch_shape=batch_shape,
+        n_pixels=n_pixels,
+        n_coefficients=n_coefficients,
+        max_width=None,
+    )
+
+
+def _check_width(width: Tensor, w: int, max_width: int | None) -> None:
+    if max_width is not None and w > max_width:
+        n_over = int((width > max_width).sum())
+        raise ValueError(
+            f"{n_over} row(s) need more than max_width={max_width} columns "
+            f"(widest: {w}); the band layout never clips the LSF"
+        )
+
+
+def _band_operator(
+    start: Tensor,
+    width: Tensor,
+    values: Tensor,
+    zeta_values: Tensor | None,
+    response_values: Tensor | None,
+    *,
+    covered: Tensor,
+    batch_shape: torch.Size,
+    n_pixels: int,
+    n_coefficients: int,
+    max_width: int | None,
+) -> BandOperator:
+    """The :class:`BandOperator` of rows' first columns, counts and ``[R, w]`` values."""
+    _check_width(width, values.shape[-1], max_width)
     n_groups = math.prod(batch_shape)
     increasing = _strictly_increasing(start, width, n_groups, n_pixels)
     return BandOperator(
-        values=values.reshape(n_rows, w),
+        values=values,
         start=start.to(torch.int32),
         width=width.to(torch.int32),
         covered=covered,
         batch_shape=batch_shape,
         n_pixels=n_pixels,
         n_coefficients=n_coefficients,
-        row_offsets=torch.arange(n_groups + 1, device=device) * n_pixels,
+        row_offsets=torch.arange(n_groups + 1, device=start.device) * n_pixels,
         strictly_increasing=increasing.reshape(batch_shape),
-        zeta_values=None if d_values is None else d_values.reshape(n_rows, w),
+        zeta_values=zeta_values,
+        response_values=response_values,
     )
 
 
@@ -2025,6 +2513,7 @@ __all__ = [
     "KernelQuadrature",
     "NativeOperator",
     "PixelResponse",
+    "RESPONSE_DERIVATIVES",
     "apply_response",
     "band_width_bound",
     "bspline_basis",

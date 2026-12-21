@@ -32,11 +32,11 @@ reference pages carry the contracts.
 
 | Namespace | Tier | Names | Reference |
 |---|---|---|---|
-| `torchsky` | core | 27 | [reference](torchsky.md) |
+| `torchsky` | core | 29 | [reference](torchsky.md) |
 | `torchsky.catalogs` | core | 73 | [reference](catalogs.md) |
 | `torchsky.coords` | core | 16 | [reference](coords.md) |
 | `torchsky.cosmology` | core | 21 | [reference](cosmology.md) |
-| `torchsky.extinction` | core | 18 | [reference](extinction.md) |
+| `torchsky.extinction` | core | 19 | [reference](extinction.md) |
 | `torchsky.guide` | core | 2 | [reference](guide.md) |
 | `torchsky.log_lambda` | core | 3 | [reference](log-lambda.md) |
 | `torchsky.map` | core | 41 | [reference](map.md) |
@@ -46,8 +46,9 @@ reference pages carry the contracts.
 | `torchsky.spectral` | core | 14 | [reference](spectral.md) |
 | `torchsky.spectral_batch` | core | 3 | [reference](spectral-batch.md) |
 | `torchsky.spectral_fit` | core | 11 | [reference](spectral-fit.md) |
+| `torchsky.spectral_hermite` | core | 5 | [reference](spectral-hermite.md) |
 | `torchsky.spectral_measure` | core | 9 | [reference](spectral-measure.md) |
-| `torchsky.spectral_operator` | core | 15 | [reference](spectral-operator.md) |
+| `torchsky.spectral_operator` | core | 16 | [reference](spectral-operator.md) |
 | `torchsky.spectral_response` | core | 6 | [reference](spectral-response.md) |
 | `torchsky.spectral_survey` | core | 12 | [reference](spectral-survey.md) |
 | `torchsky.spectrophotometry` | core | 13 | [reference](spectrophotometry.md) |
@@ -55,6 +56,7 @@ reference pages carry the contracts.
 | `torchsky.transforms` | core | 20 | [reference](transforms.md) |
 | `torchsky.wcs` | core | 144 | [reference](wcs.md) |
 | `torchsky.encoders` | experimental | 8 | [reference](encoders.md) |
+| `torchsky.experimental` | experimental | 1 | [reference](experimental.md) |
 | `torchsky.field` | experimental | 53 | [reference](field.md) |
 | `torchsky.filter_profiles` | experimental | 6 | [reference](filter-profiles.md) |
 | `torchsky.instrument` | experimental | 11 | [reference](instrument.md) |
@@ -93,6 +95,7 @@ reference pages carry the contracts.
 | `torchsky.map.operators.background` | experimental | [reference](map-operators-background.md) |
 | `torchsky.map.operators.stellar_photometry` | experimental | [reference](map-operators-stellar-photometry.md) |
 | `torchsky.map.operators.noise` | experimental | [reference](map-operators-noise.md) |
+| `torchsky.experimental.exposure_fit` | experimental | [reference](experimental-exposure-fit.md) |
 
 Every public name in these namespaces is listed exactly once. The
 `api-manifest.json` artifact is the frozen name-level contract checked in CI.

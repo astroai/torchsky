@@ -216,3 +216,113 @@ def test_gate_match_nearest_on_concentrated_catalogue() -> None:
 
     max_s = float(os.environ.get("TORCHSKY_PERF_GATE_KNN_S", "5.0"))
     assert _median_seconds(run, iters=1) < max_s
+
+
+def test_gate_native_spectral_operator_scales_with_knots_under_support() -> None:
+    """Eight BOSS-like spectra on the planned v2 knot vector (63k coefficients).
+
+    The operator holds one entry per pixel and basis function under the LSF
+    support, so a finely knotted window (RVS, 7 km/s) costs only its pixels.
+    """
+    import math
+
+    from torchsky.spectral_operator import (
+        knot_vector,
+        native_operator,
+        pixel_response,
+        sigma_u_from_wdisp,
+    )
+
+    knots = knot_vector(
+        [(450.0, 10400.0, 20.0), (8450.0, 8720.0, 7.0), (15100.0, 17000.0, 3.7)],
+        u_min=math.log(450.0),
+        u_max=math.log(17000.0),
+    )
+    n_spec, n_pix = 8, 4600
+    edges = math.log(3600.0) + torch.arange(n_pix + 1, dtype=torch.float64) * (
+        1e-4 * math.log(10.0)
+    )
+    response = pixel_response(
+        edges.expand(n_spec, -1),
+        sigma_u_from_wdisp(torch.ones(n_spec, n_pix, dtype=torch.float64)),
+    )
+    zeta = torch.full((n_spec,), 1e-4, dtype=torch.float64)
+    op = native_operator(knots, response, zeta)
+    # 69 km/s pixels, ±6σ, 20 km/s knots: about 45 + 4 entries; 7 km/s: ~130.
+    per_pixel = torch.bincount(op.row, minlength=n_spec * n_pix)
+    assert float(per_pixel.float().mean()) < 60.0
+    assert int(per_pixel.max()) < 160
+
+    def run() -> None:
+        native_operator(knots, response, zeta)
+
+    max_s = float(os.environ.get("TORCHSKY_PERF_GATE_NATIVE_OPERATOR_S", "4.0"))
+    assert _median_seconds(run) < max_s
+
+
+# Banded spectral operator on a BOSS-sized batch: eight 4,600-pixel coadds
+# (dloglam = 1e-4, WDISP 1.0 -> 1.9 px) on a 47,217-coefficient, 20 km/s knot
+# vector. The bounds are about 10x the single-thread medians on an idle host
+# (apply 3.6 ms, adjoint 11 ms, to_csr(padded=True) 1.3 ms, compact to_csr
+# 85 ms, which copies every entry); override them through the environment.
+
+_BAND_N_SPECTRA, _BAND_N_PIXELS, _BAND_N_COEFFICIENTS = 8, 4600, 47_217
+
+
+def _band_bound(name: str, default: float) -> float:
+    return float(os.environ.get(f"TORCHSKY_PERF_GATE_BAND_{name}_S", default))
+
+
+@pytest.fixture(scope="module")
+def boss_batch():
+    import math
+
+    from torchsky.redshift import C_KM_S
+    from torchsky.spectral_operator import (
+        band_width_bound,
+        knot_vector,
+        native_operator,
+        pixel_response,
+    )
+
+    _BAND_DU_PIX = 1.0e-4 * math.log(10.0)
+    u_min = math.log(1000.0)
+    u_max = u_min + (_BAND_N_COEFFICIENTS - 3) * 20.0 / C_KM_S
+    knots = knot_vector([(1000.0, math.exp(u_max), 20.0)], u_min=u_min, u_max=u_max)
+    assert knots.numel() - 4 == _BAND_N_COEFFICIENTS
+    edges = (
+        math.log(3600.0)
+        + torch.arange(_BAND_N_PIXELS + 1, dtype=torch.float64) * _BAND_DU_PIX
+    )
+    wdisp = torch.linspace(1.0, 1.9, _BAND_N_PIXELS, dtype=torch.float64)
+    response = pixel_response(
+        edges.expand(_BAND_N_SPECTRA, -1),
+        (wdisp * _BAND_DU_PIX).expand(_BAND_N_SPECTRA, -1),
+    )
+    zeta = torch.log1p(torch.linspace(0.0, 2.0, _BAND_N_SPECTRA, dtype=torch.float64))
+    band = native_operator(knots, response, zeta, layout="band")
+    bound = band_width_bound(knots, response, zeta_total=zeta)
+    assert bool((band.width.long().reshape(bound.shape) <= bound).all())
+    return band.to(dtype=torch.float32), bound
+
+
+@pytest.mark.needs_float64
+def test_band_memory_is_four_bytes_per_column(boss_batch) -> None:
+    band, bound = boss_batch
+    n_rows, width = band.values.shape
+    assert n_rows == _BAND_N_SPECTRA * _BAND_N_PIXELS and width == int(bound.max())
+    assert band.nbytes <= n_rows * (4 * width + 8)
+    assert band.strictly_increasing.all()
+
+
+@pytest.mark.needs_float64
+def test_band_apply_adjoint_and_csr_wall_time(boss_batch) -> None:
+    band, _ = boss_batch
+    gen = torch.Generator().manual_seed(0)
+    c = torch.randn(_BAND_N_COEFFICIENTS, generator=gen)
+    y = torch.randn(_BAND_N_SPECTRA, _BAND_N_PIXELS, generator=gen)
+    assert _median_seconds(lambda: band.apply(c)) < _band_bound("APPLY", 0.05)
+    assert _median_seconds(lambda: band.adjoint(y)) < _band_bound("ADJOINT", 0.1)
+    padded = _median_seconds(lambda: band.to_csr(padded=True))
+    assert padded < _band_bound("TO_CSR_PADDED", 0.02)
+    assert _median_seconds(band.to_csr) < _band_bound("TO_CSR", 1.0)

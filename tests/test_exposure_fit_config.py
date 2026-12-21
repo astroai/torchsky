@@ -39,6 +39,9 @@ INTERNAL_DEFAULTS = {
     "amplitude": "structured",
     "blur_floor": 1.0,
     "ckpt_kernel": 0,
+    "direct_compact": 0,
+    "direct_width": 2.0,
+    "freeze_sky": 0,
     "clip": 10.0,
     "coarse_reg": "off",
     "coarse_reg_block": 0.6,
@@ -70,6 +73,19 @@ INTERNAL_DEFAULTS = {
     "is_refresh": 200,
     "is_snr": 20.0,
     "item_chunk": 0,
+    "item_latents": 0,
+    "item_latent_templates": 16,
+    "item_latent_hidden": 64,
+    "item_latent_fit_steps": 400,
+    "item_lr_latent": 0.02,
+    "item_lr_decoder": 0.001,
+    "state_dim": 0,
+    "state_hidden": 64,
+    "tau0_state_k": 0.3,
+    "tau0_state_g": 0.02,
+    "tau0_state_d": 0.005,
+    "state_prior": 1.0,
+    "noise_poisson": 0,
     "item_levels": 3,
     "item_lr_angle": 0.05,
     "item_lr_coef": 0.05,
@@ -128,8 +144,8 @@ def test_public_defaults_pinned():
 def test_internal_defaults_pinned():
     assert dict(_INTERNAL_SETTINGS) == INTERNAL_DEFAULTS
     assert (
-        len(INTERNAL_DEFAULTS) == 83
-    )  # 81 from the prototype's parser + the coarse-registration reference and what a refused exposure becomes
+        len(INTERNAL_DEFAULTS) == 99
+    )  # 81 from the prototype's parser + two direct-path settings + the given-sky switch + the coarse-registration reference and what a refused exposure becomes
     with pytest.raises(TypeError):
         _INTERNAL_SETTINGS["loss"] = "gauss"  # a read-only mapping
 
