@@ -37,6 +37,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `torchsky.experimental.scene_fit` (experimental): one sky of points and
+  Gaussians with proper motions and per-band fluxes fitted jointly to
+  exposures that each bring their own projection (`AffineProjection`,
+  `WCSProjection`), renderer and `NoiseModel`. `fit_fluxes` fits
+  non-negative fluxes with profiled pedestals, and `flux_fisher` gives the
+  exact sparse Fisher matrix by graph-coloured probing. `refine_geometry`
+  slides positions, motions and shapes, and `fit_kernel` learns the PSF.
+  `detect` and `prune` add and remove atoms by likelihood ratio, `collapse`
+  turns an extended atom into a point when its shape does not earn the same
+  threshold, and `fit_scene` runs the catalogue-free rounds to a stopping
+  criterion. Rebuilt from the One Sky v7 Stage One solver, and matched to it on
+  its simulated fields (same sources, positions, fluxes and final chi-square).
+  `Renderer.support_radius` gives the distance beyond which an item leaves no
+  light.
 - `torchsky.experimental.render` (experimental): `PSFModes`, `Renderer` and
   `TiledRenderer` render Gaussian and point items through a tabulated PSF with
   zero-flux shape modes onto detector pixels, one FFT per mode whatever the

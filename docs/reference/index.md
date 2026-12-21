@@ -56,7 +56,7 @@ reference pages carry the contracts.
 | `torchsky.transforms` | core | 20 | [reference](transforms.md) |
 | `torchsky.wcs` | core | 144 | [reference](wcs.md) |
 | `torchsky.encoders` | experimental | 8 | [reference](encoders.md) |
-| `torchsky.experimental` | experimental | 2 | [reference](experimental.md) |
+| `torchsky.experimental` | experimental | 3 | [reference](experimental.md) |
 | `torchsky.field` | experimental | 53 | [reference](field.md) |
 | `torchsky.filter_profiles` | experimental | 6 | [reference](filter-profiles.md) |
 | `torchsky.instrument` | experimental | 11 | [reference](instrument.md) |
@@ -97,6 +97,7 @@ reference pages carry the contracts.
 | `torchsky.map.operators.noise` | experimental | [reference](map-operators-noise.md) |
 | `torchsky.experimental.exposure_fit` | experimental | [reference](experimental-exposure-fit.md) |
 | `torchsky.experimental.render` | experimental | [reference](experimental-render.md) |
+| `torchsky.experimental.scene_fit` | experimental | [reference](experimental-scene-fit.md) |
 
 Every public name in these namespaces is listed exactly once. The
 `api-manifest.json` artifact is the frozen name-level contract checked in CI.

@@ -23,3 +23,4 @@ namespace `torchsky.experimental` unless the group text says otherwise.
 |---|---|---|
 | `torchsky.experimental.exposure_fit` | experimental | [reference](experimental-exposure-fit.md) |
 | `torchsky.experimental.render` | experimental | [reference](experimental-render.md) |
+| `torchsky.experimental.scene_fit` | experimental | [reference](experimental-scene-fit.md) |
