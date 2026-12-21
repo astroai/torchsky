@@ -23,6 +23,7 @@ namespace `torchsky.spectral_operator` unless the group text says otherwise.
         - KernelQuadrature
         - NativeOperator
         - PixelResponse
+        - RESPONSE_DERIVATIVES
         - apply_response
         - band_width_bound
         - bspline_basis

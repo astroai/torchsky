@@ -16,14 +16,12 @@
     "quality",
     "redshift",
     "redshift_scan",
-    "redshift_scan",
     "scene",
     "spectral",
     "spectral_batch",
     "spectral_fit",
     "spectral_hermite",
     "spectral_measure",
-    "spectral_operator",
     "spectral_operator",
     "spectral_response",
     "spectral_survey",
@@ -580,6 +578,13 @@
     "fit_spectral_templates",
     "gaussian_line_profile",
     "search_spectral_templates"
+  ],
+  "torchsky.spectral_hermite": [
+    "hermite_cdf",
+    "hermite_integrals",
+    "hermite_operator",
+    "hermite_repeated_integrals",
+    "pixel_bounds"
   ],
   "torchsky.spectral_measure": [
     "GaussianBeam",

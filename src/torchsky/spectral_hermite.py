@@ -586,8 +586,10 @@ def _add_wing(
     )
     wing_out = [op.values]
     if response:
+        assert op.response_values is not None
         wing_out += list(op.response_values)
     elif derivative:
+        assert op.zeta_values is not None
         wing_out.append(op.zeta_values)
     core_start, core_width, core_out = core
     wing_start, wing_width = op.start.to(torch.int64), op.width.to(torch.int64)

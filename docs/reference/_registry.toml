@@ -340,6 +340,12 @@ tier = "core"
 related = ["spectra/responses.md", "spectra/spectral-axes.md"]
 
 [[namespace]]
+name = "torchsky.spectral_hermite"
+slug = "spectral-hermite"
+tier = "core"
+related = ["spectra/spectral-axes.md"]
+
+[[namespace]]
 name = "torchsky.spectral_fit"
 slug = "spectral-fit"
 tier = "core"

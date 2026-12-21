@@ -24,6 +24,7 @@ NAMESPACES = (
     "torchsky.spectral",
     "torchsky.spectral_batch",
     "torchsky.spectral_fit",
+    "torchsky.spectral_hermite",
     "torchsky.spectral_measure",
     "torchsky.spectral_operator",
     "torchsky.spectral_response",

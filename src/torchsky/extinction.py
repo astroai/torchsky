@@ -18,7 +18,7 @@ extrapolating.
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, overload
 
 import torch
 from torch import Tensor
@@ -212,6 +212,18 @@ def _f99_spline_rows() -> tuple[tuple[float, ...], ...]:
 _F99_SPLINE_ROWS = _f99_spline_rows()
 
 
+@overload
+def _natural_cubic_eval(
+    x: Tensor, y_knots: Tensor, derivatives: Literal[False] = False
+) -> Tensor: ...
+
+
+@overload
+def _natural_cubic_eval(
+    x: Tensor, y_knots: Tensor, derivatives: Literal[True]
+) -> tuple[Tensor, Tensor, Tensor]: ...
+
+
 def _natural_cubic_eval(
     x: Tensor, y_knots: Tensor, derivatives: bool = False
 ) -> Tensor | tuple[Tensor, Tensor, Tensor]:
@@ -251,6 +263,18 @@ def _natural_cubic_eval(
     first = (mip * t.square() - mi * (hi - t).square()) / (2.0 * hi) + b - a
     second = (mi * (hi - t) + mip * t) / hi
     return value, first, second
+
+
+@overload
+def _f99_uv_k(
+    x: Tensor, r_v: Tensor, derivatives: Literal[False] = False
+) -> Tensor: ...
+
+
+@overload
+def _f99_uv_k(
+    x: Tensor, r_v: Tensor, derivatives: Literal[True]
+) -> tuple[Tensor, Tensor, Tensor]: ...
 
 
 def _f99_uv_k(
