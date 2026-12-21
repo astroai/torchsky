@@ -1,0 +1,1633 @@
+{
+  "inventory_sha256": "c10d5b820d2841c173686782c5e4207e04c16a330ceb0b02f26a4028030c5727",
+  "counts": {
+    "scored": 22,
+    "missing": 127,
+    "invalid": 0
+  },
+  "all_selected_scored": false,
+  "all_required_scored": false,
+  "comparisons": [
+    {
+      "case": "weak_lensing",
+      "tool": "piff",
+      "role": "science_peer",
+      "track": "known_shear",
+      "observable": "Shear a common galaxy sample using the fitted colour-dependent PSF and a fixed selection and shear estimator.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261205_weak_lensing_piff/reference.json",
+          "sha256": "bae47b96cf22c171086ce192250fd606b93fc00a162b37a78225f6cd0c5587f1"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261205_weak_lensing_piff/torchsky.json",
+          "sha256": "47bf7381ed86eb2c209c5eda785fa2c82b2148020f1bcf5feee7e69c5c423f89"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261205_weak_lensing_piff/piff.json",
+          "sha256": "4185100ef8caa2ba52880cc1a9f20d14f6c7e4265cdf30d32717ddce00f7d20e"
+        }
+      }
+    },
+    {
+      "case": "weak_lensing",
+      "tool": "piff",
+      "role": "science_peer",
+      "track": "reserved_star_shapes",
+      "observable": "Shear a common galaxy sample using the fitted colour-dependent PSF and a fixed selection and shear estimator.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261205_weak_lensing_piff/reference_reserved.json",
+          "sha256": "07545b503014e48695da057f40e8154d7935f51b0c7f890b8d38ebdb231e43be"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261205_weak_lensing_piff/torchsky_reserved.json",
+          "sha256": "9586fd8a53a53dc7a15a83a461ab726cbbdbd4d3daf8bbfb43ab639211c18031"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261205_weak_lensing_piff/piff_reserved.json",
+          "sha256": "5f4a5b6a99575256dd2678a4eb29a33e6a67fff46c411ded414b74bd3bd1d0b2"
+        }
+      }
+    },
+    {
+      "case": "weak_lensing",
+      "tool": "psfex",
+      "role": "science_peer",
+      "track": "known_shear",
+      "observable": "Fit the same training stars and propagate the interpolated PSF through the shared shear estimator.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "weak_lensing",
+      "tool": "psfex",
+      "role": "science_peer",
+      "track": "reserved_star_shapes",
+      "observable": "Fit the same training stars and propagate the interpolated PSF through the shared shear estimator.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "weak_lensing",
+      "tool": "mccd",
+      "role": "science_peer",
+      "track": "known_shear",
+      "observable": "Fit across CCDs on the shared focal plane and propagate predictions for reserved positions into the same shear estimator.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261206_mccd_synthetic/reference.json",
+          "sha256": "2cba0509a7c04ab1fe2cce9629eadca749577d7463e9bd7c7a89707f20b6c5bb"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261206_mccd_synthetic/torchsky.json",
+          "sha256": "0e6d43bcc1ec02644cb903d59b308a7afe36d6c8ddccf52ac91b356da9a4ee0b"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261206_mccd_synthetic/mccd.json",
+          "sha256": "5822c79b37cfb9ee35d6699ee8c3e681dba1f37242d7cab2b0a1eff0d2991f49"
+        }
+      }
+    },
+    {
+      "case": "weak_lensing",
+      "tool": "mccd",
+      "role": "science_peer",
+      "track": "reserved_star_shapes",
+      "observable": "Fit across CCDs on the shared focal plane and propagate predictions for reserved positions into the same shear estimator.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261206_mccd_synthetic/reference_reserved.json",
+          "sha256": "67d74b102dbc58c5d40a78611015f137e4005bb5d81c479096a132efc15077b3"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261206_mccd_synthetic/torchsky_reserved.json",
+          "sha256": "1fcc99db0e7c3efdd2c249a09a84ba6721ea1a3827922d52c7ef44511e62ceb8"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261206_mccd_synthetic/mccd_reserved.json",
+          "sha256": "efd724270713d59132a827fba11635d9998262d574b4323f7f2747ad11635000"
+        }
+      }
+    },
+    {
+      "case": "weak_lensing",
+      "tool": "wavediff",
+      "role": "science_peer",
+      "track": "known_shear",
+      "observable": "Fit broadband stars with their SEDs and supply the integrated galaxy responses to the shared shear estimator.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261206_wavediff/reference.json",
+          "sha256": "afc5912e3210c85b8ac376312c019eef90773d5024078f5d18ba1421f6626c19"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261206_wavediff/torchsky_shear.json",
+          "sha256": "0532c37d0b835d8629318a2dca5faf7ec2be88184827586b29cce2aff0c626a2"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261206_wavediff/wavediff_shear.json",
+          "sha256": "edec4b5cbd258bac470658fd99a17e1db880fffe0b51c4a8381ec25519c008dd"
+        }
+      }
+    },
+    {
+      "case": "weak_lensing",
+      "tool": "wavediff",
+      "role": "science_peer",
+      "track": "reserved_star_shapes",
+      "observable": "Fit broadband stars with their SEDs and supply the integrated galaxy responses to the shared shear estimator.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261206_wavediff/reference_reserved.json",
+          "sha256": "f67fccc27a29db56a088bc9f3570be86f4440846290e1a2e0c17023d87ba941f"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261206_wavediff/torchsky_reserved.json",
+          "sha256": "4742091574b558f2b34796b4150647bfe275150e16274f20716b30efe47dc97d"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261206_wavediff/wavediff_reserved.json",
+          "sha256": "c1c56ab2d084c1f3a73beca0454c91fa177059e8e7ae138c309ff8ef51d3d839"
+        }
+      }
+    },
+    {
+      "case": "weak_lensing",
+      "tool": "rca",
+      "role": "science_peer",
+      "track": "known_shear",
+      "observable": "Reconstruct the spatial PSF on shared star inputs and use it in the common shear estimator on the achromatic fixture.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "weak_lensing",
+      "tool": "rca",
+      "role": "science_peer",
+      "track": "reserved_star_shapes",
+      "observable": "Reconstruct the spatial PSF on shared star inputs and use it in the common shear estimator on the achromatic fixture.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "weak_lensing",
+      "tool": "hsc_autoencoder_gp",
+      "role": "science_peer",
+      "track": "known_shear",
+      "observable": "Predict the PSF at reserved locations and use it with the same galaxy selection and shear estimator.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "weak_lensing",
+      "tool": "hsc_autoencoder_gp",
+      "role": "science_peer",
+      "track": "reserved_star_shapes",
+      "observable": "Predict the PSF at reserved locations and use it with the same galaxy selection and shear estimator.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "extragalactic",
+      "tool": "astrophot",
+      "role": "science_peer",
+      "track": "single_band_galaxy_measurements",
+      "observable": "Compare native galaxy fits with a common supplied PSF and separately with a jointly fitted stellar PSF. Measure flux, centroid, half-light radius, ellipticity, colour and interval coverage on held galaxies.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "extragalactic",
+      "tool": "astrophot",
+      "role": "science_peer",
+      "track": "forced_galaxy_measurements",
+      "observable": "Compare native galaxy fits with a common supplied PSF and separately with a jointly fitted stellar PSF. Measure flux, centroid, half-light radius, ellipticity, colour and interval coverage on held galaxies.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "extragalactic",
+      "tool": "astrophot",
+      "role": "science_peer",
+      "track": "reserved_galaxy_diagnostics",
+      "observable": "Compare native galaxy fits with a common supplied PSF and separately with a jointly fitted stellar PSF. Measure flux, centroid, half-light radius, ellipticity, colour and interval coverage on held galaxies.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "extragalactic",
+      "tool": "sourcextractorpp",
+      "role": "science_peer",
+      "track": "forced_galaxy_measurements",
+      "observable": "Compare native galaxy flux, astrometry, and morphology with an upstream .psf product on the single-band simulation. Require separate multiband fits using a shared PSF and each pipeline's production PSF.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "extragalactic",
+      "tool": "sourcextractorpp",
+      "role": "science_peer",
+      "track": "single_band_galaxy_measurements",
+      "observable": "Compare native galaxy flux, astrometry, and morphology with an upstream .psf product on the single-band simulation. Require separate multiband fits using a shared PSF and each pipeline's production PSF.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261211_psf_galaxies/reference.json",
+          "sha256": "ffc21754cf6f49e7a37833c6406882be7ad455fe89d33a260f7c13f18cdfceab"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261211_psf_galaxies/torchsky.json",
+          "sha256": "66a331d1ee8d228863db9cd3e1b61cf92443d4d928ae09c7413257aa0be0c6af"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261211_psf_galaxies/sourcextractorpp.json",
+          "sha256": "f8f4c5283dafd241f7fb062305a9ad5a0cffd1824cd17ce90e20fda22eb30dad"
+        }
+      }
+    },
+    {
+      "case": "extragalactic",
+      "tool": "sourcextractorpp",
+      "role": "science_peer",
+      "track": "reserved_galaxy_diagnostics",
+      "observable": "Compare native galaxy flux, astrometry, and morphology with an upstream .psf product on the single-band simulation. Require separate multiband fits using a shared PSF and each pipeline's production PSF.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "extragalactic",
+      "tool": "piff",
+      "role": "science_peer",
+      "track": "forced_galaxy_measurements",
+      "observable": "Feed a spatial Piff PSF into the common single-band galaxy fit. Separately require a colour-aware Piff PSF on held native wide-field exposures. Score flux, astrometry, size, and ellipticity.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "extragalactic",
+      "tool": "piff",
+      "role": "science_peer",
+      "track": "single_band_galaxy_measurements",
+      "observable": "Feed a spatial Piff PSF into the common single-band galaxy fit. Separately require a colour-aware Piff PSF on held native wide-field exposures. Score flux, astrometry, size, and ellipticity.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261211_psf_galaxies/reference.json",
+          "sha256": "ffc21754cf6f49e7a37833c6406882be7ad455fe89d33a260f7c13f18cdfceab"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261211_psf_galaxies/torchsky.json",
+          "sha256": "66a331d1ee8d228863db9cd3e1b61cf92443d4d928ae09c7413257aa0be0c6af"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261211_psf_galaxies/piff.json",
+          "sha256": "99040526a1c664001d7f102d87f0b5da5903f99e0aa61422634399c87ffc1f77"
+        }
+      }
+    },
+    {
+      "case": "extragalactic",
+      "tool": "piff",
+      "role": "science_peer",
+      "track": "reserved_galaxy_diagnostics",
+      "observable": "Feed a spatial Piff PSF into the common single-band galaxy fit. Separately require a colour-aware Piff PSF on held native wide-field exposures. Score flux, astrometry, size, and ellipticity.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "extragalactic",
+      "tool": "psfex",
+      "role": "science_peer",
+      "track": "forced_galaxy_measurements",
+      "observable": "Train PSFEx on the shared calibration stars and quantify the impact of its PSF on common galaxy flux, astrometry, size, and ellipticity estimates.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "extragalactic",
+      "tool": "psfex",
+      "role": "science_peer",
+      "track": "single_band_galaxy_measurements",
+      "observable": "Train PSFEx on the shared calibration stars and quantify the impact of its PSF on common galaxy flux, astrometry, size, and ellipticity estimates.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261211_psf_galaxies/reference.json",
+          "sha256": "ffc21754cf6f49e7a37833c6406882be7ad455fe89d33a260f7c13f18cdfceab"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261211_psf_galaxies/torchsky.json",
+          "sha256": "66a331d1ee8d228863db9cd3e1b61cf92443d4d928ae09c7413257aa0be0c6af"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261211_psf_galaxies/psfex.json",
+          "sha256": "a375f02ead12f98005215e470c27eae4c66f87ac296d405c4ce1810aaaaf7757"
+        }
+      }
+    },
+    {
+      "case": "extragalactic",
+      "tool": "psfex",
+      "role": "science_peer",
+      "track": "reserved_galaxy_diagnostics",
+      "observable": "Train PSFEx on the shared calibration stars and quantify the impact of its PSF on common galaxy flux, astrometry, size, and ellipticity estimates.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "extragalactic",
+      "tool": "mccd",
+      "role": "science_peer",
+      "track": "forced_galaxy_measurements",
+      "observable": "Use MCCD and torchsky PSFs from the complete focal plane with identical galaxy fitting and masks. Score by CCD, flux and galaxy size.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "extragalactic",
+      "tool": "mccd",
+      "role": "science_peer",
+      "track": "reserved_galaxy_diagnostics",
+      "observable": "Use MCCD and torchsky PSFs from the complete focal plane with identical galaxy fitting and masks. Score by CCD, flux and galaxy size.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "extragalactic",
+      "tool": "wavediff",
+      "role": "science_peer",
+      "track": "forced_galaxy_measurements",
+      "observable": "Compare broadband galaxy measurements with optical PSFs from shared star pixels, passband and spectra, including galaxies with colour gradients.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "extragalactic",
+      "tool": "wavediff",
+      "role": "science_peer",
+      "track": "reserved_galaxy_diagnostics",
+      "observable": "Compare broadband galaxy measurements with optical PSFs from shared star pixels, passband and spectra, including galaxies with colour gradients.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "astrophot",
+      "role": "science_peer",
+      "track": "forced_blends",
+      "observable": "Fit overlapping point sources and sky with the same starting candidates and calibration information. Compare recovered flux ratio, centroid and separation, splitting supplied and jointly inferred PSFs.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "dolphot",
+      "role": "science_peer",
+      "track": "forced_blends",
+      "observable": "Recover positions and fluxes of crowded stars with artificial-star truth, both forced at supplied positions and with detection where supported.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "dolphot",
+      "role": "science_peer",
+      "track": "zero_isolation",
+      "observable": "Recover positions and fluxes of crowded stars with artificial-star truth, both forced at supplied positions and with detection where supported.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "dolphot",
+      "role": "science_peer",
+      "track": "blind_source_search",
+      "observable": "Recover positions and fluxes of crowded stars with artificial-star truth, both forced at supplied positions and with detection where supported.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "photutils_epsf",
+      "role": "science_peer",
+      "track": "forced_blends",
+      "observable": "Build from the allowed calibration stars and fit common fields. Record where no candidates meet the selected-star criterion.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "photutils_epsf",
+      "role": "science_peer",
+      "track": "zero_isolation",
+      "observable": "Build from the allowed calibration stars and fit common fields. Record where no candidates meet the selected-star criterion.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261128_crowded/reference.json",
+          "sha256": "163449b8718853fa1c98f2050f4c09fb7ff90c1a9ff940ab66ae6822ed10a80a"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261128_crowded/torchsky.json",
+          "sha256": "dc495a3bfd741d87f7f057880d36d839517507e2021982bbaf47c47de93bbad9"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261128_crowded/photutils_epsf.json",
+          "sha256": "5c993039948c819dfd86db72cd8685a0ac61ad6457f0c9c655b4b307a6cff7ca"
+        }
+      }
+    },
+    {
+      "case": "crowded_field",
+      "tool": "photutils_epsf",
+      "role": "science_peer",
+      "track": "blind_source_search",
+      "observable": "Build from the allowed calibration stars and fit common fields. Record where no candidates meet the selected-star criterion.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261129_blind_crowded/reference.json",
+          "sha256": "557981149bb223096f3e7450708132d353c703cc6244cb6faee024758371b25f"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261129_blind_crowded/torchsky.json",
+          "sha256": "4aa9bfd45f36e2e970f234a61ba10c8f4928814a0f718b9ad277fd13fe5a0ff1"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261129_blind_crowded/photutils_epsf.json",
+          "sha256": "e12cebc1b3ef4c2eeba2fddc048004a77d4c0a986ab2f2684af527f86b8ef672"
+        }
+      }
+    },
+    {
+      "case": "crowded_field",
+      "tool": "shopt",
+      "role": "science_peer",
+      "track": "forced_blends",
+      "observable": "Fit detector-dependent PSF models and use a common downstream flux and centroid fitter on held-out blends.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "shopt",
+      "role": "science_peer",
+      "track": "zero_isolation",
+      "observable": "Fit detector-dependent PSF models and use a common downstream flux and centroid fitter on held-out blends.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "shopt",
+      "role": "science_peer",
+      "track": "blind_source_search",
+      "observable": "Fit detector-dependent PSF models and use a common downstream flux and centroid fitter on held-out blends.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "hst1pass",
+      "role": "science_peer",
+      "track": "forced_blends",
+      "observable": "Fit HST exposures, measuring flux and centroid biases against independent positions and injections.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "hst1pass",
+      "role": "science_peer",
+      "track": "zero_isolation",
+      "observable": "Fit HST exposures, measuring flux and centroid biases against independent positions and injections.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "hst1pass",
+      "role": "science_peer",
+      "track": "blind_source_search",
+      "observable": "Fit HST exposures, measuring flux and centroid biases against independent positions and injections.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "empirical_epsf",
+      "role": "science_peer",
+      "track": "forced_blends",
+      "observable": "Fit from the supplied dithered training frames and use a common flux and centroid fitter on the withheld blends.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "empirical_epsf",
+      "role": "science_peer",
+      "track": "zero_isolation",
+      "observable": "Fit from the supplied dithered training frames and use a common flux and centroid fitter on the withheld blends.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "empirical_epsf",
+      "role": "science_peer",
+      "track": "blind_source_search",
+      "observable": "Fit from the supplied dithered training frames and use a common flux and centroid fitter on the withheld blends.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "magain",
+      "role": "science_peer",
+      "track": "forced_blends",
+      "observable": "Jointly infer the PSF and point sources with zero isolated training stars, using the same dithered images.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "magain",
+      "role": "science_peer",
+      "track": "zero_isolation",
+      "observable": "Jointly infer the PSF and point sources with zero isolated training stars, using the same dithered images.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "magain",
+      "role": "science_peer",
+      "track": "blind_source_search",
+      "observable": "Jointly infer the PSF and point sources with zero isolated training stars, using the same dithered images.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "crowded_dictionary",
+      "role": "science_peer",
+      "track": "forced_blends",
+      "observable": "Estimate a PSF directly from crowded pixels, including a zero-isolated-star arm, then use the common continuous-position blend fitter.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "crowded_dictionary",
+      "role": "science_peer",
+      "track": "zero_isolation",
+      "observable": "Estimate a PSF directly from crowded pixels, including a zero-isolated-star arm, then use the common continuous-position blend fitter.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "crowded_dictionary",
+      "role": "science_peer",
+      "track": "blind_source_search",
+      "observable": "Estimate a PSF directly from crowded pixels, including a zero-isolated-star arm, then use the common continuous-position blend fitter.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "scarlet",
+      "role": "science_peer",
+      "track": "forced_blends",
+      "observable": "Use the same supplied per-band PSFs, noise and candidate list to measure the deblending contribution to flux-ratio and position recovery.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "scarlet",
+      "role": "science_peer",
+      "track": "zero_isolation",
+      "observable": "Use the same supplied per-band PSFs, noise and candidate list to measure the deblending contribution to flux-ratio and position recovery.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "scarlet",
+      "role": "science_peer",
+      "track": "blind_source_search",
+      "observable": "Use the same supplied per-band PSFs, noise and candidate list to measure the deblending contribution to flux-ratio and position recovery.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "sourcextractorpp",
+      "role": "science_peer",
+      "track": "blind_source_search",
+      "observable": "Compare native point-source detection and model fits on blended scenes given the same allowed PSF and measurement images; measure photometry, astrometry and false splits.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "daophot",
+      "role": "science_peer",
+      "track": "forced_blends",
+      "observable": "Measure blended stars from common input positions with ALLSTAR and separately run native FIND, PSF and ALLSTAR with residual searches. Record recentering, sky, aperture corrections and PSF-star selection. Keep any ALLFRAME multi-visit follow-up separate.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "daophot",
+      "role": "science_peer",
+      "track": "blind_source_search",
+      "observable": "Measure blended stars from common input positions with ALLSTAR and separately run native FIND, PSF and ALLSTAR with residual searches. Record recentering, sky, aperture corrections and PSF-star selection. Keep any ALLFRAME multi-visit follow-up separate.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "dophot",
+      "role": "science_peer",
+      "track": "blind_source_search",
+      "observable": "Run pixel discovery and PSF fitting on the matched crowded fields. Record the build, sky model, PSF law and object-class selection. Score the complete search footprint, including missed or merged stars.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "iraf_daophot",
+      "role": "science_peer",
+      "track": "forced_blends",
+      "observable": "Measure PSF photometry and centroids in the supported selected-star regime using PSF/ALLSTAR and ADDSTAR or frozen independent injections.",
+      "status": "missing",
+      "optional": true,
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "iraf_daophot",
+      "role": "science_peer",
+      "track": "blind_source_search",
+      "observable": "Measure PSF photometry and centroids in the supported selected-star regime using PSF/ALLSTAR and ADDSTAR or frozen independent injections.",
+      "status": "missing",
+      "optional": true,
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "piff",
+      "role": "science_peer",
+      "track": "forced_blends",
+      "observable": "Predict native PSFs from the common allowed calibration stars for held blends, with one downstream flux and centroid fit.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "psfex",
+      "role": "science_peer",
+      "track": "forced_blends",
+      "observable": "Predict native PSFs for held blends from the common calibration sample and apply the same flux and centroid fit.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "crowded_field",
+      "tool": "crowdsource",
+      "role": "science_peer",
+      "track": "blind_source_search",
+      "observable": "Compare complete native crowded-field catalogues on matched DECam pixels, injection truth, and repeated measurements.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "surface_brightness_fluctuations",
+      "tool": "fast_sbf",
+      "role": "science_peer",
+      "track": "masked_fluctuation_flux",
+      "observable": "Compare fluctuation flux and masked power on held galaxies with common galaxy, mask, PSF, contaminant and noise information. Identify native pipeline and shared-input reductions separately.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "surface_brightness_fluctuations",
+      "tool": "fast_sbf",
+      "role": "science_peer",
+      "track": "fluctuation_diagnostics",
+      "observable": "Compare fluctuation flux and masked power on held galaxies with common galaxy, mask, PSF, contaminant and noise information. Identify native pipeline and shared-input reductions separately.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "adaptive_optics",
+      "tool": "tiptorch",
+      "role": "science_peer",
+      "track": "withheld_ao_stars",
+      "observable": "Predict off-axis long-exposure core and halo by wavelength, at identical access to metadata, calibrators and reduced telemetry.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "adaptive_optics",
+      "tool": "tiptorch",
+      "role": "science_peer",
+      "track": "extreme_ao_stars",
+      "observable": "Predict off-axis long-exposure core and halo by wavelength, at identical access to metadata, calibrators and reduced telemetry.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "adaptive_optics",
+      "tool": "tiptorch",
+      "role": "science_peer",
+      "track": "telemetry_tiers",
+      "observable": "Predict off-axis long-exposure core and halo by wavelength, at identical access to metadata, calibrators and reduced telemetry.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "adaptive_optics",
+      "tool": "prime",
+      "role": "science_peer",
+      "track": "withheld_ao_stars",
+      "observable": "Compare focal-plane plus telemetry reconstruction with matched inputs, including on-axis and held off-axis SPHERE/ZIMPOL extreme-AO stars.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "adaptive_optics",
+      "tool": "prime",
+      "role": "science_peer",
+      "track": "extreme_ao_stars",
+      "observable": "Compare focal-plane plus telemetry reconstruction with matched inputs, including on-axis and held off-axis SPHERE/ZIMPOL extreme-AO stars.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "adaptive_optics",
+      "tool": "prime",
+      "role": "science_peer",
+      "track": "telemetry_tiers",
+      "observable": "Compare focal-plane plus telemetry reconstruction with matched inputs, including on-axis and held off-axis SPHERE/ZIMPOL extreme-AO stars.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "adaptive_optics",
+      "tool": "veran",
+      "role": "science_peer",
+      "track": "withheld_ao_stars",
+      "observable": "Reconstruct long-exposure PSFs in a compatible AO control mode and measure withheld star profiles and fluxes.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "adaptive_optics",
+      "tool": "veran",
+      "role": "science_peer",
+      "track": "telemetry_tiers",
+      "observable": "Reconstruct long-exposure PSFs in a compatible AO control mode and measure withheld star profiles and fluxes.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "direct_imaging",
+      "tool": "pyklip",
+      "role": "science_peer",
+      "track": "blind_companion_search",
+      "observable": "Apply reductions to the common ADI sequence before measuring recovered throughput, false detections and companion contrasts at matched separation.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261205_psf_direct_imaging/reference.json",
+          "sha256": "2d0046dc04dbb75f6ada48ec28c9696696362800e730d39dbe5076addc9fc237"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261205_psf_direct_imaging/torchsky.json",
+          "sha256": "e5789040b428938a5cea23f735117527b8fb960586a740720c88578ff74f2350"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261205_psf_direct_imaging/pyklip.json",
+          "sha256": "5b7dbc09cc97b84fc5dc89ff39c721b85947a1026f0cb73ce6d73a5140813a40"
+        }
+      }
+    },
+    {
+      "case": "direct_imaging",
+      "tool": "pyklip",
+      "role": "science_peer",
+      "track": "companion_characterization",
+      "observable": "Apply reductions to the common ADI sequence before measuring recovered throughput, false detections and companion contrasts at matched separation.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "direct_imaging",
+      "tool": "paco",
+      "role": "science_peer",
+      "track": "blind_companion_search",
+      "observable": "Score detection maps on identically injected sequences with the same field search area, blind nulls and selection threshold protocol.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "direct_imaging",
+      "tool": "paco",
+      "role": "science_peer",
+      "track": "companion_characterization",
+      "observable": "Score detection maps on identically injected sequences with the same field search area, blind nulls and selection threshold protocol.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "trails",
+      "tool": "trippy_tsf",
+      "role": "science_peer",
+      "track": "injected_trails",
+      "observable": "Fit a trailed PSF on the common shutter, tracking and ephemeris inputs. Recover flux and midpoint on stationary and trailed scenes.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261128_trails/reference.json",
+          "sha256": "c90e9fa4314cad882aebe67e3888c0887ce45c3b9488691fda150fbf67c18971"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261128_trails/torchsky.json",
+          "sha256": "825e3b3b54fb162b96dd9564722abec36299aad6906a1bd47e9c05bd5321f862"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261128_trails/trippy_tsf.json",
+          "sha256": "b9064774dcbcfaf1b599bd366f6b7a3794ebc917b1ef7d32224830c32603381d"
+        }
+      }
+    },
+    {
+      "case": "trails",
+      "tool": "trippy_tsf",
+      "role": "science_peer",
+      "track": "ephemeris_trails",
+      "observable": "Fit a trailed PSF on the common shutter, tracking and ephemeris inputs. Recover flux and midpoint on stationary and trailed scenes.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "trails",
+      "tool": "trippy_tsf",
+      "role": "science_peer",
+      "track": "tracking_limits",
+      "observable": "Fit a trailed PSF on the common shutter, tracking and ephemeris inputs. Recover flux and midpoint on stationary and trailed scenes.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "trails",
+      "tool": "trippy_pill",
+      "role": "science_peer",
+      "track": "injected_trails",
+      "observable": "Recover aperture-corrected trailed-source photometry given the same track, and count only fitted outputs as measurements.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261128_trails/reference.json",
+          "sha256": "c90e9fa4314cad882aebe67e3888c0887ce45c3b9488691fda150fbf67c18971"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261128_trails/torchsky.json",
+          "sha256": "825e3b3b54fb162b96dd9564722abec36299aad6906a1bd47e9c05bd5321f862"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261128_trails/trippy_pill.json",
+          "sha256": "57bebea68046d93f43fa79c1ec33d2419114fb218ff2254e46555e508d0d6187"
+        }
+      }
+    },
+    {
+      "case": "trails",
+      "tool": "trippy_pill",
+      "role": "science_peer",
+      "track": "ephemeris_trails",
+      "observable": "Recover aperture-corrected trailed-source photometry given the same track, and count only fitted outputs as measurements.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "trails",
+      "tool": "trippy_pill",
+      "role": "science_peer",
+      "track": "tracking_limits",
+      "observable": "Recover aperture-corrected trailed-source photometry given the same track, and count only fitted outputs as measurements.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "low_photon_video",
+      "tool": "dancecam",
+      "role": "science_peer",
+      "track": "simulated_bursts",
+      "observable": "Use the published video-to-image model on native bursts, compare matched photons and windows, and infer light curves from the same downstream photometry.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "low_photon_video",
+      "tool": "dancecam",
+      "role": "science_peer",
+      "track": "observed_bursts_with_injections",
+      "observable": "Use the published video-to-image model on native bursts, compare matched photons and windows, and infer light curves from the same downstream photometry.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "low_photon_video",
+      "tool": "dancecam",
+      "role": "science_peer",
+      "track": "resolution_and_cadence",
+      "observable": "Use the published video-to-image model on native bursts, compare matched photons and windows, and infer light curves from the same downstream photometry.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "low_photon_video",
+      "tool": "registered_stack",
+      "role": "science_peer",
+      "track": "simulated_bursts",
+      "observable": "Shift and sum every usable frame in the common window and run the same downstream source extraction.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261128_video/reference.json",
+          "sha256": "33fe67c41ee2dbf1b748afa984b669bd8183eae38b76ab9e99c9d27a5001fa7b"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261128_video/torchsky.json",
+          "sha256": "20168709e9d99be8ff3e3a671661057aad9ee59ea3589e8bc94423d6b8376a29"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261128_video/registered_stack.json",
+          "sha256": "6e392d452f711f0101fc2608c90b027f2a8bfc16717c2fd9b6a1b0b286fdd67c"
+        }
+      }
+    },
+    {
+      "case": "low_photon_video",
+      "tool": "registered_stack",
+      "role": "science_peer",
+      "track": "observed_bursts_with_injections",
+      "observable": "Shift and sum every usable frame in the common window and run the same downstream source extraction.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "low_photon_video",
+      "tool": "registered_stack",
+      "role": "science_peer",
+      "track": "resolution_and_cadence",
+      "observable": "Shift and sum every usable frame in the common window and run the same downstream source extraction.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "low_photon_video",
+      "tool": "lucky_imaging",
+      "role": "science_peer",
+      "track": "simulated_bursts",
+      "observable": "Register and combine selected frames from the same stream. record the selection fraction, accepted photons and total elapsed observing time.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261128_video/reference.json",
+          "sha256": "33fe67c41ee2dbf1b748afa984b669bd8183eae38b76ab9e99c9d27a5001fa7b"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261128_video/torchsky.json",
+          "sha256": "20168709e9d99be8ff3e3a671661057aad9ee59ea3589e8bc94423d6b8376a29"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261128_video/lucky_imaging.json",
+          "sha256": "99f3e03037b7fc251ec0dbe87b00979d36420c46e9c4c73287cdc92705d01c1f"
+        }
+      }
+    },
+    {
+      "case": "low_photon_video",
+      "tool": "lucky_imaging",
+      "role": "science_peer",
+      "track": "observed_bursts_with_injections",
+      "observable": "Register and combine selected frames from the same stream. record the selection fraction, accepted photons and total elapsed observing time.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "low_photon_video",
+      "tool": "lucky_imaging",
+      "role": "science_peer",
+      "track": "resolution_and_cadence",
+      "observable": "Register and combine selected frames from the same stream. record the selection fraction, accepted photons and total elapsed observing time.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "low_photon_video",
+      "tool": "torchmfbd",
+      "role": "science_peer",
+      "track": "simulated_bursts",
+      "observable": "Reconstruct the shared burst and run the same source extraction. declare the camera noise model, patch size and evolving aberration modes.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "low_photon_video",
+      "tool": "torchmfbd",
+      "role": "science_peer",
+      "track": "observed_bursts_with_injections",
+      "observable": "Reconstruct the shared burst and run the same source extraction. declare the camera noise model, patch size and evolving aberration modes.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "low_photon_video",
+      "tool": "torchmfbd",
+      "role": "science_peer",
+      "track": "resolution_and_cadence",
+      "observable": "Reconstruct the shared burst and run the same source extraction. declare the camera noise model, patch size and evolving aberration modes.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "optical_propagation",
+      "tool": "dlux",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare propagated field intensities for the same pupil, OPD units, wavelength and sampling.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "optical_propagation",
+      "tool": "torchoptics",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare monochromatic angular intensity using the same aperture, propagation distance, plane and pixel measure.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "optical_propagation",
+      "tool": "poppy",
+      "role": "component_reference",
+      "track": "fraunhofer_common_grid",
+      "observable": "Compare Fraunhofer and Fresnel intensities on identical planes over aperture and coronagraph fixtures.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261201_poppy_fraunhofer_canfar/comparison/reference.json",
+          "sha256": "60e2753174bd80539fd3479e47906054cddde917f9674ecd4755d6291501f992"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261201_poppy_fraunhofer_canfar/comparison/torchsky.json",
+          "sha256": "cd3d69a39355fa14103945af2cbb797a4f18f5dab3e10ddad5b174f92d2de50c"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261201_poppy_fraunhofer_canfar/comparison/poppy.json",
+          "sha256": "777f620a5e872e047eaf96c6931db370b407b5142114b41e6aa39f11140abf6e"
+        }
+      }
+    },
+    {
+      "case": "optical_propagation",
+      "tool": "poppy",
+      "role": "component_reference",
+      "track": "fresnel_common_grid",
+      "observable": "Compare Fraunhofer and Fresnel intensities on identical planes over aperture and coronagraph fixtures.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261201_poppy_fresnel/reference.json",
+          "sha256": "f195d25dc931dbf58fabb3e6e1724b3a870c7ce3f756d87ef38761fc6ba06556"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261201_poppy_fresnel/torchsky.json",
+          "sha256": "e13b7bba971cdba53abcd42f30c4d7bdb5dce91c2df64a2a2356238a7216db67"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261201_poppy_fresnel/poppy.json",
+          "sha256": "0f07e11866f084fa5ad9046781f32e36f347a121b7cc62ae2758093af382a4f6"
+        }
+      }
+    },
+    {
+      "case": "optical_propagation",
+      "tool": "stpsf",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare NIRCam/JWST optical and detector-sampled stamp profiles at common OPD, subpixel phase, filter, field point and normalization.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "optical_propagation",
+      "tool": "tiny_tim",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare HST detector PSF stamps at matched instrument, focus, wavelength weights, detector position and sampling.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "optical_propagation",
+      "tool": "amigo",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare calibrated NIRISS aperture-masking fringe observables with matched filter, pupil mask and OPD.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "chromatic_response",
+      "tool": "galsim",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Integrate known SEDs through a common tabulated instrument passband and compare native galaxy and point-source responses against an independent wavelength integral.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261202_galsim_chromatic/reference.json",
+          "sha256": "856433a5009e554d39c6a9cdb8db25bbc508ff856e7ab5b08fa6f8c4fd6ffdf8"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261202_galsim_chromatic/torchsky.json",
+          "sha256": "017c2a103b50c52a23ae43a7bea1fb41fec2387d35342025559745659bbea77d"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261202_galsim_chromatic/galsim.json",
+          "sha256": "c462e3cef718e07b235250260750ae744e78e923323c10af5df76d5d28ca11e0"
+        }
+      }
+    },
+    {
+      "case": "chromatic_response",
+      "tool": "chroma",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare differential refraction and seeing predictions for identical SED, bandpass, zenith angle and parallactic direction.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "chromatic_response",
+      "tool": "lambda_rca",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare recovered monochromatic slices from broadband star mixtures with known SEDs. Record the implementation and its agreement with the authors' preliminary demonstration.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "atmospheric_field",
+      "tool": "psfent",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare interpolated PSF ellipticity components for the same short exposures, positions and samples of calibration stars.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "atmospheric_field",
+      "tool": "hcipy",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare AO/coronagraph intensity from common atmospheric screens, wavefront sensor, aperture and control sequence.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261205_hcipy_ao/reference.json",
+          "sha256": "a6a2b62bda44c7433f4ec7352e668d3edd682ecdbf67780cd765270838c0be11"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261205_hcipy_ao/torchsky.json",
+          "sha256": "5f14144e03c5c2c1225890232be2e88abe8d1741acc2dac428aaa50432f6bafe"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261205_hcipy_ao/hcipy.json",
+          "sha256": "cbe159d35af2246588fb33e7b46cea258aa532d3e478c7b90f16c8fc466773c7"
+        }
+      }
+    },
+    {
+      "case": "atmospheric_field",
+      "tool": "p3",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Evaluate Fourier-domain AO PSF forward predictions for common atmospheric, telescope and control parameters.",
+      "status": "scored",
+      "files": {
+        "reference": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261205_p3_ao/reference.json",
+          "sha256": "054e848c2ee3f43d6073f026d98f9f74d8df0137bdbb987ff9d285819e4d520c"
+        },
+        "subject": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261205_p3_ao/torchsky.json",
+          "sha256": "daae2197c678d8f930bba169f26cafac1237203d2b8e6615e0ef3c4b1476b127"
+        },
+        "comparator": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261205_p3_ao/p3.json",
+          "sha256": "447f677d69c5f25d303c1ba4be100b52ac365449cb0ecc46f80664b7199f22bf"
+        }
+      }
+    },
+    {
+      "case": "atmospheric_field",
+      "tool": "oopao",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare simulated AO intensities under matched phase screens, pupil, guide geometry, wavefront compensation and exposure times.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "detector_response",
+      "tool": "galsim",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare low-to-high-fluence flats and spot widths for compatible CCD charge transport parameters, including matched noise ensembles.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "detector_response",
+      "tool": "stpsf",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare detector effects in their documented instrument, band and sampling domains with optical and detector-integrated products separately.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "detector_response",
+      "tool": "calacs_cte",
+      "role": "component_reference",
+      "track": "ccd_transfer_correction",
+      "observable": "Compare correction of CCD trails, aperture flux and centroid as a function of transfer distance, source charge and sky level, with identical calibration product levels.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "detector_response",
+      "tool": "jwst_detector1",
+      "role": "component_reference",
+      "track": "infrared_read_ramps",
+      "observable": "Compare corrected native slopes and source observables from the same raw ramps and calibration files as a function of signal, history, and usable read groups.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "detector_response",
+      "tool": "pyxel",
+      "role": "component_reference",
+      "track": "detector_defects_and_charge_history",
+      "observable": "Compare documented CCD/CMOS charge transfer, diffusion and history-dependent response on matched illumination sequences and detector settings.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "stellar_psf",
+      "tool": "astrophot",
+      "role": "component_reference",
+      "track": "native_calibration_stars",
+      "observable": "Fit a Moffat control and a separately declared flexible PSF using only allowed stars. Predict held native stellar fractions and aperture growth on a common grid, including masked cores.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "stellar_psf",
+      "tool": "astrophot",
+      "role": "component_reference",
+      "track": "acs_wfc_f814w",
+      "observable": "Fit a Moffat control and a separately declared flexible PSF using only allowed stars. Predict held native stellar fractions and aperture growth on a common grid, including masked cores.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "stellar_psf",
+      "tool": "autoprof",
+      "role": "component_reference",
+      "track": "native_calibration_stars",
+      "observable": "Build the normalized median stellar stack from the permitted calibration image in each detector region. Evaluate held stars on the same native footprint and aperture radii. Record FWHM and failed star selections.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "galaxy_profiles",
+      "tool": "autoprof",
+      "role": "component_reference",
+      "track": "forced_isophotes",
+      "observable": "On identical PSF-convolved galaxy images, fix the same ellipses and masks. Compare linear surface brightness and cumulative flux to injected profiles after convolution, varying sky gradients, PSF wings and neighbor contrast.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "stellar_psf",
+      "tool": "hstpsf",
+      "role": "component_reference",
+      "track": "acs_wfc_f814w",
+      "observable": "Render the posterior draws for ACS/WFC F814W stars at common native pixel phase, support and normalization. Compare their mean stellar response and aperture growth against injection truth.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "psf_posterior",
+      "tool": "hstpsf",
+      "role": "component_reference",
+      "track": "acs_wfc_f814w_injections",
+      "observable": "Compare predictions against noiseless injection truth and independently withheld HST ACS/WFC F814W FLT pixels. Score both direct forecasts and HSTPSF draws on mean error, 90% interval score, coverage and width by signal and mask fraction. Report empirical CRPS for draws.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "psf_posterior",
+      "tool": "hstpsf",
+      "role": "component_reference",
+      "track": "acs_wfc_f814w_withheld_pixels",
+      "observable": "Compare predictions against noiseless injection truth and independently withheld HST ACS/WFC F814W FLT pixels. Score both direct forecasts and HSTPSF draws on mean error, 90% interval score, coverage and width by signal and mask fraction. Report empirical CRPS for draws.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "structured_background",
+      "tool": "astro_background_modeling",
+      "role": "component_reference",
+      "track": "fixed_map_injections",
+      "observable": "On semi-synthetic structured skies with hidden truth, measure native sky residuals, power and flux recovery. Freeze the sky before injection in the first track. In the second, inject into blends before fitting all sky estimators. Use a common downstream photometry fit.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "structured_background",
+      "tool": "astro_background_modeling",
+      "role": "component_reference",
+      "track": "refit_blended_injections",
+      "observable": "On semi-synthetic structured skies with hidden truth, measure native sky residuals, power and flux recovery. Freeze the sky before injection in the first track. In the second, inject into blends before fitting all sky estimators. Use a common downstream photometry fit.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "extended_wings",
+      "tool": "elderflower",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare the sky-subtracted radial wing profile and finite-aperture energy on the same NGVS/Dragonfly-like fields and masks.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "spectrograph",
+      "tool": "specter",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Forward-project unresolved spectral lines through the supplied spectrograph PSF onto identical native detector pixels.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "scanning_beams",
+      "tool": "febecop",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare the map-domain effective beam from the same measured scanning beam, pointing, orientation, sample weights and pixelization.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "radio_interferometry",
+      "tool": "casa",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Grid identical visibilities, flagging, weights and image normalization and compare the dirty response to off-axis injected point sources.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "radio_interferometry",
+      "tool": "wsclean",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare wideband dirty point responses at matched weighting, w-term, grid and normalization.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "radio_interferometry",
+      "tool": "ddfacet",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare direction-dependent faceted response to local delta sources with matched gains and field directions.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "radio_interferometry",
+      "tool": "everybeam",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare polarized station Jones entries on identical directions, times, frequencies, beam-normalization and basis.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "radio_interferometry",
+      "tool": "eidos",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare MeerKAT holography-derived beam Jones entries at common sky offsets and L-band frequencies.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "radio_interferometry",
+      "tool": "codex_africanus",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare complex polarized RIME visibilities with identical Jones chains, coordinate frames and Fourier signs.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "radio_interferometry",
+      "tool": "rascil",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare predicted complex visibilities of the same sky, phase centre and instrument configuration.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "radio_interferometry",
+      "tool": "wgridder",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare direct and adjoint gridding of the same non-coplanar baselines against matched direct Fourier evaluation.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "radio_interferometry",
+      "tool": "purify",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare held-out complex visibility predictions from reconstructed images using the same uv coverage and noise weights.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "radio_interferometry",
+      "tool": "resolve",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare reconstructed-sky predictions on held-out complex visibilities and flux uncertainty on matched injected sources.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "radio_interferometry",
+      "tool": "aim_resolve",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare component inference and uncertainty for point and extended radio emission on common simulated fields.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "radio_interferometry",
+      "tool": "polyclean",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare reconstructed flux and super-resolution on a common injected scene and held-out visibility predictions.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "event_response",
+      "tool": "marx",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare Chandra event distributions in direction and pulse height against the same off-axis position, spectrum, aspect, grade and calibration.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "event_response",
+      "tool": "saotrace_chart",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare mirror ray-traced encircled energy by input energy and off-axis angle before detector redistribution.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "event_response",
+      "tool": "sixte",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare event direction and pulse-height distributions for matched detector configuration, vignetting and incident spectrum.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "event_response",
+      "tool": "fermitools",
+      "role": "component_reference",
+      "track": "common_grid",
+      "observable": "Compare exposure-weighted PSF containment and energy-bin response under identical pointing history, event type and IRF version.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "microscopy_transfer",
+      "tool": "uipsf",
+      "role": "transfer_method",
+      "track": "common_grid",
+      "observable": "Compare empirical 3D PSF calibration on matched bead stacks with known sampling and independent emitter locations.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "microscopy_transfer",
+      "tool": "chromatix",
+      "role": "transfer_method",
+      "track": "common_grid",
+      "observable": "Compare scalar or vector propagation on the same optical geometry and refractive-index convention.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "microscopy_transfer",
+      "tool": "psf_generator",
+      "role": "transfer_method",
+      "track": "common_grid",
+      "observable": "Compare scalar and vectorial reference PSFs on the same numerical aperture, wavelength, interfaces and polarization.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "microscopy_transfer",
+      "tool": "neural_aberration_fields",
+      "role": "transfer_method",
+      "track": "common_grid",
+      "observable": "Compare field interpolation on independently withheld locations using aberration truth and a common PSF convention.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "microscopy_transfer",
+      "tool": "blind_neural_field",
+      "role": "transfer_method",
+      "track": "common_grid",
+      "observable": "Compare spatially varying PSF recovery using common volumetric image and independent calibration targets.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "microscopy_transfer",
+      "tool": "lunar",
+      "role": "transfer_method",
+      "track": "common_grid",
+      "observable": "Compare self-supervised calibration and emitter localization on the same photon-limited microscopy data and calibration targets.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "microscopy_transfer",
+      "tool": "deepblur",
+      "role": "transfer_method",
+      "track": "common_grid",
+      "observable": "Compare blind 2D local PSF predictions on withheld microscopy image regions with independent optical references.",
+      "status": "missing",
+      "reason": "no paired products for this comparator and test track"
+    },
+    {
+      "case": "epsf_gaussian_contract",
+      "tool": "photutils",
+      "role": "component_reference",
+      "track": "dithered_binary",
+      "observable": "Compare recovered centroids and flux ratios on the shared analytic pixel-integrated Gaussian blend fixture.",
+      "status": "scored",
+      "files": {
+        "scorecard": {
+          "path": "campaigns/continuous_sky/../../benchmarks/scorecards/20261127_photutils_epsf.json",
+          "sha256": "4eefa97c93880c02355d2614500977897ea1c19c78875c264336ef749fbc74f9"
+        }
+      }
+    }
+  ]
+}

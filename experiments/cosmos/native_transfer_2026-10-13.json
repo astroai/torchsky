@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "requested_at_utc": "2026-10-13 18:27:43 UTC",
+  "session_id": "njmey13p",
+  "run_id": "cosmos-native-transfer-20261013182743",
+  "endpoint": "https://ws-uv.canfar.net/skaha",
+  "image_tag": "images.canfar.net/astroai/base:latest",
+  "immutable_image_digest": null,
+  "cpu": 1,
+  "memory_gb": 4,
+  "gpu": false,
+  "operation": "bounded public native-product transfer; no FITS interpretation or scientific fit",
+  "status": "transfer success verified from persisted log; session API later returned 404",
+  "observed_started_at_utc": "2026-10-13T18:28:33Z",
+  "observed_finished_at_utc": "2026-10-13T18:28:43Z",
+  "transferred_total_bytes": 285793920,
+  "persisted_success_marker": "TORCHSKY_COSMOS_NATIVE_TRANSFER_OK",
+  "candidate_manifest": "campaigns/cosmos/acquisition_candidates.json",
+  "products": [
+    {
+      "filename": "jdxf52o3q_flc.fits",
+      "uri": "mast:HST/product/jdxf52o3q_flc.fits",
+      "size": 168217920,
+      "sha256": "5626479a26b03af878e939c511e07953fd3519c94cf52eabb8b92b32f8484311"
+    },
+    {
+      "filename": "jw02514159001_03201_00002_nrcb1_cal.fits",
+      "uri": "mast:JWST/product/jw02514159001_03201_00002_nrcb1_cal.fits",
+      "size": 117576000,
+      "sha256": "22c44845cd6d9e837e5b15907571663fe8a031da5e33e1461a9d4a25be8075f4"
+    }
+  ],
+  "expected_total_bytes": 285793920,
+  "output_directory": "/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743",
+  "log_uri": "arc:projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/transfer.log",
+  "sha256_certifies": "downloaded-byte identity, not an independent archive content checksum or science correctness",
+  "header_wcs_detector_calibration_verified": false,
+  "training_ready": false,
+  "remote_shell_body": "set -euo pipefail; PATH=/opt/conda/bin:/opt/astroai/venv/cadc/bin:/opt/astroai/bin:/opt/canfar/bin:/opt/canfar:/usr/local/bin:/usr/bin:/bin; export PATH PYTHONNOUSERSITE=1; unset PYTHONPATH; mkdir -p /arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743; { date -u; command -v curl; test -w /arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743; curl --fail --location --retry 2 --connect-timeout 20 --max-time 600 --output /arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jdxf52o3q_flc.fits.part 'https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:HST%2Fproduct%2Fjdxf52o3q_flc.fits'; stat --format=%s /arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jdxf52o3q_flc.fits.part | grep -Fx 168217920; mv /arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jdxf52o3q_flc.fits.part /arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jdxf52o3q_flc.fits; sha256sum /arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jdxf52o3q_flc.fits; curl --fail --location --retry 2 --connect-timeout 20 --max-time 600 --output /arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jw02514159001_03201_00002_nrcb1_cal.fits.part 'https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:JWST%2Fproduct%2Fjw02514159001_03201_00002_nrcb1_cal.fits'; stat --format=%s /arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jw02514159001_03201_00002_nrcb1_cal.fits.part | grep -Fx 117576000; mv /arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jw02514159001_03201_00002_nrcb1_cal.fits.part /arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jw02514159001_03201_00002_nrcb1_cal.fits; sha256sum /arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jw02514159001_03201_00002_nrcb1_cal.fits; date -u; echo TORCHSKY_COSMOS_NATIVE_TRANSFER_OK; } | tee /arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/transfer.log",
+  "actual_submission_command": "/Users/fabbros/cadcenv/bin/canfar create headless images.canfar.net/astroai/base:latest --name 'cosmos-native-transfer-20261013182743' --cpu 1 --memory 4 --env PYTHONNOUSERSITE=1 -- /bin/bash -c 'set\t-euo\tpipefail;\tPATH=/opt/conda/bin:/opt/astroai/venv/cadc/bin:/opt/astroai/bin:/opt/canfar/bin:/opt/canfar:/usr/local/bin:/usr/bin:/bin;\texport\tPATH\tPYTHONNOUSERSITE=1;\tunset\tPYTHONPATH;\tmkdir\t-p\t/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743;\t{\tdate\t-u;\tcommand\t-v\tcurl;\ttest\t-w\t/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743;\tcurl\t--fail\t--location\t--retry\t2\t--connect-timeout\t20\t--max-time\t600\t--output\t/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jdxf52o3q_flc.fits.part\t'\\''https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:HST%2Fproduct%2Fjdxf52o3q_flc.fits'\\'';\tstat\t--format=%s\t/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jdxf52o3q_flc.fits.part\t|\tgrep\t-Fx\t168217920;\tmv\t/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jdxf52o3q_flc.fits.part\t/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jdxf52o3q_flc.fits;\tsha256sum\t/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jdxf52o3q_flc.fits;\tcurl\t--fail\t--location\t--retry\t2\t--connect-timeout\t20\t--max-time\t600\t--output\t/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jw02514159001_03201_00002_nrcb1_cal.fits.part\t'\\''https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:JWST%2Fproduct%2Fjw02514159001_03201_00002_nrcb1_cal.fits'\\'';\tstat\t--format=%s\t/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jw02514159001_03201_00002_nrcb1_cal.fits.part\t|\tgrep\t-Fx\t117576000;\tmv\t/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jw02514159001_03201_00002_nrcb1_cal.fits.part\t/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jw02514159001_03201_00002_nrcb1_cal.fits;\tsha256sum\t/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jw02514159001_03201_00002_nrcb1_cal.fits;\tdate\t-u;\techo\tTORCHSKY_COSMOS_NATIVE_TRANSFER_OK;\t}\t|\ttee\t/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/transfer.log'"
+}

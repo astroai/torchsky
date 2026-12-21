@@ -1,0 +1,71 @@
+{
+ "command": "run_sim_learned.py --n-atoms 130 --n-cluster 20 --rounds 8 --bb-snr 600 --bb-shape-error 0.6 --bb-size-modes 2 --bb-size-iters 3 --start deblended --arms frozen learned (seed 0, 20 Dec 2026, before the old-template peak was recorded; later commits leave these two arms' fits unchanged)",
+ "free_flux_rchi2": {
+  "F090W": 0.9907434102648036,
+  "F1000W": 23.866599874102647,
+  "F150W": 0.990811427197583,
+  "F200W": 0.9919899455013924,
+  "F277W": 0.9888215147182586,
+  "F444W": 1.019271789949418
+ },
+ "frozen": {
+  "cluster": {
+   "n": 20,
+   "median_dz": 0.45816351704475144,
+   "nmad": 0.014258414991364621,
+   "outlier_frac_0p15": 1.0,
+   "median_abs_dz": 0.45816351704475144
+  },
+  "galaxies": {
+   "n": 127,
+   "median_dz": 0.036098389875660844,
+   "nmad": 0.14916521011168485,
+   "outlier_frac_0p15": 0.36220472440944884,
+   "median_abs_dz": 0.0988444735287266
+  },
+  "stars_median_z": -0.005224776202247515,
+  "train_chi2": 646768.8291716204,
+  "train_chi2_split": {
+   "broadband": 260225.91404072137,
+   "spherex": 386542.9151308991
+  },
+  "heldout_chi2": {
+   "f200w": 7898714.829454408,
+   "spherex": 242585.89105156224,
+   "total": 8141300.7205059705,
+   "f200w_ln_flux_ratio_median": -0.03521877845159353,
+   "f200w_ln_flux_ratio_nmad": 0.15701275362484038,
+   "f200w_n_ratio": 129
+  }
+ },
+ "learned": {
+  "cluster": {
+   "n": 20,
+   "median_dz": 0.41847080637258005,
+   "nmad": 0.10123737144088955,
+   "outlier_frac_0p15": 1.0,
+   "median_abs_dz": 0.41847080637258005
+  },
+  "galaxies": {
+   "n": 127,
+   "median_dz": 0.024926862543272945,
+   "nmad": 0.11124602388643792,
+   "outlier_frac_0p15": 0.36220472440944884,
+   "median_abs_dz": 0.0830147957782236
+  },
+  "stars_median_z": 0.008081705454727674,
+  "train_chi2": 49383.30928459493,
+  "train_chi2_split": {
+   "broadband": 9392.153635894565,
+   "spherex": 39991.15564870037
+  },
+  "heldout_chi2": {
+   "f200w": 1906048.9742847993,
+   "spherex": 46847.91919774053,
+   "total": 1952896.8934825393,
+   "f200w_ln_flux_ratio_median": -0.024722191747447667,
+   "f200w_ln_flux_ratio_nmad": 0.10296544847537363,
+   "f200w_n_ratio": 129
+  }
+ }
+}

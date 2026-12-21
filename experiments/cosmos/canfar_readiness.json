@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "evidence_source": "Parent-reported successful readiness log; this metadata task launched no remote session",
+  "endpoint": "https://ws-uv.canfar.net/skaha",
+  "image_tag": "images.canfar.net/astroai/base:latest",
+  "immutable_image_digest": null,
+  "successful_session_id": "jzir0kpx",
+  "run_id": "cosmos-native-readiness-20261013181313",
+  "cpu": 1,
+  "memory_gb": 4,
+  "gpu": false,
+  "log_uri": "arc:projects/ots/torchsky-runs/cosmos-native-readiness-20261013181313/readiness.log",
+  "log_utc": "2026-10-13T18:14:32Z",
+  "pixi_version": "0.81.0",
+  "verified_tools": [
+    "/opt/canfar/bin/cadcget",
+    "/opt/canfar/bin/vcp"
+  ],
+  "scratch_and_project_write_checks_passed": true,
+  "required_path_entry": "/opt/canfar/bin",
+  "prior_failed_session": "uda1xu26",
+  "prior_failure": "cadcget unavailable on default PATH; explicit PATH corrected readiness",
+  "science_or_calibration_gate_passed": false,
+  "science_job_launched": false,
+  "dataset_downloaded": false
+}

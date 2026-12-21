@@ -1,0 +1,123 @@
+{
+  "created_at_utc": "2026-10-14T13:51:58.173668+00:00",
+  "scope": "Bounded unit/mask/flat metadata evidence; no likelihood fit or science promotion.",
+  "files": [
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/cadc-direct-data.html",
+      "bytes": 45403,
+      "sha256": "e554e4748c071026444d313f6bcf1c0e994f7fae75ec087c9c9faae1f2bf02d9"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/dataprocessing.html",
+      "bytes": 31672,
+      "sha256": "b3008c3848bb4dacf3f9d849bbab59fb00e30ef20bee784f59786e18a17f3666"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/exact_reference_query.json",
+      "bytes": 2186,
+      "sha256": "71ab01676f3b9aae53be2838ae179c9fe983fd18ebd047e6c734e378bfc774ce"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/final_provenance.json",
+      "bytes": 9514,
+      "sha256": "e07349779682c5278e39740363236a6876cbfb3d60457fc7e45ba7dae6d52475"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/flat-ccd22-pilot-cutout.fits",
+      "bytes": 51840,
+      "sha256": "9285d57ffd3fafa2b4a928b1d2adda7c41f0012a8b860c8b12a88d86084d7538"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/flat-cutout-http.fits",
+      "bytes": 51840,
+      "sha256": "d8d3d0a797031fc5ee97b6ee118c2edf07378b51e038b3bf63c630d1035863d2"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/mask_flat_inspection.json",
+      "bytes": 571858,
+      "sha256": "12d34305b27cfef569e1e8f2888c1db5c12973b5c9863663b6fecce0147e23b2"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/megaprimecalibration.html",
+      "bytes": 16842,
+      "sha256": "ee8c5a3bf490bc2cd61ba65e0cd93fe0a97385ff0246e86ed312df922aca273a"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/photometric_conditions_and_legacy_mask.json",
+      "bytes": 2308,
+      "sha256": "c6bb9820add51aa93d43b3680aa362f46bbb048505bcbfd8eab87e6ce298c8ee"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/reference_rights.json",
+      "bytes": 236448,
+      "sha256": "e3547fdfebf4262ebc7b72ed629832005604ce0d99afe6d4d97b43514b89f784"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/source_provenance.json",
+      "bytes": 2357,
+      "sha256": "cd092c61af56f61692d29ee6c4c64aee59508c6acf1844449f602b5a23edea84"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/specsinformation.html",
+      "bytes": 40596,
+      "sha256": "de00c7ccce428a4e5666d207b8abdde7f5f4eeba33c51c31ba53eae933f75b19"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/test.mask.0.40.00.fits.fz",
+      "bytes": 11384640,
+      "sha256": "3d2b0c7ee24544f0416983a45201bdf382c31760ae2c9408475746d39679102a"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/scripts/megacam-calibration-provenance.py",
+      "bytes": 2347,
+      "sha256": "20a00c9c03a17f8a110f1155154b03d3c668e74cd73156f8fa60a030890f2f08"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/scripts/megacam-photometric-metadata.py",
+      "bytes": 2032,
+      "sha256": "6b155583a1fa99d239311dd6bb4f1886b1451f975e5b791247b742f166e32886"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/scripts/megacam-exact-reference-query.py",
+      "bytes": 1357,
+      "sha256": "eff681bac95352d96076523a43948f83f3abdc2f7cf988f40343a11486377360"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/scripts/megacam-reference-rights-query.py",
+      "bytes": 1496,
+      "sha256": "2cc1f285526dac386ee5a6e4ade71fbd387bbb4778f1b9832f1b84e68ed225f3"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/scripts/megacam-mask-flat-inspection.py",
+      "bytes": 3125,
+      "sha256": "46cf8550ca75221010cca97c872eee9414aa3176bf20b243c41488bbafb62bb4"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/scripts/megacam-final-provenance.py",
+      "bytes": 2903,
+      "sha256": "d97d1b0761b8fe8b284d07e5d5975e1bfb684c760bb7f4c36f02c41107e06a60"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-megacam-calibration/scripts/megacam-package-investigation.py",
+      "bytes": 10832,
+      "sha256": "8dfb2753cca8cb1df99b3c4f0297c14df3f18e280698e795026e2b3e91c662ee"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/campaigns/cosmos/megacam_calibration_investigation.json",
+      "bytes": 35127,
+      "sha256": "7a386e585e81cf32539ab6381b4bc70523f416cb8caf2155ba4c249bff594c99"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/campaigns/cosmos/megacam_calibration_investigation.md",
+      "bytes": 5504,
+      "sha256": "934cf210c640f2882ef2b85dafa6e045a2c21360c74adb8e164ef8e9dfc4c50a"
+    }
+  ],
+  "total_evidence_and_report_bytes": 12512227,
+  "original_science_file": {
+    "uri": "cadc:CFHT/1891408p.fits.fz",
+    "bytes": 296147520,
+    "sha256": "0016341399afa8608487bf9b868da22dc9609f3866ac8668d37a24043b11ce31",
+    "downloaded_this_investigation": false
+  }
+}

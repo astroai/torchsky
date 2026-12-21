@@ -1,0 +1,500 @@
+{
+  "recorded_at_utc": "2026-10-14T13:54:31.276858+00:00",
+  "scope": "bounded authoritative embedded NIRCam ASDF/GWCS inspection and related native parity repairs",
+  "file": {
+    "file": "/private/tmp/cosmos-native-inspection/jw02514159001_03201_00002_nrcb1_cal.fits",
+    "file_bytes": 117576000,
+    "file_sha256": "22c44845cd6d9e837e5b15907571663fe8a031da5e33e1461a9d4a25be8075f4",
+    "asdf_bytes": 65555,
+    "asdf_sha256": "4987fca3eb5d2522a242102b7841bdf672c5dfc9b3b1346ade284805f0b5623a"
+  },
+  "fits_boundary": "public Torchfits open + table.read_torch; no science arrays read",
+  "subject": {
+    "extract_python": "/Users/fabbros/src/astroai/torchsky/.pixi/envs/test/bin/python",
+    "torchfits_path": "/Users/fabbros/src/astroai/torchsky/.pixi/envs/test/lib/python3.13/site-packages/torchfits/__init__.py",
+    "torchsky_path": "/Users/fabbros/src/astroai/torchsky/src/torchsky/__init__.py",
+    "torchfits_version": "1.0.0",
+    "torchsky_version": "0.4.0.dev0",
+    "subject_head": "e0d023b362717b5cd3f1a63cb17ee48679a559cd",
+    "subject_dirty": true
+  },
+  "optional_comparator": {
+    "oracle_python": "/private/tmp/torchsky-jwst-gwcs/.pixi/envs/default/bin/python",
+    "oracle_packages": {
+      "asdf": "5.4.0",
+      "gwcs": "1.0.3",
+      "asdf-astropy": "0.11.0",
+      "astropy": "8.0.1",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1"
+    },
+    "oracle_paths": {
+      "asdf": "/private/tmp/torchsky-jwst-gwcs/.pixi/envs/default/lib/python3.13/site-packages/asdf/__init__.py",
+      "gwcs": "/private/tmp/torchsky-jwst-gwcs/.pixi/envs/default/lib/python3.13/site-packages/gwcs/__init__.py"
+    },
+    "asdf_warnings": []
+  },
+  "array_contract": {
+    "origin": 0,
+    "array_order": "yx",
+    "detector_coordinate_order": "xy",
+    "science_shape_from_lazy_asdf_metadata": [
+      2048,
+      2048
+    ],
+    "gwcs_array_shape": null,
+    "gwcs_pixel_shape": null,
+    "gwcs_bounding_box_xy": [
+      [
+        -0.5,
+        2047.5
+      ],
+      [
+        -0.5,
+        2047.5
+      ]
+    ],
+    "frames": [
+      {
+        "name": "detector",
+        "axes_order": [
+          0,
+          1
+        ],
+        "axes_names": [
+          "x",
+          "y"
+        ],
+        "units": [
+          "pix",
+          "pix"
+        ]
+      },
+      {
+        "name": "v2v3",
+        "axes_order": [
+          0,
+          1
+        ],
+        "axes_names": [
+          "v2",
+          "v3"
+        ],
+        "units": [
+          "arcsec",
+          "arcsec"
+        ]
+      },
+      {
+        "name": "v2v3vacorr",
+        "axes_order": [
+          0,
+          1
+        ],
+        "axes_names": [
+          "v2",
+          "v3"
+        ],
+        "units": [
+          "arcsec",
+          "arcsec"
+        ]
+      },
+      {
+        "name": "world",
+        "axes_order": [
+          0,
+          1
+        ],
+        "axes_names": [
+          "lon",
+          "lat"
+        ],
+        "units": [
+          "deg",
+          "deg"
+        ]
+      }
+    ],
+    "world_reference_frame": "<ICRS Frame>"
+  },
+  "geometry": {
+    "pilot_icrs_deg": [
+      150.116321,
+      2.20583
+    ],
+    "pilot_gwcs_detector_xy": [
+      1886.6028914354974,
+      1167.2123807652779
+    ],
+    "pilot_gwcs_default_inverse_xy": [
+      1886.602874808749,
+      1167.212408407172
+    ],
+    "pilot_inverse_solver": "GWCS numerical_inverse(tolerance=1e-10,maxiter=100,quiet=False)",
+    "detector_grid_shape": [
+      9,
+      9
+    ],
+    "detector_grid_points": 81,
+    "pilot_neighborhood_points": 5,
+    "gwcs_max_pixel_roundtrip_l2": 0.000547841094260958,
+    "gwcs_default_inverse_scope": "embedded approximate polynomial inverse, without numerical refinement",
+    "gwcs_grid_numerical_inverse": {
+      "status": "failed",
+      "exception_class": "NoConvergence",
+      "message": "'WCS.numerical_inverse' failed to converge to the requested accuracy after 100 iterations.",
+      "requested_tolerance_pixel": 1e-06,
+      "maxiter": 100,
+      "divergent_indices": null,
+      "slow_convergence_indices": [
+        0,
+        6,
+        7,
+        15,
+        18,
+        19,
+        20,
+        23,
+        24,
+        27,
+        31,
+        34,
+        44,
+        46,
+        50,
+        57,
+        59,
+        62,
+        65,
+        71,
+        72,
+        75,
+        79
+      ]
+    }
+  },
+  "native_comparison": {
+    "subject_path": "/Users/fabbros/src/astroai/torchsky/src/torchsky/__init__.py",
+    "subject_version": "0.4.0.dev0",
+    "subject_head": "e0d023b362717b5cd3f1a63cb17ee48679a559cd",
+    "subject_dirty": true,
+    "native_header_sip_scope": "approximation versus embedded authoritative graph",
+    "native_world_minus_gwcs_max_tangent_mas": 1.29872402882913e-05,
+    "native_world_minus_gwcs_p99_tangent_mas": 1.2987071226564605e-05,
+    "native_inverse_gwcs_world_max_pixel_l2": 4.221689749884505e-07,
+    "native_header_sip_max_roundtrip_pixel_l2": 5.5659088898553154e-09,
+    "pilot_native_header_sip_xy": [
+      1886.6028915980414,
+      1167.2123811495296
+    ],
+    "pilot_native_minus_gwcs_xy": [
+      1.6254398360615596e-07,
+      3.842517344310181e-07
+    ],
+    "native_sampled_v2v3": {
+      "schema_version": 1,
+      "reference_name": "embedded_NRCB1_detector_to_v2v3",
+      "grid_shape_yx": [
+        9,
+        9
+      ],
+      "detector_bounds_xy": [
+        [
+          1854.6028914354974,
+          1918.6028914354974
+        ],
+        [
+          1135.2123807652779,
+          1199.2123807652779
+        ]
+      ],
+      "calibration": {
+        "file_sha256": "22c44845cd6d9e837e5b15907571663fe8a031da5e33e1461a9d4a25be8075f4",
+        "asdf_sha256": "4987fca3eb5d2522a242102b7841bdf672c5dfc9b3b1346ade284805f0b5623a",
+        "distortion": "jwst_nircam_distortion_0233.asdf"
+      },
+      "validation": {
+        "random": {
+          "p99_mas": 7.580203777297972e-08,
+          "max_mas": 7.730960442758623e-08,
+          "p99_limit_mas": 0.01,
+          "max_limit_mas": 0.05,
+          "passed": true
+        },
+        "edges": {
+          "p99_mas": 5.803068631842545e-08,
+          "max_mas": 5.8404088755852795e-08,
+          "p99_limit_mas": 0.01,
+          "max_limit_mas": 0.05,
+          "passed": true
+        }
+      }
+    },
+    "native_raw_v2v3_sampling_status": "passed_after_parity_guard_repair",
+    "sampled_output_chart": "physical signed v2v3 arcsec",
+    "sampled_local_inverse_max_pixel_l2": 8.344323006474329e-10,
+    "sampled_local_first_second_ad_finite": true,
+    "sampled_reference_call_sizes": [
+      81,
+      256,
+      128
+    ],
+    "production_sampling_imports_live_gwcs": false,
+    "source_hashes": {
+      "/Users/fabbros/src/astroai/torchsky/src/torchsky/wcs/core.py": "05f162751923dcb8bb48ab090fb7aaed0aab8c36f04a9819bed4aaf38d3bedf4",
+      "/Users/fabbros/src/astroai/torchsky/src/torchsky/wcs/gwcs_sampling.py": "5ce8a8af085c26466a5cdb9ea7d796f3636c1c3c2cb3ceac8cb319f6fcdeee55",
+      "/Users/fabbros/src/astroai/torchsky/src/torchsky/wcs/gwcs_live.py": "f4dc0b93cdd80e061cff7d0f8b285c7bfeed20a80ebeb4f9eb5d0cfe093defec",
+      "/Users/fabbros/src/astroai/torchsky/src/torchsky/wcs/detector_astrometry.py": "4bab595018086da5baf4926e9725a4238fbb269f596cb7fb6839d0ce9eae5197"
+    },
+    "training_ready": false
+  },
+  "calibration_metadata": {
+    "filename": "jw02514159001_03201_00002_nrcb1_cal.fits",
+    "calibration_software_version": "3.0.0",
+    "calibration_software_revision": "RELEASE",
+    "date": "2026-09-18T11:41:20.477",
+    "instrument": {
+      "channel": "SHORT",
+      "detector": "NRCB1",
+      "filter": "F115W",
+      "filter_wheel_offset": 1,
+      "filter_wheel_tolerance": "within commanded tolerance",
+      "module": "B",
+      "name": "NIRCAM",
+      "pupil": "CLEAR",
+      "pupil_imaging_lens": false,
+      "pupil_wheel_offset": 0,
+      "pupil_wheel_tolerance": "within commanded tolerance"
+    },
+    "subarray": {
+      "fastaxis": 1,
+      "name": "FULL",
+      "slowaxis": -2,
+      "xsize": 2048,
+      "xstart": 1,
+      "ysize": 2048,
+      "ystart": 1
+    },
+    "bunit_data": "MJy/sr",
+    "bunit_err": "MJy/sr",
+    "photometry": {
+      "conversion_megajanskys": 3.260999917984009,
+      "conversion_microjanskys": 76.64794921875,
+      "pixelarea_arcsecsq": 0.000945268343041223,
+      "pixelarea_steradians": 2.22179941098205e-14
+    },
+    "ref_file": {
+      "area": {
+        "name": "crds://jwst_nircam_area_0212.fits"
+      },
+      "camera": {
+        "name": "N/A"
+      },
+      "chromcorr": {
+        "name": "N/A"
+      },
+      "collimator": {
+        "name": "N/A"
+      },
+      "crds": {
+        "context_used": "jwst_1584.pmap",
+        "sw_version": "13.2.6"
+      },
+      "dark": {
+        "name": "crds://jwst_nircam_dark_0344.fits"
+      },
+      "dflat": {
+        "name": "N/A"
+      },
+      "disperser": {
+        "name": "N/A"
+      },
+      "distortion": {
+        "name": "crds://jwst_nircam_distortion_0233.asdf"
+      },
+      "fflat": {
+        "name": "N/A"
+      },
+      "filteroffset": {
+        "name": "crds://jwst_nircam_filteroffset_0006.asdf"
+      },
+      "flat": {
+        "name": "crds://jwst_nircam_flat_0719.fits"
+      },
+      "fore": {
+        "name": "N/A"
+      },
+      "fpa": {
+        "name": "N/A"
+      },
+      "gain": {
+        "name": "crds://jwst_nircam_gain_0090.fits"
+      },
+      "ifufore": {
+        "name": "N/A"
+      },
+      "ifupost": {
+        "name": "N/A"
+      },
+      "ifuslicer": {
+        "name": "N/A"
+      },
+      "linearity": {
+        "name": "crds://jwst_nircam_linearity_0057.fits"
+      },
+      "mask": {
+        "name": "crds://jwst_nircam_mask_0071.fits"
+      },
+      "msa": {
+        "name": "N/A"
+      },
+      "ote": {
+        "name": "N/A"
+      },
+      "photom": {
+        "name": "crds://jwst_nircam_photom_0175.fits"
+      },
+      "readnoise": {
+        "name": "crds://jwst_nircam_readnoise_0220.fits"
+      },
+      "regions": {
+        "name": "N/A"
+      },
+      "saturation": {
+        "name": "crds://jwst_nircam_saturation_0102.fits"
+      },
+      "sflat": {
+        "name": "N/A"
+      },
+      "sirskernel": {
+        "name": "crds://jwst_nircam_sirskernel_0002.asdf"
+      },
+      "specwcs": {
+        "name": "N/A"
+      },
+      "superbias": {
+        "name": "crds://jwst_nircam_superbias_0241.fits"
+      },
+      "wavelengthrange": {
+        "name": "N/A"
+      }
+    },
+    "cal_step": {
+      "assign_wcs": "COMPLETE",
+      "charge_migration": "SKIPPED",
+      "clean_flicker_noise": "SKIPPED",
+      "dark_sub": "COMPLETE",
+      "dq_init": "COMPLETE",
+      "flat_field": "COMPLETE",
+      "gain_scale": "SKIPPED",
+      "group_scale": "SKIPPED",
+      "ipc": "SKIPPED",
+      "jump": "COMPLETE",
+      "linearity": "COMPLETE",
+      "persistence": "SKIPPED",
+      "photom": "COMPLETE",
+      "picture_frame": "SKIPPED",
+      "ramp_fit": "COMPLETE",
+      "refpix": "COMPLETE",
+      "saturation": "COMPLETE",
+      "superbias": "COMPLETE"
+    }
+  },
+  "wcsinfo_sip_fit_cards": {
+    "sipmxerr": 7.644992718999766e-09,
+    "sipiverr": 0.0004575973136641922,
+    "radesys": "ICRS"
+  },
+  "calibration_error_log_lines": [
+    "2026-09-18T10:08:58.671 - CRDS - ERROR -  Error determining best reference for 'pars-darkcurrentstep'  =   No match found."
+  ],
+  "core_checks": {
+    "focused_tests": "31 passed, 1 unavailable-device skip",
+    "configured_typecheck": "0 errors, 1 existing root __all__ warning",
+    "explicit_detector_and_live_pyright": "0 errors, 0 warnings",
+    "touched_file_ruff": "passed",
+    "initial_tree_preflight": "failed: 3 unused imports in parent in-progress positive-NLL tests; outside this lane"
+  },
+  "canfar_used": false,
+  "new_acquisitions": false,
+  "science_arrays_read": false,
+  "training_ready": false,
+  "limits": [
+    "No independent astrometric truth or CRDS reprocessing.",
+    "No full image science fit, photometric/PSF or covariance acceptance.",
+    "FITS SIP is only compared as an approximation to this embedded authoritative graph."
+  ],
+  "artifacts": [
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-jwst-gwcs/pixi.toml",
+      "bytes": 250,
+      "sha256": "99e7d89146f3523a51fb1f500ba758f116e85f2da6031b9c52acbe253c6c07e9"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-jwst-gwcs/pixi.lock",
+      "bytes": 31282,
+      "sha256": "16ed9acf97bfe1d69b299a01e641214d9bd4fdaa78d6cde4584191310062f76c"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-jwst-gwcs/extract_metadata.py",
+      "bytes": 1934,
+      "sha256": "19cff27261d711e46bad636e39f5cee33d27b0b40fcbecab3ada07231d1879e1"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-jwst-gwcs/evaluate_gwcs.py",
+      "bytes": 5638,
+      "sha256": "98b5c5659ac85173fe6768549957c38cf17a46e9e9b601d22e7ff4502f69f5f4"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-jwst-gwcs/gwcs_reference_server.py",
+      "bytes": 595,
+      "sha256": "7a882b19d1dd47d53f06f35e69d4155693a77244c4848e117532b67b5bef7b84"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-jwst-gwcs/compare_native.py",
+      "bytes": 5276,
+      "sha256": "248db01d1be58d53474e5a00272dfeb36240e25f855377d69308fdb15f1d4881"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-jwst-gwcs/assemble_report.py",
+      "bytes": 3523,
+      "sha256": "739c474cc69229ac613c696b48f9eed9a9648bdeaff55e586704e820a5bdc93d"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-jwst-gwcs/embedded.asdf",
+      "bytes": 65555,
+      "sha256": "4987fca3eb5d2522a242102b7841bdf672c5dfc9b3b1346ade284805f0b5623a"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-jwst-gwcs/extraction.json",
+      "bytes": 11893,
+      "sha256": "c4f88016d44836ab1886317921f9de702c9b512e7068337230bea34333390e1c"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-jwst-gwcs/gwcs_oracle.json",
+      "bytes": 27922,
+      "sha256": "eb048c8848d5e39ebc6002a4c22fffe5ce5a8b2daed0c4ec4f95f5390b2ea06b"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-jwst-gwcs/native_comparison.json",
+      "bytes": 2740,
+      "sha256": "64e9a5823fd8c6aa8bf686c76919f90486499233e94658fbd622fb0e1c23df78"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-jwst-gwcs/native_comparison_before_repair.json",
+      "bytes": 2633,
+      "sha256": "be8101d257eb3addeb0a7b71e921f45020bd1da21495120a279645edd12a5191"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-14-jwst-gwcs/native_comparison.log",
+      "bytes": 2740,
+      "sha256": "64e9a5823fd8c6aa8bf686c76919f90486499233e94658fbd622fb0e1c23df78"
+    }
+  ],
+  "official_sources": [
+    "https://www.asdf-format.org/projects/asdf/en/5.4.0/api/asdf.open.html",
+    "https://gwcs.readthedocs.io/en/latest/gwcs/pure_asdf.html",
+    "https://jwst-docs.stsci.edu/jwst-science-calibration-pipeline/tips-and-tricks-for-working-with-the-jwst-pipeline"
+  ]
+}

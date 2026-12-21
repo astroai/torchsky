@@ -1,0 +1,85 @@
+{
+  "recorded_at_utc": "2026-10-14T19:03:32.192947+00:00",
+  "scope": "Interpret frozen metadata against official pipeline 3.0 documentation/source; no new FITS reads or reprocessing.",
+  "source_reports": {
+    "jwst_gwcs_inspection.json": {
+      "sha256": "2de1a8cab06d103c62a01040a80749318307dd1e11d525bced38902da073be17"
+    },
+    "native_variance_algebra.json": {
+      "sha256": "2a174e0aa6d744d122707598cf47b31fc079ea18e63615af5c6bba45427b39c3"
+    }
+  },
+  "file": {
+    "file": "/private/tmp/cosmos-native-inspection/jw02514159001_03201_00002_nrcb1_cal.fits",
+    "file_bytes": 117576000,
+    "file_sha256": "22c44845cd6d9e837e5b15907571663fe8a031da5e33e1461a9d4a25be8075f4",
+    "asdf_bytes": 65555,
+    "asdf_sha256": "4987fca3eb5d2522a242102b7841bdf672c5dfc9b3b1346ade284805f0b5623a"
+  },
+  "metadata_facts": {
+    "pipeline_version": "3.0.0",
+    "crds_context": "jwst_1584.pmap",
+    "dark_reference": "crds://jwst_nircam_dark_0344.fits",
+    "dark_sub": "COMPLETE",
+    "photom": "COMPLETE",
+    "science_unit": "MJy/sr",
+    "err_unit": "MJy/sr",
+    "variance_bunit_cards": "absent in native inspection; no new headers read",
+    "reference_log_lines": [
+      "2026-09-18T10:08:58.671 - CRDS - ERROR -  Error determining best reference for 'pars-darkcurrentstep'  =   No match found."
+    ]
+  },
+  "documented_semantics": {
+    "parameter_reference": "A missing CRDS step-parameter match uses coded defaults unless overridden; this is distinct from DARK calibration data.",
+    "photom_variance": "Photom scales SCI/ERR by the flux conversion and VAR planes by its square."
+  },
+  "inferences": {
+    "reference_log": "The pars-darkcurrentstep line is not evidence of absent DARK data; named DARK and COMPLETE status support completed dark subtraction.",
+    "intended_variance_unit": "(MJy/sr)^2",
+    "unit_basis": "Documented dimensional semantics, not an explicit VAR BUNIT or independent scientific calibration."
+  },
+  "prior_local_algebra": {
+    "checked_at_utc": "2026-10-13T21:03:18.488764+00:00",
+    "source_file": "jw02514159001_03201_00002_nrcb1_cal.fits",
+    "additional_image_reads": 0,
+    "shape_yx": [
+      5,
+      5
+    ],
+    "crop_bounds_xy_half_open": [
+      1885,
+      1165,
+      1890,
+      1170
+    ],
+    "source_dtype": "float32",
+    "comparison_arithmetic_dtype": "float64",
+    "max_absolute_err_squared_minus_component_sum": 2.4752176697173667e-10,
+    "max_relative_err_squared_minus_component_sum": 1.997534829705566e-07,
+    "float32_machine_epsilon": 1.1920928955078125e-07,
+    "helper_source_path": "/Users/fabbros/src/astroai/torchsky/src/torchsky/map/operators/noise.py",
+    "helper_dtype": "torch.float32",
+    "helper_max_absolute_difference_from_float64_component_sum": 7.912603905424476e-11,
+    "scope": "Algebra on previously saved 25 pixels only; discrepancies recorded, no global uncertainty or covariance calibration claim.",
+    "variance_bunit_inferred": false,
+    "training_ready": false,
+    "source_inspection_metadata_sha256": "675cf0caa99c8406f393002630c64495c0cdc1d087cde6999ba63a3d4605f750",
+    "source_file_sha256": "22c44845cd6d9e837e5b15907571663fe8a031da5e33e1461a9d4a25be8075f4"
+  },
+  "unverified": [
+    "Actual step overrides/parameter values and DARK reference average-current content.",
+    "Dark-current contribution to delivered ramp-fit Poisson variance.",
+    "Full-image uncertainty algebra, omitted correlations, shared calibration uncertainty and mask selection.",
+    "Independent flux/PSF/background validation and native science-fit readiness."
+  ],
+  "sources": {
+    "parameter_files": "https://jwst-pipeline.readthedocs.io/en/3.0.0/jwst/stpipe/parameter_files.html",
+    "photom_source": "https://jwst-pipeline.readthedocs.io/en/3.0.0/_modules/jwst/photom/photom.html",
+    "dark_arguments": "https://jwst-pipeline.readthedocs.io/en/stable/jwst/dark_current/arguments.html",
+    "science_products": "https://jwst-pipeline.readthedocs.io/en/3.0.0/jwst/data_products/science_products.html"
+  },
+  "additional_image_reads": 0,
+  "new_acquisitions": 0,
+  "canfar_used": false,
+  "training_ready": false
+}

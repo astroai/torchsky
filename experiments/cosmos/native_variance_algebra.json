@@ -1,0 +1,28 @@
+{
+  "checked_at_utc": "2026-10-13T21:03:18.488764+00:00",
+  "source_file": "jw02514159001_03201_00002_nrcb1_cal.fits",
+  "additional_image_reads": 0,
+  "shape_yx": [
+    5,
+    5
+  ],
+  "crop_bounds_xy_half_open": [
+    1885,
+    1165,
+    1890,
+    1170
+  ],
+  "source_dtype": "float32",
+  "comparison_arithmetic_dtype": "float64",
+  "max_absolute_err_squared_minus_component_sum": 2.4752176697173667e-10,
+  "max_relative_err_squared_minus_component_sum": 1.997534829705566e-07,
+  "float32_machine_epsilon": 1.1920928955078125e-07,
+  "helper_source_path": "/Users/fabbros/src/astroai/torchsky/src/torchsky/map/operators/noise.py",
+  "helper_dtype": "torch.float32",
+  "helper_max_absolute_difference_from_float64_component_sum": 7.912603905424476e-11,
+  "scope": "Algebra on previously saved 25 pixels only; discrepancies recorded, no global uncertainty or covariance calibration claim.",
+  "variance_bunit_inferred": false,
+  "training_ready": false,
+  "source_inspection_metadata_sha256": "675cf0caa99c8406f393002630c64495c0cdc1d087cde6999ba63a3d4605f750",
+  "source_file_sha256": "22c44845cd6d9e837e5b15907571663fe8a031da5e33e1461a9d4a25be8075f4"
+}

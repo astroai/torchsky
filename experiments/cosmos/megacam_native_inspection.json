@@ -1,0 +1,1308 @@
+{
+  "schema_version": 1,
+  "created_at_utc": "2026-10-13T21:16:30.464019+00:00",
+  "training_ready": false,
+  "source_uri": "cadc:CFHT/1891408p.fits.fz",
+  "durable_uri": "arc:projects/ots/torchsky-runs/cosmos-megacam-native-20261013210921/1891408p.fits.fz",
+  "local_path": "/private/tmp/cosmos-megacam-inspection/1891408p.fits.fz",
+  "verified_bytes": 296147520,
+  "verified_md5": "7bdf27af529f74d83fe205294d111118",
+  "verified_sha256": "0016341399afa8608487bf9b868da22dc9609f3866ac8668d37a24043b11ce31",
+  "size_md5_sha256_match": true,
+  "torchfits_import_path": "/Users/fabbros/src/astroai/torchsky/.pixi/envs/test/lib/python3.13/site-packages/torchfits/__init__.py",
+  "torchfits_distribution_version": "1.0.0",
+  "torchsky_import_path": "/Users/fabbros/src/astroai/torchsky/src/torchsky/__init__.py",
+  "torchsky_distribution_version": "0.4.0.dev0",
+  "subject_checkout_dirty": true,
+  "immutable_implementation_identity_claimed": false,
+  "pilot_point_icrs_deg": [
+    150.116321,
+    2.20583
+  ],
+  "pilot_point_fk5_j2000_deg": [
+    150.1163272250135,
+    2.205825054154895
+  ],
+  "frame_conversion": "Astropy SkyCoord ICRS to FK5(J2000) reference conversion before native/Astropy numeric WCS; no implicit equality of frames.",
+  "primary_evidence": {
+    "IMRED_DT": "FLIPS ver 3.0 - Elixir by CFHT - Tue Apr 5 2016 -  3:20:20",
+    "IMRED_IF": "1891408o",
+    "IMRED_OP": "MASK_BP + OVERSCAN + BIAS + FLAT-FIELD",
+    "IMRED_MK": "test.mask.0.40.00",
+    "IMRED_OV": "1DYMODEL_OVERSCAN",
+    "IMRED_BS": "15Bm09.bias.0.40.00",
+    "IMRED_FF": "15Bm09.flat.u3.40.01",
+    "DATEPROC": "2016-04-05T03:25:26",
+    "PHOT_C": 25.156,
+    "PHOT_CS": 0.0078,
+    "PHOT_NS": 37893,
+    "PHOT_NM": 120,
+    "PHOT_C0": 25.42,
+    "PHOT_X": -0.232,
+    "PHOT_DX": 0.0,
+    "PHOT_K": -0.35,
+    "PHOT_C1": "u_SNLS",
+    "PHOT_C2": "g_SNLS",
+    "DETECTOR": "MegaCam",
+    "TIMESYS": "UTC",
+    "OBSTYPE": "OBJECT",
+    "EXPTIME": 600.089,
+    "NCCDS": 40,
+    "INSTRUME": "MegaPrime",
+    "FILTER": "u.MP9302",
+    "REL_DATE": "2017-08-31T00:00:00",
+    "DATE-OBS": "2016-02-03",
+    "UTC-OBS": "10:20:48.02",
+    "MJD-OBS": 57421.4311114,
+    "MJDEND": 57421.4381098,
+    "EQUINOX": 2000.0,
+    "RADECSYS": "FK5"
+  },
+  "compressed_geometry_handling": "NAXIS/BITPIX normalized from public Torchfits read_shape for WCS objects; raw original compressed headers preserved.",
+  "hdu_inventory": [
+    {
+      "index": 0,
+      "extname": null,
+      "extver": null,
+      "shape_yx_or_tensor_order": [],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": null
+    },
+    {
+      "index": 1,
+      "extname": "ccd00",
+      "extver": 0,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 2,
+      "extname": "ccd01",
+      "extver": 1,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 3,
+      "extname": "ccd02",
+      "extver": 2,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 4,
+      "extname": "ccd03",
+      "extver": 3,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 5,
+      "extname": "ccd04",
+      "extver": 4,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 6,
+      "extname": "ccd05",
+      "extver": 5,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 7,
+      "extname": "ccd06",
+      "extver": 6,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 8,
+      "extname": "ccd07",
+      "extver": 7,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 9,
+      "extname": "ccd08",
+      "extver": 8,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 10,
+      "extname": "ccd09",
+      "extver": 9,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 11,
+      "extname": "ccd10",
+      "extver": 10,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 12,
+      "extname": "ccd11",
+      "extver": 11,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 13,
+      "extname": "ccd12",
+      "extver": 12,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 14,
+      "extname": "ccd13",
+      "extver": 13,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 15,
+      "extname": "ccd14",
+      "extver": 14,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 16,
+      "extname": "ccd15",
+      "extver": 15,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 17,
+      "extname": "ccd16",
+      "extver": 16,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 18,
+      "extname": "ccd17",
+      "extver": 17,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 19,
+      "extname": "ccd18",
+      "extver": 18,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 20,
+      "extname": "ccd19",
+      "extver": 19,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 21,
+      "extname": "ccd20",
+      "extver": 20,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 22,
+      "extname": "ccd21",
+      "extver": 21,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 23,
+      "extname": "ccd22",
+      "extver": 22,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 24,
+      "extname": "ccd23",
+      "extver": 23,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 25,
+      "extname": "ccd24",
+      "extver": 24,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 26,
+      "extname": "ccd25",
+      "extver": 25,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 27,
+      "extname": "ccd26",
+      "extver": 26,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 28,
+      "extname": "ccd27",
+      "extver": 27,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 29,
+      "extname": "ccd28",
+      "extver": 28,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 30,
+      "extname": "ccd29",
+      "extver": 29,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 31,
+      "extname": "ccd30",
+      "extver": 30,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 32,
+      "extname": "ccd31",
+      "extver": 31,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 33,
+      "extname": "ccd32",
+      "extver": 32,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 34,
+      "extname": "ccd33",
+      "extver": 33,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 35,
+      "extname": "ccd34",
+      "extver": 34,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 36,
+      "extname": "ccd35",
+      "extver": 35,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 37,
+      "extname": "ccd36",
+      "extver": 36,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 38,
+      "extname": "ccd37",
+      "extver": 37,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 39,
+      "extname": "ccd38",
+      "extver": 38,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    },
+    {
+      "index": 40,
+      "extname": "ccd39",
+      "extver": 39,
+      "shape_yx_or_tensor_order": [
+        4644,
+        2112
+      ],
+      "bitpix": 16,
+      "bunit": null,
+      "compression": "RICE_1"
+    }
+  ],
+  "ccd_center_checks": [
+    {
+      "index": 1,
+      "extname": "ccd00",
+      "center_fk5_xy_native_origin0": [
+        -7498.575622051556,
+        10265.5639064948
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -7498.575622051495,
+        10265.56390649534
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.384208634495735e-10
+    },
+    {
+      "index": 2,
+      "extname": "ccd01",
+      "center_fk5_xy_native_origin0": [
+        -5344.695035249033,
+        10186.772630026398
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -5344.695035248971,
+        10186.772630026933
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.347828846424818e-10
+    },
+    {
+      "index": 3,
+      "extname": "ccd02",
+      "center_fk5_xy_native_origin0": [
+        -3169.5057385326895,
+        10179.412087564908
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -3169.5057385326263,
+        10179.412087565444
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.366018740460277e-10
+    },
+    {
+      "index": 4,
+      "extname": "ccd03",
+      "center_fk5_xy_native_origin0": [
+        -1054.7462590658506,
+        10214.046303415791
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -1054.7462590657888,
+        10214.046303416328
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.366018740460277e-10
+    },
+    {
+      "index": 5,
+      "extname": "ccd04",
+      "center_fk5_xy_native_origin0": [
+        1098.5156889407804,
+        10154.15916249259
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        1098.5156889408456,
+        10154.159162493126
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.366018740460277e-10
+    },
+    {
+      "index": 6,
+      "extname": "ccd05",
+      "center_fk5_xy_native_origin0": [
+        3213.4810436321673,
+        10157.72988883842
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        3213.481043632233,
+        10157.729888838956
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.366018740460277e-10
+    },
+    {
+      "index": 7,
+      "extname": "ccd06",
+      "center_fk5_xy_native_origin0": [
+        5374.449739519723,
+        10179.896984581119
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        5374.4497395197905,
+        10179.896984581657
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.384208634495735e-10
+    },
+    {
+      "index": 8,
+      "extname": "ccd07",
+      "center_fk5_xy_native_origin0": [
+        7517.894433400216,
+        10184.62292294362
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        7517.8944334002845,
+        10184.622922944156
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.366018740460277e-10
+    },
+    {
+      "index": 9,
+      "extname": "ccd08",
+      "center_fk5_xy_native_origin0": [
+        9804.524502541102,
+        10114.827753630303
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        9804.524502541173,
+        10114.827753630841
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.384208634495735e-10
+    },
+    {
+      "index": 10,
+      "extname": "ccd09",
+      "center_fk5_xy_native_origin0": [
+        -7336.266983133849,
+        5058.408579645039
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -7336.266983133783,
+        5058.408579645571
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.32054400537163e-10
+    },
+    {
+      "index": 11,
+      "extname": "ccd10",
+      "center_fk5_xy_native_origin0": [
+        -5275.046345796591,
+        5103.04549963293
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -5275.046345796528,
+        5103.045499633461
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.311449058353901e-10
+    },
+    {
+      "index": 12,
+      "extname": "ccd11",
+      "center_fk5_xy_native_origin0": [
+        -3156.6280561671597,
+        5070.212486230813
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -3156.628056167096,
+        5070.212486231344
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.311449058353901e-10
+    },
+    {
+      "index": 13,
+      "extname": "ccd12",
+      "center_fk5_xy_native_origin0": [
+        -1000.2411764934216,
+        5078.177315020497
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -1000.241176493359,
+        5078.1773150210265
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.293259164318442e-10
+    },
+    {
+      "index": 14,
+      "extname": "ccd13",
+      "center_fk5_xy_native_origin0": [
+        1093.1092256821978,
+        5074.991903467961
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        1093.1092256822624,
+        5074.991903468491
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.302354111336172e-10
+    },
+    {
+      "index": 15,
+      "extname": "ccd14",
+      "center_fk5_xy_native_origin0": [
+        3221.423418887879,
+        5052.845273329013
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        3221.423418887943,
+        5052.845273329544
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.311449058353901e-10
+    },
+    {
+      "index": 16,
+      "extname": "ccd15",
+      "center_fk5_xy_native_origin0": [
+        5317.8646190440195,
+        5080.732880962208
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        5317.864619044084,
+        5080.732880962739
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.311449058353901e-10
+    },
+    {
+      "index": 17,
+      "extname": "ccd16",
+      "center_fk5_xy_native_origin0": [
+        7489.071487186442,
+        5068.410982104994
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        7489.071487186508,
+        5068.410982105525
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.311449058353901e-10
+    },
+    {
+      "index": 18,
+      "extname": "ccd17",
+      "center_fk5_xy_native_origin0": [
+        9668.706026503429,
+        5116.561856890424
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        9668.706026503494,
+        5116.561856890957
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.329638952389359e-10
+    },
+    {
+      "index": 19,
+      "extname": "ccd18",
+      "center_fk5_xy_native_origin0": [
+        9570.916292544622,
+        4212.25037408323
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        9570.916292544556,
+        4212.250374082696
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.338733899407089e-10
+    },
+    {
+      "index": 20,
+      "extname": "ccd19",
+      "center_fk5_xy_native_origin0": [
+        7397.626433056448,
+        4217.83362540954
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        7397.626433056383,
+        4217.833625409007
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.329638952389359e-10
+    },
+    {
+      "index": 21,
+      "extname": "ccd20",
+      "center_fk5_xy_native_origin0": [
+        5265.220672772261,
+        4208.3651637090725
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        5265.220672772196,
+        4208.36516370854
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.32054400537163e-10
+    },
+    {
+      "index": 22,
+      "extname": "ccd21",
+      "center_fk5_xy_native_origin0": [
+        3136.9374057795258,
+        4198.539340657168
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        3136.9374057794607,
+        4198.539340656638
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.302354111336172e-10
+    },
+    {
+      "index": 23,
+      "extname": "ccd22",
+      "center_fk5_xy_native_origin0": [
+        1018.4226569546273,
+        4200.337839352916
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        1018.4226569545631,
+        4200.337839352384
+      ],
+      "center_inside_stored_array": true,
+      "center_inside_active_datasec": true,
+      "inverse_native_astropy_difference_pixels": 5.311449058353901e-10
+    },
+    {
+      "index": 24,
+      "extname": "ccd23",
+      "center_fk5_xy_native_origin0": [
+        -1104.2098631834442,
+        4197.23187164041
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -1104.2098631835083,
+        4197.231871639879
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.311449058353901e-10
+    },
+    {
+      "index": 25,
+      "extname": "ccd24",
+      "center_fk5_xy_native_origin0": [
+        -3294.7155954191076,
+        4190.57536862114
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -3294.7155954191803,
+        4190.575368620611
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.293259164318442e-10
+    },
+    {
+      "index": 26,
+      "extname": "ccd25",
+      "center_fk5_xy_native_origin0": [
+        -5348.215658052095,
+        4173.592258467749
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -5348.215658052158,
+        4173.592258467216
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.329638952389359e-10
+    },
+    {
+      "index": 27,
+      "extname": "ccd26",
+      "center_fk5_xy_native_origin0": [
+        -7516.710299598241,
+        4199.114116627066
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -7516.710299598306,
+        4199.114116626533
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.329638952389359e-10
+    },
+    {
+      "index": 28,
+      "extname": "ccd27",
+      "center_fk5_xy_native_origin0": [
+        9804.734058056978,
+        9189.528616282623
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        9804.7340580569,
+        9189.528616282088
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.347828846424818e-10
+    },
+    {
+      "index": 29,
+      "extname": "ccd28",
+      "center_fk5_xy_native_origin0": [
+        7432.578001959821,
+        9333.744253578843
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        7432.578001959753,
+        9333.744253578305
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.384208634495735e-10
+    },
+    {
+      "index": 30,
+      "extname": "ccd29",
+      "center_fk5_xy_native_origin0": [
+        5253.316219802858,
+        9289.504574763054
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        5253.316219802792,
+        9289.504574762517
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.366018740460277e-10
+    },
+    {
+      "index": 31,
+      "extname": "ccd30",
+      "center_fk5_xy_native_origin0": [
+        3156.4369701891815,
+        9296.447171865826
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        3156.4369701891155,
+        9296.44717186529
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.366018740460277e-10
+    },
+    {
+      "index": 32,
+      "extname": "ccd31",
+      "center_fk5_xy_native_origin0": [
+        1009.4239343290022,
+        9256.730314265636
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        1009.423934328938,
+        9256.730314265104
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.329638952389359e-10
+    },
+    {
+      "index": 33,
+      "extname": "ccd32",
+      "center_fk5_xy_native_origin0": [
+        -1064.4837445110047,
+        9284.561772380826
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -1064.4837445110704,
+        9284.56177238029
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.366018740460277e-10
+    },
+    {
+      "index": 34,
+      "extname": "ccd33",
+      "center_fk5_xy_native_origin0": [
+        -3250.260062701365,
+        9336.676021071476
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -3250.260062701427,
+        9336.676021070938
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.384208634495735e-10
+    },
+    {
+      "index": 35,
+      "extname": "ccd34",
+      "center_fk5_xy_native_origin0": [
+        -5408.436674361131,
+        9303.592061373598
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -5408.436674361193,
+        9303.592061373061
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.366018740460277e-10
+    },
+    {
+      "index": 36,
+      "extname": "ccd35",
+      "center_fk5_xy_native_origin0": [
+        -7557.186442544319,
+        9331.407425325087
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -7557.18644254438,
+        9331.407425324549
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.384208634495735e-10
+    },
+    {
+      "index": 37,
+      "extname": "ccd36",
+      "center_fk5_xy_native_origin0": [
+        -9438.561978819882,
+        5030.5591364973625
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -9438.56197881982,
+        5030.559136497898
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.356923793442547e-10
+    },
+    {
+      "index": 38,
+      "extname": "ccd37",
+      "center_fk5_xy_native_origin0": [
+        11847.857055237899,
+        5120.721871758023
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        11847.857055237966,
+        5120.721871758557
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.347828846424818e-10
+    },
+    {
+      "index": 39,
+      "extname": "ccd38",
+      "center_fk5_xy_native_origin0": [
+        11784.690570236498,
+        4266.280171545195
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        11784.690570236431,
+        4266.28017154466
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.347828846424818e-10
+    },
+    {
+      "index": 40,
+      "extname": "ccd39",
+      "center_fk5_xy_native_origin0": [
+        -9666.490703187013,
+        4184.663257701362
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        -9666.490703187077,
+        4184.663257700828
+      ],
+      "center_inside_stored_array": false,
+      "center_inside_active_datasec": false,
+      "inverse_native_astropy_difference_pixels": 5.347828846424818e-10
+    }
+  ],
+  "active_ccds_at_pilot_center": [
+    "ccd22"
+  ],
+  "active_ccd_details": [
+    {
+      "index": 23,
+      "extname": "ccd22",
+      "extver": 22,
+      "ccd_name": "8351-11-5",
+      "shape_yx": [
+        4644,
+        2112
+      ],
+      "datasec_fits1": "[33:2080,1:4612]",
+      "detsec": "[10581:12628,5042:9653]",
+      "bunit": null,
+      "bitpix": 16,
+      "zbitpix": 16,
+      "compression": "RICE_1",
+      "bscale": 1.31,
+      "bzero": 42826.52,
+      "gain": 1.2516,
+      "gain_a": 1.2478,
+      "gain_b": 1.2554,
+      "readnoise": 3,
+      "readnoise_a": 3,
+      "readnoise_b": 4,
+      "ctype": [
+        "RA---TAN",
+        "DEC--TAN"
+      ],
+      "has_pv_coefficients": false,
+      "has_sip_coefficients": false,
+      "center_fk5_xy_native_origin0": [
+        1018.4226569546273,
+        4200.337839352916
+      ],
+      "center_fk5_xy_astropy_origin0": [
+        1018.4226569545631,
+        4200.337839352384
+      ],
+      "center_inside_stored_array": true,
+      "center_inside_active_datasec": true,
+      "inverse_native_astropy_difference_pixels": 5.311449058353901e-10,
+      "forward_native_astropy_max_ra_difference_arcsec": 1.0231815394945443e-10,
+      "forward_native_astropy_max_dec_difference_arcsec": 1.1510792319313623e-10,
+      "native_corner_roundtrip_max_difference_pixels": 1.907665136968717e-10,
+      "astropy_warnings": [
+        "RADECSYS= 'FK5 ' \nthe RADECSYS keyword is deprecated, use RADESYSa.",
+        "'datfix' made the change 'Invalid parameter values: MJD-OBS and DATE-OBS are inconsistent'."
+      ],
+      "preprocessing_history": [
+        "imred: FLIPS ver 3.0 - Elixir by CFHT - Tue Apr 5 2016 -  3:19:09",
+        "imred: Input image:  1891408o.fits[ccd22]",
+        "imred: Output image: 1891408p22",
+        "imred: Camera offset correction with overscan level subtraction",
+        "imred: Overscan A amp computed from [1:32,1:4644]      = -31548 ADU",
+        "imred: Overscan B amp computed from [2081:2112,1:4644] = -31606 ADU",
+        "imred: Overscan model: 1D median Y axis vector in bias section",
+        "imred: Mask bad pixels: * test.mask.0.40.00.fits[ccd22]",
+        "imred: Bias structures: - 15Bm09.bias.0.40.00.fits[ccd22] (mode A_amp=1",
+        "imred: Flat-fielding: * 1.0 / 15Bm09.flat.u3.40.01.fits[ccd22]",
+        "imred: Normalized flat-field (ref. scaling factor= 1.3)",
+        "imred: Preserving dynamic: stretching 65K ADU range by 1.314 (BSCALe)",
+        "imsplice: FLIPS ver 3.0 - Elixir by CFHT - Wed Feb 3 2016 -  0:32:27",
+        "imsplice: Splicing the two readouts (A&B) per CCD into a unique image",
+        "imsplice: Splicing results in all detectors as if read from A amplifier",
+        "imsplice: NEXTEND keyword updated (/2) = number of CCDs vs. amplifiers",
+        "imsplice: EXTNAME keyword becomes `ccdxx` instead of `ampxx`",
+        "imsplice: AMPNAME keyword now covers both amplifiers (eg `29a + 29b')",
+        "imsplice: keyword {GAIN, RDNOISE, MAXLIN} replaced by two keywords [A,B]",
+        "imsplice: DATASEC and DETSEC keywords now reflect the entire CCD",
+        "imsplice: BIASSEC becomes irrelevant -> replaced by BSECA & BSECB",
+        "imsplice: New keywords are DETSECA, DETSECB, DSECA, DSECB, TSECA, TSECB",
+        "imsplice: New keywords are ASECA, ASECB, CSECA, CSECB"
+      ],
+      "tiny_pixel_sample": {
+        "bounds_xy_half_open": [
+          1016,
+          4198,
+          1021,
+          4203
+        ],
+        "dtype": "torch.float32",
+        "values": [
+          [
+            165.05999755859375,
+            175.5399932861328,
+            180.77999877929688,
+            186.02000427246094,
+            193.8800048828125
+          ],
+          [
+            179.47000122070312,
+            175.5399932861328,
+            165.05999755859375,
+            166.3699951171875,
+            151.9600067138672
+          ],
+          [
+            175.5399932861328,
+            176.85000610351562,
+            165.05999755859375,
+            166.3699951171875,
+            159.82000732421875
+          ],
+          [
+            166.3699951171875,
+            167.67999267578125,
+            162.44000244140625,
+            183.39999389648438,
+            167.67999267578125
+          ],
+          [
+            166.3699951171875,
+            170.3000030517578,
+            174.22999572753906,
+            191.25999450683594,
+            196.5
+          ]
+        ],
+        "finite_count": 25,
+        "scope": "25 processed image pixels only; no separate DQ/ERR/weight/variance present in this file"
+      }
+    }
+  ],
+  "separate_error_dq_weight_variance_hdus_present": false,
+  "bunit_declared": false,
+  "science_or_calibration_validated": false,
+  "limits": [
+    "BUNIT absent; history describes ADU operations but electron/flux units are not certified.",
+    "No ERR/DQ/weight/variance extensions supplied in this processed file; bad-pixel and uncertainty support are unresolved.",
+    "Header photometric/color/extinction coefficients and calibration references are evidence, not an independently validated photometric response.",
+    "Per-CCD active DATASEC tested with current header TAN WCS; no independent astrometric catalog or distortion calibration validation.",
+    "Only tiny crop(s) read; no full-frame quality validation, fit, benchmark or environment installation."
+  ],
+  "exact_artifacts": [
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-13-megacam-full-headers.json",
+      "bytes": 3243249,
+      "sha256": "e2c0d44bd3a35677b34e20b84cc0d4c86f99416ef6536c7a2a8d17716d5b79c3"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-13-megacam-inspection.json",
+      "bytes": 134005,
+      "sha256": "6d0107c6e2c8f079bbeff1375ebae49f50cf70580a0609ad158bd6d85febd183"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-13-megacam-dry-run.txt",
+      "bytes": 2064,
+      "sha256": "5c44ab29d6d590bfbd055e8a8f1ef86be3a3fcbb429a48df85ca1afedfd1a192"
+    }
+  ]
+}

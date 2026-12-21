@@ -1,0 +1,320 @@
+{
+ "what": "anchored arm variants, seed 0. 'refit': chi2 scores from anchor-free refits (fold means); otherwise from the anchored fold fits themselves. Redshift scores never depend on it.",
+ "command": "run_sim_learned.py --n-atoms 130 --n-cluster 20 --rounds 8 --bb-snr 600 --bb-shape-error 0.6 --bb-size-modes 2 --bb-size-iters 3 --start deblended --arms learned_anchored --checkpoint DIR [--folds f] [--no-refit]",
+ "runs": {
+  "base_refit": {
+   "extra_args": "",
+   "cluster": {
+    "n": 20,
+    "median_dz": 0.16982695165022138,
+    "nmad": 0.20202966992399882,
+    "outlier_frac_0p15": 0.5,
+    "median_abs_dz": 0.16982695165022138
+   },
+   "cluster_scored": {
+    "n": 11,
+    "median_dz": 0.21134160539745372,
+    "nmad": 0.15146724839515835,
+    "outlier_frac_0p15": 0.6363636363636364,
+    "median_abs_dz": 0.21134160539745372
+   },
+   "galaxies": {
+    "n": 127,
+    "median_dz": 0.0016810298682178753,
+    "nmad": 0.07840670999997498,
+    "outlier_frac_0p15": 0.23622047244094488,
+    "median_abs_dz": 0.051203571507726406
+   },
+   "galaxies_scored": {
+    "n": 64,
+    "median_dz": 0.00542475462069744,
+    "nmad": 0.10685825174727563,
+    "outlier_frac_0p15": 0.234375,
+    "median_abs_dz": 0.07207490337736115
+   },
+   "galaxies_unknown": {
+    "n": 63,
+    "median_dz": -0.001981667796238428,
+    "nmad": 0.0674325037707672,
+    "outlier_frac_0p15": 0.23809523809523808,
+    "median_abs_dz": 0.047464268477991574
+   },
+   "stars_median_z": 0.03357539820243729,
+   "train_chi2": 59354.47164620776,
+   "train_chi2_split": {
+    "broadband": 13655.14495137415,
+    "spherex": 44304.72812742382
+   },
+   "heldout_chi2": {
+    "f200w": 1419108.6605525436,
+    "spherex": 58846.613961240975,
+    "total": 1477955.2745137848,
+    "f200w_ln_flux_ratio_median": -0.006247012880183383,
+    "f200w_ln_flux_ratio_nmad": 0.08425936931870315,
+    "f200w_n_ratio": 129.0
+   },
+   "old_template_peak_um": [
+    1.5959575087397457,
+    1.3681908500204993
+   ],
+   "dust_colour_vs_hand": [
+    [
+     0.04899148465237938,
+     -0.06785679960371335,
+     0.17873896121546448,
+     3.4224317166153695e-05
+    ],
+    [
+     0.3350880449394575,
+     0.0003997661017566407,
+     0.22522467463496681,
+     0.17732378044110678
+    ]
+   ],
+   "refit": true
+  },
+  "base": {
+   "extra_args": "",
+   "cluster": {
+    "n": 20,
+    "median_dz": 0.16982695165022138,
+    "nmad": 0.20202966992399882,
+    "outlier_frac_0p15": 0.5,
+    "median_abs_dz": 0.16982695165022138
+   },
+   "cluster_scored": {
+    "n": 11,
+    "median_dz": 0.21134160539745372,
+    "nmad": 0.15146724839515835,
+    "outlier_frac_0p15": 0.6363636363636364,
+    "median_abs_dz": 0.21134160539745372
+   },
+   "galaxies": {
+    "n": 127,
+    "median_dz": 0.0016810298682178753,
+    "nmad": 0.07840670999997498,
+    "outlier_frac_0p15": 0.23622047244094488,
+    "median_abs_dz": 0.051203571507726406
+   },
+   "galaxies_scored": {
+    "n": 64,
+    "median_dz": 0.00542475462069744,
+    "nmad": 0.10685825174727563,
+    "outlier_frac_0p15": 0.234375,
+    "median_abs_dz": 0.07207490337736115
+   },
+   "galaxies_unknown": {
+    "n": 63,
+    "median_dz": -0.001981667796238428,
+    "nmad": 0.0674325037707672,
+    "outlier_frac_0p15": 0.23809523809523808,
+    "median_abs_dz": 0.047464268477991574
+   },
+   "stars_median_z": 0.03357539820243729,
+   "train_chi2": 42110.67549588438,
+   "train_chi2_split": {
+    "broadband": 10530.691067377607,
+    "spherex": 29116.492736068052
+   },
+   "heldout_chi2": {
+    "f200w": 1349922.7756804097,
+    "spherex": 24370.23594343017,
+    "total": 1374293.0116238398,
+    "f200w_ln_flux_ratio_median": -0.005522273149146633,
+    "f200w_ln_flux_ratio_nmad": 0.07964554196954979,
+    "f200w_n_ratio": 129.0
+   },
+   "old_template_peak_um": [
+    1.5959575087397457,
+    1.3681908500204993
+   ],
+   "dust_colour_vs_hand": [
+    [
+     0.04899148465237938,
+     -0.06785679960371335,
+     0.17873896121546448,
+     3.4224317166153695e-05
+    ],
+    [
+     0.3350880449394575,
+     0.0003997661017566407,
+     0.22522467463496681,
+     0.17732378044110678
+    ]
+   ],
+   "refit": false
+  },
+  "anchor_dust": {
+   "extra_args": "--anchor-dust",
+   "cluster": {
+    "n": 20,
+    "median_dz": 0.06717620703218344,
+    "nmad": 0.1553223130926716,
+    "outlier_frac_0p15": 0.4,
+    "median_abs_dz": 0.08620372167820806
+   },
+   "cluster_scored": {
+    "n": 11,
+    "median_dz": 0.12332158937789083,
+    "nmad": 0.1853305315526659,
+    "outlier_frac_0p15": 0.45454545454545453,
+    "median_abs_dz": 0.12332158937789083
+   },
+   "galaxies": {
+    "n": 127,
+    "median_dz": 0.00035716112593874987,
+    "nmad": 0.029334508195285616,
+    "outlier_frac_0p15": 0.15748031496062992,
+    "median_abs_dz": 0.020143015837449353
+   },
+   "galaxies_scored": {
+    "n": 64,
+    "median_dz": 0.0025688747699712704,
+    "nmad": 0.04428630919792242,
+    "outlier_frac_0p15": 0.15625,
+    "median_abs_dz": 0.027982982599585843
+   },
+   "galaxies_unknown": {
+    "n": 63,
+    "median_dz": -0.0037195125945146787,
+    "nmad": 0.02715242860441459,
+    "outlier_frac_0p15": 0.15873015873015872,
+    "median_abs_dz": 0.01645831475108194
+   },
+   "stars_median_z": -0.005387821601565019,
+   "train_chi2": 34357.37753468636,
+   "train_chi2_split": {
+    "broadband": 9083.46288436876,
+    "spherex": 25463.333997212423
+   },
+   "heldout_chi2": {
+    "f200w": 1150072.927733168,
+    "spherex": 27582.881737405736,
+    "total": 1177655.8094705737,
+    "f200w_ln_flux_ratio_median": -0.0030766047979026313,
+    "f200w_ln_flux_ratio_nmad": 0.07561859394073966,
+    "f200w_n_ratio": 129.0
+   },
+   "old_template_peak_um": [
+    1.494881532155497,
+    0.835114459303928
+   ],
+   "dust_colour_vs_hand": [
+    [
+     0.43535739864024126,
+     0.008603808674551851,
+     0.07870125526944201,
+     0.3259679298733425
+    ],
+    [
+     0.7185117833377453,
+     0.11796076974567,
+     0.37388002561223405,
+     0.20778168253344137
+    ]
+   ],
+   "refit": false
+  },
+  "anchors_only_every_round": {
+   "extra_args": "--anchor-warmup 8",
+   "cluster": {
+    "n": 20,
+    "median_dz": 0.1744148555039607,
+    "nmad": 0.17396507466690456,
+    "outlier_frac_0p15": 0.55,
+    "median_abs_dz": 0.1744148555039607
+   },
+   "cluster_scored": {
+    "n": 11,
+    "median_dz": 0.19401617712494312,
+    "nmad": 0.14723160308324826,
+    "outlier_frac_0p15": 0.5454545454545454,
+    "median_abs_dz": 0.19401617712494312
+   },
+   "galaxies": {
+    "n": 127,
+    "median_dz": 0.0025890853239206413,
+    "nmad": 0.10972116952355636,
+    "outlier_frac_0p15": 0.2204724409448819,
+    "median_abs_dz": 0.07441501075236415
+   },
+   "galaxies_scored": {
+    "n": 64,
+    "median_dz": 0.012440752596238967,
+    "nmad": 0.1190171128485571,
+    "outlier_frac_0p15": 0.234375,
+    "median_abs_dz": 0.08122576381112429
+   },
+   "galaxies_unknown": {
+    "n": 63,
+    "median_dz": -0.0018012024672701807,
+    "nmad": 0.09135327817330968,
+    "outlier_frac_0p15": 0.20634920634920634,
+    "median_abs_dz": 0.0634181444430625
+   },
+   "stars_median_z": 0.015747134086833297,
+   "train_chi2": 335178.2963191922,
+   "train_chi2_split": {
+    "broadband": 385014.85341069277,
+    "spherex": 136519.94049322442
+   },
+   "heldout_chi2": {
+    "f200w": 4384923.632367659,
+    "spherex": 41688.3314394537,
+    "total": 4426611.9638071135,
+    "f200w_ln_flux_ratio_median": -0.0032649756617995056,
+    "f200w_ln_flux_ratio_nmad": 0.13431775539120044,
+    "f200w_n_ratio": 129.0
+   },
+   "old_template_peak_um": [
+    1.73225276403245,
+    0.824148913680495
+   ],
+   "dust_colour_vs_hand": [
+    [
+     -0.13087513027767486,
+     -0.08847081936541198,
+     0.13547675259403347,
+     -0.07126463171221772
+    ],
+    [
+     0.14603097459738867,
+     0.07291448151430958,
+     0.02757640858226562,
+     0.22624226557652657
+    ]
+   ],
+   "refit": false
+  }
+ },
+ "truth": {
+  "train_chi2": 22891.23004103775,
+  "heldout_chi2": {
+   "f200w": 117.57896157287612,
+   "spherex": 368.7719034702985,
+   "total": 486.3508650431747,
+   "f200w_ln_flux_ratio_median": 0.00019427394516765645,
+   "f200w_ln_flux_ratio_nmad": 0.0019419602049642083,
+   "f200w_n_ratio": 129
+  },
+  "old_template_peak_um": 1.6001820223702596,
+  "dust_colour_vs_hand": [
+   1.0657250417082709,
+   -0.055255742406006496,
+   -0.06289906754024353,
+   -0.035277279584604644
+  ]
+ },
+ "anchor_gauge_10_unscored": {
+  "extra_args": "--anchor-gauge 10",
+  "note": "reached the 2-hour job limit in the refits; training chi2 after round 7 vs the base run",
+  "fold0": [
+   40590.6,
+   40479.7
+  ],
+  "fold1": [
+   45605.2,
+   45692.3
+  ]
+ }
+}

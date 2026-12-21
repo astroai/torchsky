@@ -1,0 +1,442 @@
+{
+ "what": "baseline anchored arm, seed 0: conditional redshift profiles of each fold's anchored fit under three dust treatments (tau grid {0, 0.3, 0.7, 1.2} as in the sweep; fine tau 0-2 step 0.05; dust-free tau = 0). dchi2 = exact training-chi2 change when the atom alone moves (w >= 0 re-solved, others held), relative to its fitted state.",
+ "folds": [
+  {
+   "fold": 0,
+   "cluster_free": [
+    {
+     "atom": 0,
+     "z_true": 0.392,
+     "z_fit": 1.321,
+     "dchi2_truth_grid": 339.9,
+     "dchi2_truth_fine": 338.1,
+     "best_tau_at_truth": 1.1500000000000001,
+     "dchi2_truth_dustfree": 8684.5,
+     "dustfree_argmin_z": 0.48
+    },
+    {
+     "atom": 1,
+     "z_true": 0.3914,
+     "z_fit": 0.803,
+     "dchi2_truth_grid": 1274.1,
+     "dchi2_truth_fine": 1247.6,
+     "best_tau_at_truth": 1.3,
+     "dchi2_truth_dustfree": 40842.5,
+     "dustfree_argmin_z": 0.5
+    },
+    {
+     "atom": 2,
+     "z_true": 0.3849,
+     "z_fit": 0.819,
+     "dchi2_truth_grid": 230.5,
+     "dchi2_truth_fine": 198.3,
+     "best_tau_at_truth": 1.5,
+     "dchi2_truth_dustfree": 11035.5,
+     "dustfree_argmin_z": 0.48
+    },
+    {
+     "atom": 3,
+     "z_true": 0.3995,
+     "z_fit": 1.1609,
+     "dchi2_truth_grid": 271.7,
+     "dchi2_truth_fine": 269.8,
+     "best_tau_at_truth": 0.6000000000000001,
+     "dchi2_truth_dustfree": 2344.1,
+     "dustfree_argmin_z": 0.58
+    },
+    {
+     "atom": 4,
+     "z_true": 0.3899,
+     "z_fit": 0.2767,
+     "dchi2_truth_grid": 565.8,
+     "dchi2_truth_fine": 555.9,
+     "best_tau_at_truth": 1.05,
+     "dchi2_truth_dustfree": 6773.1,
+     "dustfree_argmin_z": 0.48
+    },
+    {
+     "atom": 5,
+     "z_true": 0.3997,
+     "z_fit": 0.7574,
+     "dchi2_truth_grid": 3663.0,
+     "dchi2_truth_fine": 3463.9,
+     "best_tau_at_truth": 1.4000000000000001,
+     "dchi2_truth_dustfree": 71945.4,
+     "dustfree_argmin_z": 0.5599999999999999
+    },
+    {
+     "atom": 8,
+     "z_true": 0.4004,
+     "z_fit": 0.5861,
+     "dchi2_truth_grid": 1030.6,
+     "dchi2_truth_fine": 916.7,
+     "best_tau_at_truth": 1.35,
+     "dchi2_truth_dustfree": 106267.7,
+     "dustfree_argmin_z": 0.5599999999999999
+    },
+    {
+     "atom": 9,
+     "z_true": 0.3857,
+     "z_fit": 1.1252,
+     "dchi2_truth_grid": 4035.9,
+     "dchi2_truth_fine": 3542.3,
+     "best_tau_at_truth": 1.0,
+     "dchi2_truth_dustfree": 101829.9,
+     "dustfree_argmin_z": 0.5599999999999999
+    },
+    {
+     "atom": 15,
+     "z_true": 0.3936,
+     "z_fit": 0.4477,
+     "dchi2_truth_grid": 2097.1,
+     "dchi2_truth_fine": 2097.1,
+     "best_tau_at_truth": 1.2000000000000002,
+     "dchi2_truth_dustfree": 173588.1,
+     "dustfree_argmin_z": 0.5
+    },
+    {
+     "atom": 16,
+     "z_true": 0.3944,
+     "z_fit": 1.3835,
+     "dchi2_truth_grid": 975.5,
+     "dchi2_truth_fine": 966.9,
+     "best_tau_at_truth": 1.1,
+     "dchi2_truth_dustfree": 15968.5,
+     "dustfree_argmin_z": 0.5
+    },
+    {
+     "atom": 17,
+     "z_true": 0.386,
+     "z_fit": 0.673,
+     "dchi2_truth_grid": 3969.6,
+     "dchi2_truth_fine": 3969.6,
+     "best_tau_at_truth": 1.2000000000000002,
+     "dchi2_truth_dustfree": 137880.2,
+     "dustfree_argmin_z": 0.5
+    },
+    {
+     "atom": 18,
+     "z_true": 0.3824,
+     "z_fit": 0.4627,
+     "dchi2_truth_grid": 1752.8,
+     "dchi2_truth_fine": 1697.6,
+     "best_tau_at_truth": 1.05,
+     "dchi2_truth_dustfree": 52512.1,
+     "dustfree_argmin_z": 0.48
+    },
+    {
+     "atom": 19,
+     "z_true": 0.3829,
+     "z_fit": 0.6751,
+     "dchi2_truth_grid": 186.6,
+     "dchi2_truth_fine": 184.6,
+     "best_tau_at_truth": 1.25,
+     "dchi2_truth_dustfree": 9003.3,
+     "dustfree_argmin_z": 0.5599999999999999
+    }
+   ],
+   "summary": {
+    "cluster": {
+     "n_free": 13,
+     "outliers": 9,
+     "grid": {
+      "dchi2_at_truth_median": 1030.6,
+      "argmin_outlier_frac": 0.692,
+      "argmin_median_dz": 0.2122
+     },
+     "fine": {
+      "dchi2_at_truth_median": 966.9,
+      "argmin_outlier_frac": 0.692,
+      "argmin_median_dz": 0.2574
+     },
+     "dustfree": {
+      "dchi2_at_truth_median": 40842.5,
+      "argmin_outlier_frac": 0.0,
+      "argmin_median_dz": 0.0781
+     }
+    },
+    "field": {
+     "n_free": 82,
+     "outliers": 13,
+     "grid": {
+      "dchi2_at_truth_median": 820.7,
+      "argmin_outlier_frac": 0.195,
+      "argmin_median_dz": 0.0009
+     },
+     "fine": {
+      "dchi2_at_truth_median": 347.8,
+      "argmin_outlier_frac": 0.159,
+      "argmin_median_dz": 0.0013
+     },
+     "dustfree": {
+      "dchi2_at_truth_median": 8868.2,
+      "argmin_outlier_frac": 0.28,
+      "argmin_median_dz": 0.0115
+     }
+    }
+   }
+  },
+  {
+   "fold": 1,
+   "cluster_free": [
+    {
+     "atom": 0,
+     "z_true": 0.392,
+     "z_fit": 0.4258,
+     "dchi2_truth_grid": 557.6,
+     "dchi2_truth_fine": 94.4,
+     "best_tau_at_truth": 1.3,
+     "dchi2_truth_dustfree": 46637.2,
+     "dustfree_argmin_z": 0.5599999999999999
+    },
+    {
+     "atom": 1,
+     "z_true": 0.3914,
+     "z_fit": 0.4436,
+     "dchi2_truth_grid": 2683.7,
+     "dchi2_truth_fine": 67.9,
+     "best_tau_at_truth": 1.35,
+     "dchi2_truth_dustfree": 178388.3,
+     "dustfree_argmin_z": 0.5599999999999999
+    },
+    {
+     "atom": 3,
+     "z_true": 0.3995,
+     "z_fit": 0.8167,
+     "dchi2_truth_grid": 276.0,
+     "dchi2_truth_fine": 17.9,
+     "best_tau_at_truth": 1.4000000000000001,
+     "dchi2_truth_dustfree": 9081.7,
+     "dustfree_argmin_z": 0.5599999999999999
+    },
+    {
+     "atom": 4,
+     "z_true": 0.3899,
+     "z_fit": 0.4789,
+     "dchi2_truth_grid": 879.6,
+     "dchi2_truth_fine": 83.7,
+     "best_tau_at_truth": 1.4000000000000001,
+     "dchi2_truth_dustfree": 30418.4,
+     "dustfree_argmin_z": 0.5599999999999999
+    },
+    {
+     "atom": 5,
+     "z_true": 0.3997,
+     "z_fit": 0.9661,
+     "dchi2_truth_grid": 5625.0,
+     "dchi2_truth_fine": 1312.6,
+     "best_tau_at_truth": 1.4000000000000001,
+     "dchi2_truth_dustfree": 205632.9,
+     "dustfree_argmin_z": 0.5599999999999999
+    },
+    {
+     "atom": 6,
+     "z_true": 0.3865,
+     "z_fit": 0.5511,
+     "dchi2_truth_grid": 2424.8,
+     "dchi2_truth_fine": 663.8,
+     "best_tau_at_truth": 1.4500000000000002,
+     "dchi2_truth_dustfree": 49120.6,
+     "dustfree_argmin_z": 0.5599999999999999
+    },
+    {
+     "atom": 7,
+     "z_true": 0.3877,
+     "z_fit": 0.5593,
+     "dchi2_truth_grid": 1713.7,
+     "dchi2_truth_fine": 700.6,
+     "best_tau_at_truth": 1.35,
+     "dchi2_truth_dustfree": 50772.0,
+     "dustfree_argmin_z": 0.5599999999999999
+    },
+    {
+     "atom": 8,
+     "z_true": 0.4004,
+     "z_fit": 0.9136,
+     "dchi2_truth_grid": 7352.1,
+     "dchi2_truth_fine": 2253.1,
+     "best_tau_at_truth": 1.4000000000000001,
+     "dchi2_truth_dustfree": 297369.0,
+     "dustfree_argmin_z": 0.54
+    },
+    {
+     "atom": 10,
+     "z_true": 0.3917,
+     "z_fit": 0.9757,
+     "dchi2_truth_grid": 5519.3,
+     "dchi2_truth_fine": 275.7,
+     "best_tau_at_truth": 1.4000000000000001,
+     "dchi2_truth_dustfree": 182515.7,
+     "dustfree_argmin_z": 0.5599999999999999
+    },
+    {
+     "atom": 11,
+     "z_true": 0.3886,
+     "z_fit": 0.8192,
+     "dchi2_truth_grid": 4782.2,
+     "dchi2_truth_fine": 4693.7,
+     "best_tau_at_truth": 1.3,
+     "dchi2_truth_dustfree": 19526.2,
+     "dustfree_argmin_z": 0.5599999999999999
+    },
+    {
+     "atom": 12,
+     "z_true": 0.3867,
+     "z_fit": 0.4077,
+     "dchi2_truth_grid": 702.1,
+     "dchi2_truth_fine": 51.8,
+     "best_tau_at_truth": 1.4000000000000001,
+     "dchi2_truth_dustfree": 28151.3,
+     "dustfree_argmin_z": 0.5599999999999999
+    },
+    {
+     "atom": 13,
+     "z_true": 0.3986,
+     "z_fit": 0.9657,
+     "dchi2_truth_grid": 1737.8,
+     "dchi2_truth_fine": 458.4,
+     "best_tau_at_truth": 1.3,
+     "dchi2_truth_dustfree": 162074.2,
+     "dustfree_argmin_z": 0.5599999999999999
+    },
+    {
+     "atom": 14,
+     "z_true": 0.386,
+     "z_fit": 0.3634,
+     "dchi2_truth_grid": 785.3,
+     "dchi2_truth_fine": 51.1,
+     "best_tau_at_truth": 1.0,
+     "dchi2_truth_dustfree": 21155.9,
+     "dustfree_argmin_z": 0.48
+    },
+    {
+     "atom": 15,
+     "z_true": 0.3936,
+     "z_fit": 0.4809,
+     "dchi2_truth_grid": 16186.3,
+     "dchi2_truth_fine": 1106.5,
+     "best_tau_at_truth": 1.35,
+     "dchi2_truth_dustfree": 768837.7,
+     "dustfree_argmin_z": 0.54
+    },
+    {
+     "atom": 16,
+     "z_true": 0.3944,
+     "z_fit": 0.8281,
+     "dchi2_truth_grid": 1373.6,
+     "dchi2_truth_fine": 169.5,
+     "best_tau_at_truth": 1.35,
+     "dchi2_truth_dustfree": 62905.7,
+     "dustfree_argmin_z": 0.5599999999999999
+    },
+    {
+     "atom": 18,
+     "z_true": 0.3824,
+     "z_fit": 0.4736,
+     "dchi2_truth_grid": 6165.8,
+     "dchi2_truth_fine": 507.0,
+     "best_tau_at_truth": 1.4000000000000001,
+     "dchi2_truth_dustfree": 184824.2,
+     "dustfree_argmin_z": 0.54
+    }
+   ],
+   "summary": {
+    "cluster": {
+     "n_free": 16,
+     "outliers": 7,
+     "grid": {
+      "dchi2_at_truth_median": 2081.3,
+      "argmin_outlier_frac": 0.438,
+      "argmin_median_dz": 0.1246
+     },
+     "fine": {
+      "dchi2_at_truth_median": 367.1,
+      "argmin_outlier_frac": 0.438,
+      "argmin_median_dz": 0.1246
+     },
+     "dustfree": {
+      "dchi2_at_truth_median": 56838.9,
+      "argmin_outlier_frac": 0.0,
+      "argmin_median_dz": 0.1197
+     }
+    },
+    "field": {
+     "n_free": 79,
+     "outliers": 18,
+     "grid": {
+      "dchi2_at_truth_median": 2477.3,
+      "argmin_outlier_frac": 0.253,
+      "argmin_median_dz": 0.0015
+     },
+     "fine": {
+      "dchi2_at_truth_median": 947.8,
+      "argmin_outlier_frac": 0.215,
+      "argmin_median_dz": 0.0002
+     },
+     "dustfree": {
+      "dchi2_at_truth_median": 17201.4,
+      "argmin_outlier_frac": 0.253,
+      "argmin_median_dz": 0.0375
+     }
+    }
+   }
+  }
+ ],
+ "fold0_field_tau_by_true_tau": {
+  "0.0": {
+   "n": 24,
+   "fitted_median": 0.0
+  },
+  "0.3": {
+   "n": 22,
+   "fitted_median": 0.503
+  },
+  "0.7": {
+   "n": 31,
+   "fitted_median": 0.79
+  }
+ },
+ "fold0_cluster_fitted_tau": [
+  0.401,
+  1.131,
+  1.162,
+  0.308,
+  1.21,
+  1.172,
+  0.641,
+  1.215,
+  0.717,
+  0.339,
+  1.22,
+  0.444,
+  1.498,
+  1.074,
+  0.242,
+  1.093,
+  0.274,
+  1.12,
+  1.167,
+  1.251
+ ],
+ "template_dust_colour_vs_hand": {
+  "what": "weighted LS slope of each template's log-density change (vs the hand start) on -a(lambda_rest), in tau units; > 0 = redder",
+  "truth": [
+   1.066,
+   -0.055,
+   -0.063,
+   -0.035
+  ],
+  "fold0": [
+   0.049,
+   -0.068,
+   0.179,
+   0.0
+  ],
+  "fold1": [
+   0.335,
+   0.0,
+   0.225,
+   0.177
+  ]
+ }
+}

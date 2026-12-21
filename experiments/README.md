@@ -29,9 +29,25 @@ side. The `run_*.sh` launchers are for CANFAR and expect data under `/arc`.
 Tests that need local sample data look for it at the author's paths; most skip
 without it.
 
-Comments that cite `ROADMAP_AND_HANDOFF.md` or `psf_handoff_20261214` refer to
-working notes that are not in this repository.
+Working notes and results:
+
+- `ROADMAP_AND_HANDOFF.md`: status, runs, findings and next steps. Start here.
+- `TORCHSKY_MERGE_ROADMAP.md`: how the solver and torchsky were to be joined.
+- `psf_handoff_20261214/`: PSF programme notes.
+- `results_20261220/`: simulated coverage and learned-spectra results (seed 0).
+
+They were written in a private repository before December 2026's move here, so
+they mention local paths, links outside this repository and rules about keeping
+work private. Those rules no longer apply. The results are preliminary and
+unpublished.
 
 ```bash
 PYTHONNOUSERSITE=1 OMP_NUM_THREADS=2 pixi run -e test -- pytest -n 2 -q experiments/onesky_v7
 ```
+
+## `cosmos`
+
+Notes from October 2026 on COSMOS archive data: HST, JWST, MegaCam and Subaru
+candidates, native file inspections, noise and quality audits, and a first
+native ACS fit (`first_acs_native_fit.py`). The JSON files record the local
+paths they were made with. Links to harness files point to `torchsky-harness`.
