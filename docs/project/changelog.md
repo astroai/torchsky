@@ -37,6 +37,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `torchsky.map.exposure_fit` (private setting `sky_groups`, off by
+  default): with `sky_groups: instrument` every instrument but the reference
+  (`gauge_ref_inst`) sees the shared items through its own departures, a
+  displacement and a log-flux offset per item, each under a Cauchy prior
+  (`group_pos_scale`, `group_flux_scale`). A joint fit can then follow an
+  instrument where it disagrees with the others (a star that moved between
+  epochs, a changed flux, a calibration one instrument gets wrong) instead
+  of forcing a compromise into the shared sky. The report and the end-of-fit
+  log give the departures per group; saved fits keep them.
 - `torchsky.experimental.scene_fit` (experimental): one sky of points and
   Gaussians with proper motions and per-band fluxes fitted jointly to
   exposures that each bring their own projection (`AffineProjection`,

@@ -73,6 +73,24 @@ def resolve_instrument_options(cfg, n_inst, log=None):
         cfg.gauge_ref_inst = -1
 
 
+def exposure_groups(inst, n_inst, cfg, sky):
+    """Group of every exposure for the item sky's group departures (ItemSky.n_groups > 1): the reference instrument
+    (--gauge-ref-inst) is group 0 and the others follow in their index order. A host list; all zeros with one group."""
+    inst = [int(i) for i in np.asarray(inst).tolist()]
+    n_groups = int(getattr(sky, "n_groups", 1))
+    if n_groups == 1:
+        return [0] * len(inst)
+    ref = int(getattr(cfg, "gauge_ref_inst", -1))
+    if n_groups != n_inst or not 0 <= ref < n_inst:
+        raise SystemExit(
+            f"sky groups by instrument need one group per instrument ({n_inst}, the sky has {n_groups}) and an explicit reference "
+            f"instrument (--gauge-ref-inst, now {ref})"
+        )
+    order = [ref] + [i for i in range(n_inst) if i != ref]
+    rank = {i: g for g, i in enumerate(order)}
+    return [rank[i] for i in inst]
+
+
 class FieldOperator(nn.Module):
     # registered buffers (declared for the type checker; nn.Module.__getattr__ is typed Tensor | Module)
     e_filt: torch.Tensor
@@ -162,6 +180,7 @@ class FieldOperator(nn.Module):
             cfg, n_inst
         )  # no-op when the command line (or a test) already did it
         self.n_det, self.n_inst, self.n_chan = n_det, n_inst, n_chan
+        self.e_group_host = exposure_groups(meta["inst"], n_inst, cfg, sky)
         # render pitch per channel: --render-pitch, or (0) the largest sky_pitch / k at or below (channel pixel) / --render-os-pix
         self.levels_ch, self.os_ch, self.render_pitch_ch = [], [], []
         for c in range(n_chan):
@@ -884,7 +903,32 @@ class FieldOperator(nn.Module):
         self, items, P, view=None, detach_sky=False, jitter=False, region_px=None
     ):
         """Batched overlap-add FFT render of several patches: items = list of (eid, pix). Patches are grouped by channel (same level grids);
-        one fixed window per level and group, one grouped kernel evaluation, one batched FFT per level. Returns a list of dicts S, m."""
+        one fixed window per level and group, one grouped kernel evaluation, one batched FFT per level. Returns a list of dicts S, m.
+        With exposure groups on the sky (ItemSky.n_groups > 1), the patches of each group are rendered from that group's view of the
+        items."""
+        if self.sky.n_groups == 1:
+            return self._render_batch_view(
+                items, P, view, detach_sky, jitter, region_px
+            )
+        by_group: dict[int, list[int]] = {}
+        for k, (e, _) in enumerate(items):
+            by_group.setdefault(self.e_group_host[int(e)], []).append(k)
+        outs: list[dict[str, torch.Tensor] | None] = [None] * len(items)
+        try:
+            for g, ks in sorted(by_group.items()):
+                self.sky.group = g
+                sub = self._render_batch_view(
+                    [items[k] for k in ks], P, view, detach_sky, jitter, region_px
+                )
+                for k, o in zip(ks, sub):
+                    outs[k] = o
+        finally:
+            self.sky.group = 0
+        return outs
+
+    def _render_batch_view(
+        self, items, P, view=None, detach_sky=False, jitter=False, region_px=None
+    ):
         split = None
         if getattr(self.cfg, "direct_compact", 0):
             # direct path (off by default): compact items are read by the fine kernel levels at exact positions, not through the sky grid

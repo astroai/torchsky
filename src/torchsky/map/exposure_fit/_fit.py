@@ -748,6 +748,7 @@ def fit(model, exps, cfg, log=print, history=None, ts=None):
             with only_grad(model, skyp):
                 items = pool.draw(cfg.batch_patches, rng)
                 loss, _, _ = batch_loss(model, exps, items, P_sky, cfg, pool.mean_valid)
+                loss = loss + group_prior_per_pixel(model, cfg, len(tr))
                 opt_sky.zero_grad()
                 loss.backward()
                 opt_sky.step()
@@ -759,6 +760,8 @@ def fit(model, exps, cfg, log=print, history=None, ts=None):
             eids = batch_eids(exps, items, dev)
             pri = model.priors(eids) / cfg.prior_pixels
             tot = loss + pri
+            if not frozen:
+                tot = tot + group_prior_per_pixel(model, cfg, len(tr))
             opt_op.zero_grad()
             opt_nuis.zero_grad()
             opt_sky.zero_grad()
@@ -914,6 +917,10 @@ def fit(model, exps, cfg, log=print, history=None, ts=None):
         f"fit done: {step} steps in {rec['seconds']:.1f} s ({rec['s_per_step']:.3f} s/step); tau {model.tau.table()}"
         + (f"; per tile {ts.stats}" if ts.multi else "")
     )
+    if getattr(model.sky, "n_groups", 1) > 1:
+        log(
+            f"sky group departures (group: rms, max, counts): {model.sky.group_departures()}"
+        )
     return rec
 
 
@@ -1440,6 +1447,25 @@ def adopt_sky(src, exps, fset, cfg, half, dev):
     return sky, N
 
 
+def sky_group_count(exps, cfg):
+    """Number of item-sky groups: one per instrument with --internal sky_groups:instrument, else one."""
+    mode = str(getattr(cfg, "sky_groups", "off"))
+    if mode == "off":
+        return 1
+    if mode != "instrument":
+        raise ValueError(f"sky_groups must be 'off' or 'instrument', got {mode!r}")
+    return max(int(e.inst) for e in exps) + 1
+
+
+def group_prior_per_pixel(model, cfg, n_train):
+    """The item sky's group prior on the scale of the loss (mean negative log-likelihood per training pixel), or 0.0 with one group."""
+    sky = model.sky
+    if getattr(sky, "n_groups", 1) == 1:
+        return 0.0
+    gp = sky.group_prior(cfg.group_pos_scale, cfg.group_flux_scale)
+    return gp / (cfg.prior_pixels * max(int(n_train), 1))
+
+
 def make_sky(exps, fset, cfg, half, dev, basis=None):
     from ._exposures import splat_coadd, untrained_filters
     from ._items import ItemSky, RBFBasis, spectral_init
@@ -1467,6 +1493,7 @@ def make_sky(exps, fset, cfg, half, dev, basis=None):
         n_levels=cfg.item_levels,
         n_views=1,
         seed=cfg.seed,
+        n_groups=sky_group_count(exps, cfg),
     )
     if int(getattr(cfg, "item_latents", 0) or 0) > 0:
         # made with the global random state put back: the rest of the model starts as it does without latents

@@ -491,7 +491,14 @@ class ItemSky(nn.Module):
     zero outside). Items wider than ~2.8 pitches are rasterised on coarser grids with the covariance left after a fixed Gaussian cascade
     (PyramidPlan), so the cost per item does not grow with its size; each item's patch is sheared (a box in its decorrelated coordinates), so
     the cost grows with the item's area rather than its larger width squared (F40). The renderer reads coeffs() through a tent grid at the sky
-    pitch: what the items change is the parametrisation, not the renderer."""
+    pitch: what the items change is the parametrisation, not the renderer.
+
+    Groups (n_groups > 1, off by default): exposure groups (instruments) see the same items, except that group g > 0 may move item n by
+    dpos[g, n] [arcsec] and scale its flux by exp(dlf[g, n]); group 0, the reference, sees the shared items as they are (the gauge). The
+    renderer sets `group` before it reads the sky for a group's exposures. The cost of a departure is a Cauchy prior per component
+    (group_prior), so a few large departures that the data demand are cheap and many small ones are not: the joint sky can follow an
+    instrument where it disagrees with the others (a star that moved between epochs, a flux that changed, a calibration it gets wrong)
+    without that disagreement being forced into the shared items."""
 
     level: torch.Tensor  # buffer (n_items,): seeding lattice level of each item
 
@@ -507,6 +514,7 @@ class ItemSky(nn.Module):
         n_views=1,
         coef_min=None,
         seed=0,
+        n_groups=1,
     ):
         super().__init__()
         self._plan = None
@@ -535,6 +543,18 @@ class ItemSky(nn.Module):
         self.register_buffer(
             "level", torch.zeros(self.n_items, dtype=torch.long, device=dev)
         )
+        self.n_groups = int(n_groups)
+        if self.n_groups < 1:
+            raise ValueError("n_groups must be at least 1")
+        self.group = 0  # the exposure group whose view of the items the next reads return (0 = the reference)
+        if self.n_groups > 1:
+            # row 0 (the reference group) is never read; it is kept so that a group's row is its index
+            self.dpos = nn.Parameter(
+                torch.zeros(self.n_groups, self.n_items, 2, device=dev, dtype=dt)
+            )
+            self.dlf = nn.Parameter(
+                torch.zeros(self.n_groups, self.n_items, device=dev, dtype=dt)
+            )
         self.coef_min = coef_min
         self._cache = None
         self._mut = 0
@@ -550,11 +570,46 @@ class ItemSky(nn.Module):
     def n_fitted(self):
         """Fitted sky numbers (one view): items x (2 position + 2 width + 1 angle + K); with latents, items x (5 + 1 amplitude + d) and the
         weights of the shared decoder."""
+        extra = 3 * self.n_items * (self.n_groups - 1)
         if self.latent_d:
-            return self.n_items * (6 + self.latent_d) + sum(
-                p.numel() for p in self.dec.parameters()
+            return (
+                self.n_items * (6 + self.latent_d)
+                + sum(p.numel() for p in self.dec.parameters())
+                + extra
             )
-        return self.n_items * (5 + self.K)
+        return self.n_items * (5 + self.K) + extra
+
+    # ------------------------------------------------------------------ exposure groups
+    def item_pos(self, v):
+        """Item positions of view v as the current group sees them, (n_items, 2) [arcsec]."""
+        if self.n_groups > 1 and self.group > 0:
+            return self.pos[v] + self.dpos[self.group]
+        return self.pos[v]
+
+    def group_prior(self, pos_scale, flux_scale):
+        """Negative log of the Cauchy prior of every group departure (groups 1.. only): sum of log(1 + (d / scale)^2) over the position
+        components (scale pos_scale [arcsec]) and the log-flux offsets (scale flux_scale). Zero with one group."""
+        if self.n_groups == 1:
+            return self.pos.new_zeros(())
+        dp = self.dpos[1:] / float(pos_scale)
+        df = self.dlf[1:] / float(flux_scale)
+        return torch.log1p(dp * dp).sum() + torch.log1p(df * df).sum()
+
+    def group_departures(self):
+        """Per group 1..: rms and largest item departure in position [arcsec] and log flux (logged at the end of a fit)."""
+        out = {}
+        for g in range(1, self.n_groups):
+            r = self.dpos[g].detach().norm(dim=-1)
+            f = self.dlf[g].detach().abs()
+            out[g] = {
+                "pos_rms": float(r.pow(2).mean().sqrt()),
+                "pos_max": float(r.max()),
+                "pos_n_above_10mas": int((r > 0.01).sum()),
+                "logflux_rms": float(f.pow(2).mean().sqrt()),
+                "logflux_max": float(f.max()),
+                "logflux_n_above_0p05": int((f > 0.05).sum()),
+            }
+        return out
 
     # ------------------------------------------------------------------ spectral coefficients: free, or decoded from latents
     def enable_latents(self, d, templates=16, hidden=64, fit_steps=400, fit=True):
@@ -592,8 +647,13 @@ class ItemSky(nn.Module):
                 if idx is None
                 else (self.la[v][idx], self.z[v][idx])
             )
-            return la[:, None] + self.dec(z, self.basis.c)
-        return self.lc[v] if idx is None else self.lc[v][idx]
+            out = la[:, None] + self.dec(z, self.basis.c)
+        else:
+            out = self.lc[v] if idx is None else self.lc[v][idx]
+        if self.n_groups > 1 and self.group > 0:
+            d = self.dlf[self.group]
+            out = out + (d if idx is None else d[idx])[:, None]
+        return out
 
     def fit_latents(self):
         """Fit amplitude, latents and decoder to the free coefficients `lc` (the warm start). The amplitude is exact (log of the summed
@@ -698,6 +758,9 @@ class ItemSky(nn.Module):
         self.lw.data[:] = _to(lw0[:, None].repeat(1, 2), dev, dt)[None]
         self.ang.data[:] = _to(ang, dev, dt)[None]
         self.lc.data[:] = torch.log(c.clamp(min=1e-30))[None]
+        if self.n_groups > 1:
+            self.dpos.data.zero_()
+            self.dlf.data.zero_()
         self.level.copy_(lv.to(dev))
         self._mut += 1
         if self.latent_d:
@@ -712,16 +775,25 @@ class ItemSky(nn.Module):
             ("ang", self.ang, cfg.item_lr_angle),
             ("lc", self.lc, cfg.item_lr_coef),
         ]
-        if self.latent_d:
-            gs = gs[:3] + [
-                ("la", self.la, cfg.item_lr_coef),
-                ("z", self.z, float(getattr(cfg, "item_lr_latent", 0.02))),
-                (
-                    "dec",
-                    list(self.dec.parameters()),
-                    float(getattr(cfg, "item_lr_decoder", 1e-3)),
-                ),
+        if self.n_groups > 1:
+            gs = gs + [
+                ("dpos", self.dpos, cfg.item_lr_pos * p),
+                ("dlf", self.dlf, cfg.item_lr_coef),
             ]
+        if self.latent_d:
+            gs = (
+                gs[:3]
+                + gs[4:]
+                + [
+                    ("la", self.la, cfg.item_lr_coef),
+                    ("z", self.z, float(getattr(cfg, "item_lr_latent", 0.02))),
+                    (
+                        "dec",
+                        list(self.dec.parameters()),
+                        float(getattr(cfg, "item_lr_decoder", 1e-3)),
+                    ),
+                ]
+            )
         return [
             {
                 "params": t if isinstance(t, list) else [t],
@@ -778,6 +850,9 @@ class ItemSky(nn.Module):
         ps = [self.pos, self.lw, self.ang, self.lc]
         if self.latent_d:
             ps = ps[:3] + [self.la, self.z] + list(self.dec.parameters())
+        if self.n_groups > 1:
+            ps = ps + [self.dpos, self.dlf]
+            view = (view, self.group)
         # No content checksum: reading one back (float(t.sum())) waits for the device on every call. In-place updates of a parameter
         # (optimiser steps, copy_ under no_grad, load_state_dict) bump its version counter, and a swap of its storage changes data_ptr.
         # A write through .data bumps neither, so every such writer calls mark_modified() (or bumps _mut) after it.
@@ -814,7 +889,7 @@ class ItemSky(nn.Module):
         N, K = self.N, self.K
         pl = self.plan()
         pos, wid, ang, c = (
-            self.pos[v],
+            self.item_pos(v),
             self.widths(v),
             self.ang[v],
             torch.exp(self.log_coeffs(v)),
@@ -889,7 +964,7 @@ class ItemSky(nn.Module):
         width from the window are skipped. Gradients flow to positions, widths, angles and coefficients (first order).
         proj (Q, K): the items' coefficients are projected first (c @ proj^T) and the result is (Q, n, n): the caller's wavelength
         nodes instead of the K spectral coefficients, which is cheaper when Q < K."""
-        pos, wid = self.pos[v][idx], self.widths(v)[idx]
+        pos, wid = self.item_pos(v)[idx], self.widths(v)[idx]
         ang, c = self.ang[v][idx], torch.exp(self.log_coeffs(v, idx))
         if proj is not None:
             c = c @ proj.to(c.dtype).T

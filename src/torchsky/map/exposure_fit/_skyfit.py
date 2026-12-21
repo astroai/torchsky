@@ -440,6 +440,11 @@ class SkyFit(nn.Module):
                 n_levels=cfg.item_levels,
                 n_views=1,
                 seed=cfg.seed,
+                n_groups=(
+                    int(state["operator"]["sky.dpos"].shape[0])
+                    if "sky.dpos" in state["operator"]
+                    else 1
+                ),
             ).to(dev)
             if int(getattr(cfg, "item_latents", 0) or 0) > 0:
                 sky.enable_latents(
@@ -713,6 +718,11 @@ def _fit_exposures(
                 if "kernel_centroid_gauge" in rec
                 else {}
             ),  # only when the kernel-centroid gauge is on (internal setting)
+            **(
+                {"sky_group_departures": model.sky.group_departures()}
+                if getattr(model.sky, "n_groups", 1) > 1
+                else {}
+            ),  # only with sky groups (internal setting)
         }
     )
     chans = _names_by_index(exps, "chan_name", "channel")
