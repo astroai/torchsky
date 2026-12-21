@@ -31,8 +31,8 @@ without it.
 
 Working notes and results:
 
-- `onesky.md`: the formulation (version 7, 27 November 2026) and past experiments.
-- `ROADMAP_AND_HANDOFF.md`: status, runs, findings and next steps. Start here.
+- `onesky.md`: summary, formulation (version 7), history, lessons and past experiments. Start here.
+- `ROADMAP_AND_HANDOFF.md`: runs, findings and next steps in detail.
 - `TORCHSKY_MERGE_ROADMAP.md`: how the solver and torchsky were to be joined.
 - `psf_handoff_20261214/`: PSF programme notes.
 - `results_20261220/`: simulated coverage and learned-spectra results (seed 0).

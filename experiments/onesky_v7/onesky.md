@@ -5,7 +5,7 @@ Sébastien Fabbro, with Claude · started 22 November 2026 · working document, 
 **Purpose of this document.** It is the standalone reference for the "one sky" work: why we do it, what the model is, which approximations
 it makes, why each formulation was chosen over its alternatives, which data it is built on, and how it will be judged. It is written to be
 read cold, by a person or by another model, for checking and for brainstorming. Past experiments are in Appendix A and are cited from the main
-text by section. Section 12 lists the questions on which criticism is most wanted.
+text by section. Section 12 lists the questions on which criticism is most wanted, and section 13 holds the history and the lessons.
 
 **How to read the claims.** Every statement is one of three kinds, and the text says which:
 
@@ -30,7 +30,44 @@ nothing of it had been run when this version was written, on 27 November 2026; w
 made for discovery and for measuring extremely weak cosmological signals over any scale.
 The formulation of 22 to 24 November, which every fit in this document used, is appendix E. Sections 3 to 7 describe the code and
 that earlier formulation, in their own notation (appendix C); each says so at its head. The order of work is at the head of
-section 11. Earlier versions are not kept in this repository; what the last ones changed, and why, is in sections 2.0 and 2.16.
+section 11. Earlier versions are not kept in this repository; what each changed, and why, is in sections 2.0, 2.16 and 13.1.
+
+---
+
+## Summary
+
+*State of 21 December 2026. Sections 1 to 12 are the formulation as written on 27 November; section 13 is the history and the
+lessons. Runs since then are in [`ROADMAP_AND_HANDOFF.md`](ROADMAP_AND_HANDOFF.md), cited below as "roadmap".*
+
+**The idea.** There is one sky, and every exposure of every instrument is a different measurement of it. Fit one continuous sky and
+one response per exposure to the pixels of everything at once: nothing is resampled, nothing is coadded, and no catalogue enters
+the fit (sections 1 and 2).
+
+**The model.** The sky is a set of non-negative atoms of light with a place, a motion, a shape and a redshift. Their spectra are
+mixtures of a few rest-frame spectra shared by the whole sky. An instrument is a response function per datum and a distribution of
+the data. The expected signal is linear in the sky; the recorded number is not. Which atoms exist is decided by what the data gain
+from them, and weak signals are measured by a separate linear estimate that no threshold touches (sections 2.2 to 2.6 and 2.17).
+
+**What is shown on real data.**
+
+- On held-out JWST exposures of the cluster field the fits beat the official mosaic: reduced chi-square 1.14 to 1.19 in three seeds
+  against 1.64, at signal-to-noise 5 and above. On the crowded star field, with cosmic-ray hits set apart, it is 1.24 to 1.27
+  against 3.76 (appendices A.6, A.8 and A.13).
+- Starting the kernel from the official point-spread function, and leaving it free, is the largest single gain: 1.741 to 1.138 for
+  the same seed and time (A.8).
+- A few shared spectra lose nothing against free spectra, and gain 0.07 to 0.12 on held-out JWST (A.12).
+
+**What is not shown.**
+
+- *Deeper or sharper than a coaddition.* A sky fitted to HST alone holds nothing usable beyond HST's own resolution (A.7).
+- *Several instruments better than one.* The joint JWST and HST fit is 0.12 worse on JWST than JWST alone (A.12).
+- *Learned rest-frame spectra better than fixed ones.* They win in simulation and have not won on real data (section 13.2).
+- *Redshifts from the fit.* They fail on the cluster field in every arm, fixed spectra included, mostly because of the data:
+  sources SPHEREx does not detect, and blending in its 6-arcsecond pixels (section 13.2).
+
+**What comes next.** The rest-frame test moves to the north ecliptic pole deep field, which has about 50 times the SPHEREx depth of the
+cluster field and about 13,000 good spectroscopic redshifts within one degree (roadmap 5.15). JWST and HST imaging is a separate track (roadmap 5.13
+and 5.16). The dust zero point of learned spectra needs a fix that does not assume known dust (roadmap 6.3).
 
 ---
 
@@ -2259,7 +2296,7 @@ bed is one full detector footprint of each instrument in the fit. Each line says
 
 | # | Question | Test bed | Measure | What it tells about the target; if it fails |
 |---|---|---|---|---|
-| 0a | Why do LMC observations 1, 4 and 104 not fit? | saved residuals. At F277W alone their median bright-pixel $\chi^2/N$ is 1,371, 2,167 and 593, against 30, 39 and 29 for observations 3, 6 and 103 (*measured from the saved file, 26 Nov*). Astra reports that the first group has short exposures in another readout mode (21.5 s against 96.6 s; from the programme file, *not checked by us*) | the same stars in short and deep exposures: cores, wings, flags, usable ramp groups | whether saturation and ramps must be modelled (F7) before any wide field with mixed depths. **Done 27 November (appendix A.13): neither.** These exposures were read twice per pixel, so cosmic-ray hits cannot be flagged; about 26 such pixels per exposure carry 99% of the chi-square of the bright class, and without them these observations fit like the others. What is needed: a bright class chosen on the model, and the rare-event term of (F7). The held-out LMC scores held the same hits: scored again, the 12-hour control is at 1.264 [1.17, 1.42], not 2.186 |
+| 0a | Why do LMC observations 1, 4 and 104 not fit? | saved residuals. At F277W alone their median bright-pixel $\chi^2/N$ is 1,371, 2,167 and 593, against 30, 39 and 29 for observations 3, 6 and 103 (*measured from the saved file, 26 Nov*). An outside review reports that the first group has short exposures in another readout mode (21.5 s against 96.6 s; from the programme file, *not checked by us*) | the same stars in short and deep exposures: cores, wings, flags, usable ramp groups | whether saturation and ramps must be modelled (F7) before any wide field with mixed depths. **Done 27 November (appendix A.13): neither.** These exposures were read twice per pixel, so cosmic-ray hits cannot be flagged; about 26 such pixels per exposure carry 99% of the chi-square of the bright class, and without them these observations fit like the others. What is needed: a bright class chosen on the model, and the rare-event term of (F7). The held-out LMC scores held the same hits: scored again, the 12-hour control is at 1.264 [1.17, 1.42], not 2.186 |
 | 0b | Does the floor on sizes explain compact sources 0.10 arcsec wide? | saved SMACS fits | the fitted kernel convolved with the floor, against the official kernel, per filter | whether exact points are a requirement or a nicety. **Done 27 November (appendix A.13): a requirement for the kernel to mean anything, not for prediction.** On the star field the fitted kernel is the official one deconvolved by the floor (within 5% in width, six filters). On the cluster field the split of the blur is not pinned and two seeds disagree. The floor itself does not make sources 0.10 arcsec wide |
 | 0c | Which of motion, kernel and colour moves the HST compact sources between seeds? | saved residual stamps, source by source | — (the stamps alone cannot separate the three) | whether (F2) is needed between HST and JWST epochs. **Done 27 November (appendix A.13): yes.** One compact source moves by 4.9 ± 0.35 mas per year over the 9.3 years of HST exposures, a neighbour with it; the two hold 53% of the chi-square of the bright sources. Not the kernel. The flux of the brightest source is unexplained |
 | 1 | Which calculus computes (F6), and how fast? | first one undersampled NIRCam detector with a directly pixel-integrated reference; then WFC3/IR, SPHEREx (441 zones), one ground camera | the gate of section 2.4 (flux constant; centroid and enclosed light against the reference); the error of each shortcut summed per atom and exposure, which must be zero; forward and transpose timed apart; sparse and crowded; memory; tile edges | the budget of section 2.13 is met or the plan is re-costed. If neither candidate passes: tables at exact offsets for the core (built) |
@@ -2347,6 +2384,102 @@ question 4 by section 2.6; questions 8 and 9 wait on test 1.
 12. **What would falsify the approach?** Our list: adding an instrument makes another instrument's held-out prediction worse and no
     diagnosis by angular scale explains it; a sharper held-out instrument is predicted no better than by interpolating the blurrier one;
     the learned kernel does not converge to the same function from disjoint halves of the data.
+
+---
+
+## 13. History and lessons
+
+*Written on 21 December 2026 from sections 2.0 and 2.16, appendix A and the roadmap. Scores are held-out reduced chi-square at
+signal-to-noise 5 and above unless said otherwise; 1 is ideal.*
+
+### 13.1 How the formulation changed
+
+| Version | Date | What it said | Why it changed |
+|---|---|---|---|
+| 1 | 12 Nov | Sky and instrument both as clouds of non-negative Gaussian blobs in position, wavelength and size | Design only. It named the blur degeneracy and the eight restrictions of the earlier code (A.1) |
+| 2 | 13 Nov | Raw inputs, items with a learned profile, a predictor of fine scales from coarse ones, a surprise map | The learned profile lost to plain Gaussians and was dropped by its own rule. The predictor and the raw inputs were not run then (A.2) |
+| 3 | before 22 Nov | A short plan | Absorbed by this document |
+| Appendix E | 22 to 24 Nov | Positive items with shared spectra, a learned kernel per exposure, then one latent sky seen through each exposure's environment | The code had kept only a restricted form of it: affine geometry, a basic noise model, no variation over the detector (A.11) |
+| 4 | 26 Nov | A review of appendix E against the target of 2 square degrees and ten instruments | Three outside reviews: flux and not surface brightness is stored; no cost may stay in the fit; atoms may be exact points (2.16) |
+| 5 | 26 Nov | A few rest-frame spectra for the whole sky, atoms with weights and three operations, a linear measurement of record | It still separated diffuse and compact light by scales set by hand, and wrote the noise law only in short form (2.0) |
+| 6 | 27 Nov | One form for every wavelength; no set scales; no catalogue; polarisation from the start | A fourth review found the measurement of record wrong for modes degenerate with a background (2.16) |
+| 7 | 27 Nov | The formulation in force | Written after a cold re-derivation and a fifth review. Four more fixes were made before it was frozen (2.16) |
+
+### 13.2 What was run after version 7
+
+| Run | Question | Result |
+|---|---|---|
+| Test 1, renderer | Which calculus computes (F6)? | A free-form kernel on a padded Fourier grid was chosen, and checked on 2048 × 2048 pixels (roadmap 1). Two edge faults were found later: atoms outside a cutout wrapped back in as ghosts, and atoms across an edge had wrong gradients. Both are fixed (roadmap 5.9 and 5.10) |
+| Learned spectra v1, v3 and v4, JWST with SPHEREx, 3 to 9 Dec | Do learned rest-frame spectra beat fixed hand-made ones? | Negative on real data. The scene model misses the JWST pixels at reduced chi-square near 340, so the spectra bend to absorb its errors (roadmap 5.1 to 5.7) |
+| The same in simulation, 9 Dec | Is it the spectra or the fit? | Mostly the fit. Every fit started all atoms at zero, so the first atom of a blend took its neighbours' light. From a deblended start, learned spectra beat fixed ones on every held-out score. **Every comparison before 9 Dec is confounded by that start** (roadmap 5.8) |
+| v5 to v5.2, 13 to 15 Dec | The same, on real data | Each stopped on a new fault of the image model, so the question was split into two tracks (roadmap 5.9 to 5.12) |
+| Track A, SPHEREx alone, 16 Dec | Learned against fixed, without JWST in the likelihood | A tie: 1.64 for fixed and 1.68 for learned per held-out pixel. The 32-arcsecond box holds 11 sources that SPHEREx measures, four with a redshift, all in the cluster: too few to decide (roadmap 5.14 and 5.15) |
+| Track B, JWST and HST imaging, 16 Dec | Do spectra learned from imaging predict filters never seen? | Negative, but not a verdict: 0.1% of the pixels, light that no atom explains, held all of the chi-square of the WFC3/IR exposures checked. A robust variance was added for run b2, whose result is not recorded here (roadmap 5.16) |
+| Identifiability and coverage, 20 Dec | What can two cameras determine, and are the errors right? | The exact null directions are tabulated with the control that removes each. Over 256 simulated draws, the errors of separations and flux ratios are calibrated (roadmap 6.1 and 6.2) |
+| Anchored redshifts, simulation, 20 Dec | Why does a bias survive spectroscopic anchors? | Dust, not a shift. With the anchors' dust known, the scatter of galaxy redshifts falls from 0.078 to 0.029 and the cluster bias from +0.170 to +0.067. One seed (roadmap 6.3) |
+
+### 13.3 Lessons
+
+**Degeneracies**
+
+- A template shifted in $\ln\lambda$ trades exactly against $\ln(1+z)$. Blind learning fits the data better and keeps the redshift
+  bias; only spectroscopic anchors, scored out of fold, remove it (roadmap 5).
+- A template reddened by dust trades against less dust in every atom that uses it. Redshift anchors do not fix this (roadmap 6.3).
+- The common blur can sit in the sky or in the kernel. With a floor on sizes, the fitted kernel is the official one deconvolved by
+  the floor (A.13, check 0b).
+- With a free level per exposure no single cell of the sky is measured; differences between cells are (2.17).
+
+**Data**
+
+- Count the rows of data against the unknowns before a launch. The first SPHEREx-only run had about 2,000 rows for 616 atoms with
+  about six unknowns each (roadmap 5.14).
+- One bad exposure can decide a comparison. One corrupt SPHEREx exposure with clean flags held 98.6% of the training chi-square and
+  produced a false win for learned spectra. Weigh exposures by their own model-free fit, shrunk to the population (roadmap 5.15).
+- An exposure read twice per pixel carries cosmic-ray hits that no pipeline can flag. In the star field 0.03% of the pixels held 42%
+  of the chi-square (A.13, check 0a).
+- Sources move. One compact source moves by 4.9 ± 0.35 mas per year, enough to unsettle a static fit of nine years of HST exposures
+  (A.13, check 0c).
+- At 6 arcseconds the flux of a blended atom depends on which neighbours are free. Neighbours need priors on their flux, not a hard
+  choice between fitted and ignored (roadmap 5.15).
+
+**Fitting**
+
+- Use physics as a start, not as a constraint. From a generic start the kernel never found the diffraction pattern; from the official
+  one it stayed near it with nothing holding it there (A.8).
+- Weights computed from each pixel's own noisy value bias faint fluxes low by about 1%. The variance has to come from the model (A.11).
+- Many losses were fits stopped early: twelve hours took the joint fit from 1.578 to 1.338 (A.12).
+- More spectral freedom is not a cure by itself. With 24 or 36 bumps in place of 12 the joint fit got worse on HST and no better on
+  JWST (A.9).
+- One fractional flux error per filter, wide enough for the worst atoms, throws away nearly all the JWST information (roadmap 5.7).
+
+**Judging**
+
+- Choose brightness classes on the model, never on the data (A.13, check 0a).
+- Two seeds of one method can differ as much as two methods. Below about 0.05 nothing is established on the cluster field (A.12).
+- Compare methods only on pixels that every method saw. Masks built on an older calibration hid a real gain (A.6).
+- Do not quote an inverse-variance mean over exposures without a median beside it. Two exposures with errors far too small once gave
+  a false offset and a false blur for SPHEREx (roadmap 5.15).
+- Simulations in which every exposure covers the whole field cannot show edge faults (roadmap 5.9).
+
+### 13.4 Claims that were withdrawn
+
+| Claim | What replaced it |
+|---|---|
+| Three star-field observations cannot be fitted | They are fitted like the others; unflagged cosmic-ray hits carried the score (A.13) |
+| Too few spectral bumps cause the joint loss | Not supported in the form tested (A.9) |
+| Position scatter causes the misfit of bright sources | Less scatter, same score (A.10) |
+| The failed registration explains why an HST sky does not predict JWST | It still fails with the registration given (A.7) |
+| Learned spectra win on SPHEREx alone (first scores of 16 Dec) | One corrupt exposure; without it the arms tie (roadmap 5.15) |
+| SPHEREx needs an offset and a broader kernel per detector | Medians show neither (roadmap 5.15) |
+
+### 13.5 Still open
+
+- Learned against fixed spectra on a field that can decide it.
+- A fix for the dust zero point without known dust, repeated on more seeds.
+- The scene model on JWST, whose misfit limits every use of its fluxes in the learned-spectra runs.
+- Why the joint fit loses most at F150W, and why the brightest HST source is 2% to 13% fainter than the model.
+- The predictor across scales and the measurement of record on real exposures; so far they were tested only on simulated data
+  (roadmap 1 and 4).
 
 ---
 
@@ -3868,7 +4001,7 @@ either neutral or in their favour, except the cap, which is reported with the re
 | Real-data runner for the library | `torchsky-harness/campaigns/continuous_sky/onesky_v3/` |
 | Protocol, splits, masks, scorer | CANFAR `/arc/projects/ots/adass2026/protocol/v1/` |
 | Runs | CANFAR `/arc/projects/ots/adass2026/fieldop/` (prototype) and `/arc/projects/ots/adass2026/onesky_v3/` (library) |
-| Earlier versions (1 to 6) | not in this repository; what they established is in sections 2.0 and 2.16 and in the appendices |
+| Earlier versions (1 to 6) | not in this repository; what they established is in sections 2.0, 2.16 and 13.1 and in the appendices |
 | The additions of 26 November | section 2.2 (a width in stretch and a depth of dust per atom; the count of latents); `count_latents_for_curved_families.py` (the calculation) |
 | The rework for the aim (26 November) | sections 2.16 and 2.17 (the measurement of record); `check_third_review.py` (the calculations) |
 | Version 6 (27 November): general instruments, plain notation, no set scales | section 2; `check_general_formulation.py` (the calculations) |
