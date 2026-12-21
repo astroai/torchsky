@@ -218,7 +218,11 @@ def test_f99_one_r_v_equals_per_point_r_v() -> None:
     _, t_each = torch.func.jvp(
         lambda w: f99_a_lambda(w, a_v, r_each.detach()), (wave,), (dw,)
     )
-    assert torch.equal(t_one, t_each)
+    # Forward-mode tangents of the shared and per-point spline solves can round
+    # differently (macOS arm64 differs in the last bits), so compare to
+    # round-off of the tangent's scale rather than bitwise.
+    scale = float(t_each.abs().max())
+    torch.testing.assert_close(t_one, t_each, rtol=1e-13, atol=1e-13 * scale)
 
 
 def test_f99_k_derivatives_are_the_curve_s_in_log_wavelength() -> None:
