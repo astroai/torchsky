@@ -216,7 +216,7 @@ def _deconvolved_kernels(
     phases is set to sum exactly to ``sums[q]``.
     """
     f64 = torch.float64
-    modes = psf.modes.detach().to(device="cpu", dtype=f64)
+    modes = _to(psf.modes.detach(), "cpu", f64)
     o_in = psf.oversample
     o = oversample
     n_modes, m_in, _ = modes.shape
@@ -543,7 +543,7 @@ class Renderer(_Engine):
         self._m_k = 2 * self._half * self.oversample + 1
         self._c_k = self._m_k // 2
         sums = _sums if _sums is not None else _unit_sums(self.n_modes)
-        self._sums = sums.detach().to(device="cpu", dtype=torch.float64)
+        self._sums = _to(sums.detach(), "cpu", torch.float64)
         kernels = _deconvolved_kernels(
             psf, self.oversample, self.placement_sigma, self._half, self._sums
         )
