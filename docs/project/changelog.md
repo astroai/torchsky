@@ -28,6 +28,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `budget` combinations) no longer evaluates every hypothesis again at each check
   of the remaining mass, so its cost no longer grows as the square of their number.
 
+### Added
+
+- `torchsky.wcs.closest_approach`: the smallest and largest separation of
+  sources with proper motion from fixed positions over a window of epochs, and
+  the epoch of the smallest. It is exact, batched and differentiable.
+- `torchsky.wcs.apply_annual_parallax`: barycentric positions as seen from the
+  Earth at each epoch, with the ERFA `epv00` ephemeris. It agrees with ERFA's
+  `pmpx` to 1e-8 arcsec.
+- `HistogramRatio.from_values` chooses the bins of a photometric term, so that
+  they hold every finite value or every colour a pair can have.
+
 ### Changed
 
 - numpy 2.0 is the minimum (`numpy>=2.0`). The old `numpy>=1.20` floor was

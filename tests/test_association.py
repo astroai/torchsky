@@ -791,6 +791,34 @@ def test_pair_colour_term_resolves_blends() -> None:
     assert purity(colour) > 0.9
 
 
+def test_histogram_ratio_from_values_bins_every_finite_value() -> None:
+    g = _gen(12)
+    right = torch.cat(
+        (18.0 + 4.0 * torch.rand(900, dtype=D, generator=g), torch.tensor([torch.nan]))
+    )
+    left = 15.0 + torch.rand(400, dtype=D, generator=g)
+    magnitude = HistogramRatio.from_values(right)
+    assert magnitude.edges[0].numel() == 31  # sqrt(900) bins
+    assert (
+        magnitude._bin(right)[:-1].min() == 0 and magnitude._bin(right)[:-1].max() == 29
+    )
+    assert magnitude._bin(right)[-1] == -1
+    colour = HistogramRatio.from_values(right, left_values=left, bins=10)
+    pairs = (right[:-1, None] - left[None, :]).reshape(-1)
+    assert colour.edges[0].numel() == 11 and bool((colour._bin(pairs) >= 0).all())
+    for bins in (0, 2.5, True):
+        with pytest.raises(ValueError, match="bins must be a positive int"):
+            HistogramRatio.from_values(right, bins=bins)  # type: ignore[arg-type]
+    both = HistogramRatio.from_values(torch.stack((right, 2.0 * right), 1), bins=4)
+    assert both._bin(torch.stack((right, 2.0 * right), 1)).max() == 15
+    constant = HistogramRatio.from_values(torch.full((30,), 20.0, dtype=D))
+    assert bool((constant._bin(torch.tensor([20.0], dtype=D)) >= 0).all())
+    with pytest.raises(ValueError, match="without finite values"):
+        HistogramRatio.from_values(torch.tensor([torch.nan]))
+    with pytest.raises(ValueError, match="same dimensions"):
+        HistogramRatio.from_values(right, left_values=torch.stack((left, left), 1))
+
+
 @pytest.mark.parametrize("with_terms", [False, True])
 def test_nway_per_row_epoch_catalogue_recovers_fast_mover(with_terms: bool) -> None:
     from torchsky.catalogs import associate_many

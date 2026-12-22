@@ -204,6 +204,58 @@ class HistogramRatio:
     _q: Tensor | None = field(default=None, init=False, repr=False)
     _size: int = field(default=0, init=False, repr=False)
 
+    @classmethod
+    def from_values(
+        cls,
+        right_values: Tensor,
+        *,
+        left_values: Tensor | None = None,
+        bins: int | None = None,
+        pseudocount: float = 1.0,
+    ) -> HistogramRatio:
+        """The term with equal bins that hold every finite value.
+
+        The edges of each dimension span the finite ``right_values`` or, with
+        ``left_values``, every difference ``right_values[j] - left_values[i]`` a pair can
+        have, so no pair of finite values is marginalised. ``bins`` is the number per
+        dimension; by default the square root of the number of finite values (the smaller
+        number of the two catalogues), at most 50. A dimension without a finite value
+        cannot be binned and raises ``ValueError``.
+        """
+        if bins is not None and (
+            isinstance(bins, bool) or not isinstance(bins, int) or bins < 1
+        ):
+            raise ValueError("bins must be a positive int")
+
+        def finite(values: Tensor) -> list[Tensor]:
+            columns = torch.as_tensor(values, dtype=_F64)
+            columns = columns[:, None] if columns.ndim == 1 else columns
+            found = [column[torch.isfinite(column)] for column in columns.unbind(1)]
+            if not all(int(column.numel()) for column in found):
+                raise ValueError("a feature without finite values has no bins")
+            return found
+
+        right = finite(right_values)
+        left = right if left_values is None else finite(left_values)
+        if len(left) != len(right):
+            raise ValueError("left_values and right_values need the same dimensions")
+        edges = []
+        for r, x in zip(right, left):
+            low, high = r.min(), r.max()
+            if left_values is not None:
+                low, high = low - x.max(), high - x.min()
+            count = bins or min(50, math.isqrt(min(int(r.numel()), int(x.numel()))))
+            width = torch.clamp(
+                (high - low) / count, min=1e-9 * max(1.0, float(high.abs()))
+            )
+            # The last edge is open: the highest value lies just below it.
+            edge = low + width * torch.arange(count + 1, dtype=_F64, device=low.device)
+            edge[-1] = torch.nextafter(torch.maximum(edge[-1], high), high + 1.0)
+            edges.append(edge)
+        return cls(
+            right_values, edges, left_values=left_values, pseudocount=pseudocount
+        )
+
     def _bin(self, v: Tensor) -> Tensor:
         v = v[:, None] if v.ndim == 1 else v
         if v.shape[1] != len(self.edges):

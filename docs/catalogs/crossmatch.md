@@ -468,7 +468,9 @@ three-catalog field with about one background source per gate, position
 alone gets 87 % of the MAP triples right; right magnitudes or a colour
 against the primary raise that to 98 %. The ratios are learnt
 from the population, so they need many primaries; the given `HistogramRatio`
-objects hold the learnt ratios afterwards.
+objects hold the learnt ratios afterwards. `HistogramRatio.from_values(values)`
+chooses equal bins that hold every finite magnitude (or, with `left_values`,
+every colour a pair can have), so that only missing values are marginalised.
 
 <!-- docs: run -->
 ```python
