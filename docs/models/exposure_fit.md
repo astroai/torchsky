@@ -31,7 +31,7 @@ Calibrated exposures, one `FieldObservation` per exposure and detector chip, cut
 - **Checkpoint:** `fit_sky(observations, config, checkpoint="fit.pt")` saves the state of the main fit to that file every 30 minutes and
   at its end (operator, per-exposure terms, every box's sky, optimisers, random streams and schedule). Run the same fit again with the same
   file after a lost node and it resumes: the registration is skipped and the main fit continues from the saved step, or, if it had ended,
-  the held-out stage follows at once. A file written by another fit (other observations or settings) is refused. On the CPU the resumed
+  the held-out stage follows at once. A file written by another fit (other observations, pixel values or settings) is refused. On the CPU the resumed
   fit equals an uninterrupted one bit for bit.
 
 ## What Comes Out

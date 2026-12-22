@@ -859,8 +859,10 @@ def _fit_exposures(
             log=log,
             starts=_kernel_starts(kernel_start, exps, insts, finfo, dev),
         )
-        fp = _checkpoint.fingerprint(exps, cfg) if checkpoint is not None else ""
-        resume = _checkpoint.load(checkpoint, fp) if checkpoint is not None else None
+        ident = resume = None
+        if checkpoint is not None:
+            ident = _checkpoint.identity(exps, cfg, kernel_start)
+            resume = _checkpoint.load(checkpoint, ident)
         if (
             resume is not None
         ):  # the registration was done before the checkpoint: its result is in the saved state
@@ -885,7 +887,7 @@ def _fit_exposures(
             ts=ts,
             checkpoint=checkpoint,
             resume=resume,
-            fingerprint=fp,
+            identity=ident,
             extra={"reg": _json_safe(reg)},
         )
         held = [e.cid for e in exps if e.split == "held"]
@@ -1149,7 +1151,7 @@ def fit_sky(
         init: reserved for warm-starting from an earlier fit (a later piece); must be None.
         log: callable that receives one line of text at a time; None keeps the fit silent.
         checkpoint: path of a file where the fit saves its state every 30 minutes and at the end of the main fit. When the file exists
-            and was written by the same fit (same observations, configuration and settings; the device may differ), the fit resumes from
+            and was written by the same fit (same observations and pixel values, configuration and settings; the device may differ), the fit resumes from
             it: the registration is skipped and the main fit continues from the saved step, or, if it had ended, the held-out stage
             follows at once. On the CPU a resumed fit equals an uninterrupted one. None saves nothing.
 

@@ -7,6 +7,7 @@ of the uninterrupted fit bit for bit. A checkpoint of another fit is refused, an
 new run straight to the held-out stage.
 """
 
+import dataclasses
 from types import MappingProxyType
 
 import pytest
@@ -23,9 +24,18 @@ class Crash(RuntimeError):
     pass
 
 
-def _fit(obs, steps, checkpoint=None, crash_at=None, logs=None, **internal):
-    """fit_sky with the small private settings, a checkpoint after every step, and optionally a crash after the checkpoint of step
-    ``crash_at`` (the number of steps done)."""
+def _fit(
+    obs,
+    steps,
+    checkpoint=None,
+    crash_at=None,
+    logs=None,
+    kernel_start=None,
+    **internal,
+):
+    """fit_sky (or, with ``kernel_start``, the experimental variant) with the small private settings, a checkpoint after every step, and
+    optionally a crash after the checkpoint of step ``crash_at`` (the number of steps done)."""
+    from torchsky.experimental.exposure_fit import fit_sky_with_kernel_start
     from torchsky.map.exposure_fit import _checkpoint, fit_sky
     from torchsky.map.exposure_fit import _config as cfgmod
     from torchsky.map.exposure_fit import _skyfit as skymod
@@ -51,13 +61,13 @@ def _fit(obs, steps, checkpoint=None, crash_at=None, logs=None, **internal):
                 raise Crash(f"simulated crash after step {crash_at}")
 
         mp.setattr(_checkpoint, "save", save_then_crash)
+    kw = dict(checkpoint=checkpoint, log=None if logs is None else logs.append)
     try:
-        return fit_sky(
-            obs,
-            tiny_config(steps),
-            checkpoint=checkpoint,
-            log=None if logs is None else logs.append,
-        )
+        if kernel_start is not None:
+            return fit_sky_with_kernel_start(
+                obs, tiny_config(steps), kernel_start, **kw
+            )
+        return fit_sky(obs, tiny_config(steps), **kw)
     finally:
         mp.undo()
 
@@ -128,6 +138,57 @@ def test_a_checkpoint_of_another_fit_is_refused(tmp_path):
         _fit(obs, 9, checkpoint=ck)
     with pytest.raises(ValueError, match="another fit"):
         _fit(obs[:-1], 8, checkpoint=ck)
+
+
+def _with_image(o, image):
+    return dataclasses.replace(o, image=image)
+
+
+def test_a_checkpoint_of_changed_pixel_values_is_refused(tmp_path):
+    """Recalibrated exposures (same masks, one image 1% brighter) are another fit; a change at round-off (another CPU) is not."""
+    obs = [to_observation(e) for e in tiny_field()]
+    ck = tmp_path / "fit.pt"
+    with pytest.raises(Crash):
+        _fit(obs, 8, checkpoint=ck, crash_at=3)
+    with pytest.raises(ValueError, match="another fit"):
+        _fit([_with_image(obs[0], obs[0].image * 1.01), *obs[1:]], 8, checkpoint=ck)
+    rounded = [
+        _with_image(o, torch.nextafter(o.image, torch.full_like(o.image, torch.inf)))
+        for o in obs
+    ]
+    logs = []
+    _fit(rounded, 8, checkpoint=ck, logs=logs)
+    assert any("resumed from the checkpoint at step 3" in s for s in logs)
+
+
+def test_a_checkpoint_of_another_kernel_start_is_refused(tmp_path):
+    obs = [to_observation(e) for e in tiny_field()]
+    x = torch.arange(33, dtype=torch.float32) - 16
+    r2 = x[:, None] ** 2 + x[None] ** 2
+
+    def start(sigma):
+        return {("NIRCAM", "A1"): (torch.exp(-0.5 * r2 / sigma**2) + 1e-6, 0.25)}
+
+    ck = tmp_path / "fit.pt"
+    with pytest.raises(Crash):
+        _fit(obs, 8, checkpoint=ck, crash_at=3, kernel_start=start(4.0))
+    for other in (start(5.0), None):
+        with pytest.raises(ValueError, match="another fit"):
+            _fit(obs, 8, checkpoint=ck, kernel_start=other)
+    logs = []
+    _fit(obs, 8, checkpoint=ck, kernel_start=start(4.0), logs=logs)
+    assert any("resumed from the checkpoint at step 3" in s for s in logs)
+
+
+def test_the_kernel_centroid_record_covers_the_whole_fit_after_a_resume(tmp_path):
+    obs = [to_observation(e) for e in tiny_field()]
+    ref = _fit(obs, 8, kernel_centroid_gauge=1)
+    ck = tmp_path / "fit.pt"
+    with pytest.raises(Crash):
+        _fit(obs, 8, checkpoint=ck, crash_at=4, kernel_centroid_gauge=1)
+    got = _fit(obs, 8, checkpoint=ck, kernel_centroid_gauge=1)
+    _same_fit(ref, got)
+    assert got.report["kernel_centroid_gauge"] == ref.report["kernel_centroid_gauge"]
 
 
 def test_the_checkpoint_file_reads_without_pickled_objects(tmp_path):

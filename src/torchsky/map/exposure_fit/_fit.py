@@ -628,7 +628,7 @@ def fit(
     ts=None,
     checkpoint=None,
     resume=None,
-    fingerprint="",
+    identity=None,
     extra=None,
 ):
     """Joint fit. Returns a record dict (losses, tau trajectory, gauges, timings). `exps` is the list of cuts; `ts` the TileSet (default: one
@@ -636,7 +636,7 @@ def fit(
     nuisances and that tile's sky are updated; validation (tau) steps use the visited tile's validation cuts when it has some.
 
     checkpoint: path of a checkpoint file (``_checkpoint``): the state is saved there every ``checkpoint_every_min`` minutes (0: after
-    every step) and at the end, with ``fingerprint`` and the JSON-safe ``extra`` (the registration reports). resume: a checkpoint read by
+    every step) and at the end, with ``identity`` (``_checkpoint.identity``) and the JSON-safe ``extra`` (the registration reports). resume: a checkpoint read by
     ``_checkpoint.load``: the fit continues from its step (or, when it had ended, returns its record at once)."""
     from . import _checkpoint
     from ._tiles import TileSet
@@ -711,7 +711,7 @@ def fit(
         """Everything the loop needs to continue (see _checkpoint)."""
         return {
             "version": _checkpoint.VERSION,
-            "fingerprint": fingerprint,
+            **(identity or {}),
             "done": bool(done),
             "step": step,
             "elapsed": time.perf_counter() - t0,
@@ -730,6 +730,11 @@ def fit(
                 str(kk): torch.from_numpy(pools[kk].bright.copy()) for kk in ts.keys
             },
             "nf_first": nf_first.detach().cpu(),
+            "kc_stats": {
+                kk: torch.as_tensor(v) for kk, v in model.kc_stats.items()
+            }  # the gauge's record of its projections: plain tensors, not in the state dict
+            if kc_on
+            else {},
             "json": _checkpoint.dumps(
                 {
                     "rng": rng.bit_generator.state,
@@ -774,6 +779,8 @@ def fit(
         rec, dil_max = js["rec"], float(js["dil_max"])
         nf_warn_step, bound_first = js["nf_warn_step"], js["bound_first"]
         nf_first = resume["nf_first"].to(dev)
+        for kk, v in resume["kc_stats"].items():
+            model.kc_stats[kk] = int(v) if kk == "n" else v.to(dev)
         step = int(resume["step"])
         t0 = time.perf_counter() - float(resume["elapsed"])
         log(
