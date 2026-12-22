@@ -233,6 +233,22 @@ def test_only_the_part_on_the_target_is_read(monkeypatch):
     assert gather([e[0], away], small).count == (1,)
 
 
+def test_an_empty_mask_adds_a_blur_and_nothing_else():
+    x, y, f = sources(5)
+    first, second = gauss(5.5, 4.0)[None], gauss(4.0, 5.5)[None]
+    old = observe(blurred(first, x, y, f), first, n=2)
+    new = observe(blurred(second, x, y, f), second, n=1)[0]
+    blank = replace(new, mask=torch.zeros_like(new.data, dtype=torch.bool))
+    plain, record = gather(old, GRID), gather([*old, blank], GRID)
+    assert record.count == plain.count == (2,)
+    assert torch.equal(record.data[:, 0], plain.data[:, 0])
+    with pytest.raises(ValueError, match="empty mask"):
+        predict(infer(plain, Positive(40)), new)
+    seen = predict(infer(record, Positive(40)), new)
+    seen = torch.isfinite(seen) & ((seen - new.data).abs() < 5 * new.variance.sqrt())
+    assert float(seen.sum()) > 0.99 * float(torch.isfinite(new.data).sum())
+
+
 def test_wrong_input_is_refused():
     x, y, f = sources(5)
     truth = blurred(ROUND, x, y, f)

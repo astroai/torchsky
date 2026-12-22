@@ -254,6 +254,22 @@ Exposures of one filter may each bring their own blur, for example because the
 telescope rolled between visits. The record writes them all with as few kernels as
 reproduce every blur to 0.1%.
 
+A sky can only predict an exposure whose blur went into its record. To compare a new
+visit with the sky of an older one, gather its exposures too and mask all their values:
+
+```python
+# fragment: `old` and `new` are the exposures of two visits
+from dataclasses import replace
+
+import torch
+
+from torchsky.experimental.record import Positive, calibrate, gather, infer
+
+blurs = [replace(e, mask=torch.zeros_like(e.data, dtype=torch.bool)) for e in new]
+sky = infer(gather([*old, *blurs], target), Positive())
+new, table = calibrate(new, sky)
+```
+
 ## Accuracy
 
 | Step | Error | What to do |

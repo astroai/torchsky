@@ -976,6 +976,13 @@ def _join(target: Target, parts: Sequence[tuple[int, Record]]) -> Record:
     return Record(target, names, data, weight, kernel, tuple(count[b] for b in names))
 
 
+def _another_blur(band: str) -> ValueError:
+    return ValueError(
+        f"the sky of {band} holds another blur; gather this exposure too, with an "
+        "empty mask if its values must not count"
+    )
+
+
 def _maps(sky: Sky, target: Target, band: str, kernel: Tensor) -> Tensor:
     """The sky of ``band`` through the kernels ``(Q, K, K)`` of an exposure or a record."""
     if sky.target != target:
@@ -990,7 +997,7 @@ def _maps(sky: Sky, target: Target, band: str, kernel: Tensor) -> Tensor:
     q = _modes(kernel)
     known, share = _span(own, _to(kernel[:q], own.device, own.dtype))
     if len(known) > len(own):
-        raise ValueError(f"the sky of {band} holds another blur")
+        raise _another_blur(band)
     maps = torch.einsum(
         "pq,qyx->pyx", _to(share, maps.device, maps.dtype), maps[: len(own)]
     )
@@ -1057,7 +1064,8 @@ def gather(
     Exposures are read one at a time, so a generator that opens files keeps one in
     memory. Values outside the target are left out. Exposures of one band may have
     different blurs, for example because the telescope rolled: the record then holds the
-    few kernels that make up all of them.
+    few kernels that make up all of them. An exposure whose mask is empty adds its blur
+    and nothing else, so that a sky from this record can predict it.
 
     Args:
         exposures: any number, of one or several bands.
@@ -1104,7 +1112,7 @@ class _Sums:
     def add(self, e: Exposure) -> None:
         kernel, share = _span(self.kernel, _kernel(e, self.target))
         if self.sky is not None and len(kernel) > len(self.kernel):
-            raise ValueError(f"the sky of {e.band} holds another blur")
+            raise _another_blur(e.band)
         self.kernel, q = kernel, len(kernel)
         self.data += [self._empty() for _ in range(q - len(self.data))]
         for i, j in ((i, j) for i in range(q) for j in range(i, q)):
