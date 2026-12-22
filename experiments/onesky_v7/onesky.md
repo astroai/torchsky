@@ -30,7 +30,8 @@ nothing of it had been run when this version was written, on 27 November 2026; w
 made for discovery and for measuring extremely weak cosmological signals over any scale.
 The formulation of 22 to 24 November, which every fit in this document used, is appendix E. Sections 3 to 7 describe the code and
 that earlier formulation, in their own notation (appendix C); each says so at its head. The order of work is at the head of
-section 11. Earlier versions are not kept in this repository; what each changed, and why, is in sections 2.0, 2.16 and 13.1.
+section 11. Earlier versions are not kept in this repository; what each changed, and why, is in sections 2.0, 2.16 and 13.1, and what they held
+beyond this document is in appendix F.
 
 ---
 
@@ -1475,7 +1476,7 @@ No fit has used this section. The fits of appendix A used appendix E.11: 60,000 
 blind, with a floor on their size; a spectrum of 12 fixed bumps or decoded from a few latents; six affine numbers per exposure for
 the geometry; a kernel network with one code per exposure and no variation over the detector; a published throughput curve with a
 smooth correction and a gain; six background numbers per exposure; an optimiser stopped by a clock. Every datum was a pixel of a
-calibrated image. Fourteen restrictions held only because the box was small. Results from those fits are evidence for or against elements of this section only where
+calibrated image. Fourteen restrictions held only because the box was small (listed in appendix F.2). Results from those fits are evidence for or against elements of this section only where
 section 2.12 says so.
 
 ### 2.16 Where this formulation comes from: the reviews and the corrections
@@ -2182,7 +2183,7 @@ found as a number. Nothing here was verified on a file yet.
 ---
 
 **First look at real files (23 Nov; Groth Strip cell centre, RA 214.20, Dec +52.80; 18 cut-outs, one full frame, calibration files; 445 MB).**
-The full notes, with every number tagged measured or documented, are not in this repository. What changes the
+The full notes, with every number tagged measured or documented, are in [`spherex_data_notes.md`](spherex_data_notes.md). What changes the
 plan, all *measured* unless said:
 
 - **Coverage.** 426 images cover the cell centre (263 in the first data release, 163 in the third quick release, none deep), in three
@@ -2389,19 +2390,19 @@ question 4 by section 2.6; questions 8 and 9 wait on test 1.
 
 ## 13. History and lessons
 
-*Written on 21 December 2026 from sections 2.0 and 2.16, appendix A and the roadmap. Scores are held-out reduced chi-square at
+*Written on 21 and 22 December 2026 from sections 2.0 and 2.16, appendices A and F, the earlier versions and the roadmap. Scores are held-out reduced chi-square at
 signal-to-noise 5 and above unless said otherwise; 1 is ideal.*
 
 ### 13.1 How the formulation changed
 
 | Version | Date | What it said | Why it changed |
 |---|---|---|---|
-| 1 | 12 Nov | Sky and instrument both as clouds of non-negative Gaussian blobs in position, wavelength and size | Design only. It named the blur degeneracy and the eight restrictions of the earlier code (A.1) |
-| 2 | 13 Nov | Raw inputs, items with a learned profile, a predictor of fine scales from coarse ones, a surprise map | The learned profile lost to plain Gaussians and was dropped by its own rule. The predictor and the raw inputs were not run then (A.2) |
-| 3 | before 22 Nov | A short plan | Absorbed by this document |
+| 1 | 12 Nov | Sky and instrument both as clouds of non-negative Gaussian blobs in position, wavelength and size | Design only. It named the blur degeneracy, the rule that generates every degeneracy, and the eight restrictions of the earlier code (A.1, F.1) |
+| 2 | 13 Nov | Raw inputs, items with a learned profile, a predictor of fine scales from coarse ones, a surprise map | The learned profile lost to plain Gaussians and was dropped by its own rule. Tests on real data followed until 18 Nov (A.3). The predictor was not run (A.2, F.1) |
+| 3 | 22 Nov | A short plan: shared spectra read at a redshift, compact light rendered at exact offsets | Absorbed by this document the same day |
 | Appendix E | 22 to 24 Nov | Positive items with shared spectra, a learned kernel per exposure, then one latent sky seen through each exposure's environment | The code had kept only a restricted form of it: affine geometry, a basic noise model, no variation over the detector (A.11) |
-| 4 | 26 Nov | A review of appendix E against the target of 2 square degrees and ten instruments | Three outside reviews: flux and not surface brightness is stored; no cost may stay in the fit; atoms may be exact points (2.16) |
-| 5 | 26 Nov | A few rest-frame spectra for the whole sky, atoms with weights and three operations, a linear measurement of record | It still separated diffuse and compact light by scales set by hand, and wrote the noise law only in short form (2.0) |
+| 4 | 26 Nov, for some hours | After a review of appendix E against 2 square degrees and ten instruments (F.2): rows with latents of their own, read through one shared decoder; a network that updates them | It was centred on sources. Two outside reviews (F.3): flux and not surface brightness is stored; atoms may be exact points; no numbers fitted on the data that score them (2.16) |
+| 5 | 26 Nov | A few rest-frame spectra for the whole sky, atoms with weights and three operations, a linear measurement of record | A third review: no cost may stay in a fit (F.3). It still separated diffuse and compact light by scales set by hand, and wrote the noise law only in short form (2.0) |
 | 6 | 27 Nov | One form for every wavelength; no set scales; no catalogue; polarisation from the start | A fourth review found the measurement of record wrong for modes degenerate with a background (2.16) |
 | 7 | 27 Nov | The formulation in force | Written after a cold re-derivation and a fifth review. Four more fixes were made before it was frozen (2.16) |
 
@@ -2409,7 +2410,10 @@ signal-to-noise 5 and above unless said otherwise; 1 is ideal.*
 
 | Run | Question | Result |
 |---|---|---|
-| Test 1, renderer | Which calculus computes (F6)? | A free-form kernel on a padded Fourier grid was chosen, and checked on 2048 × 2048 pixels (roadmap 1). Two edge faults were found later: atoms outside a cutout wrapped back in as ghosts, and atoms across an edge had wrong gradients. Both are fixed (roadmap 5.9 and 5.10) |
+| Test 1, renderer | Which calculus computes (F6)? | A free-form kernel on a padded Fourier grid was chosen. It was timed on 2048 × 2048 pixels, and its accuracy checked on small stamps, where real kernels of WFC3/IR F160W and NIRCam F090W miss one gate each (F.6). Two edge faults were found later: atoms outside a cutout wrapped back in as ghosts, and atoms across an edge had wrong gradients. Both are fixed (roadmap 5.9 and 5.10) |
+| Stage one, 28 and 29 Nov | Do the first full-detector fits predict held-out exposures? | Below both earlier fits in every brightness class on the cluster: 2.36 against 2.83 nats per pixel at 5 and above. Reduced chi-square near 6,400 on the star field, against 56 for a median of the training exposures. No fit had stopped on its criterion (F.6) |
+| First passes of stages S2 and S3, 28 Nov | Do other instruments join without harm? | Reported as passed; the audit found otherwise. The joint fits are worse on the shallow instruments than fits to those alone, the redshifts were not recovered, and stage S3 is four separate fits (F.6) |
+| Two repairs of the solver, 29 and 30 Nov | Is the variance right, and what may limit births? | The sky's photon noise had been counted twice: 1.87 times the pipeline's variance on NIRCam, 1.02 after. Births have no fixed number any more. In simulation that stops on its criterion when every exposure is registered, and never when some are displaced (F.6) |
 | Learned spectra v1, v3 and v4, JWST with SPHEREx, 3 to 9 Dec | Do learned rest-frame spectra beat fixed hand-made ones? | Negative on real data. The scene model misses the JWST pixels at reduced chi-square near 340, so the spectra bend to absorb its errors (roadmap 5.1 to 5.7) |
 | The same in simulation, 9 Dec | Is it the spectra or the fit? | Mostly the fit. Every fit started all atoms at zero, so the first atom of a blend took its neighbours' light. From a deblended start, learned spectra beat fixed ones on every held-out score. **Every comparison before 9 Dec is confounded by that start** (roadmap 5.8) |
 | v5 to v5.2, 13 to 15 Dec | The same, on real data | Each stopped on a new fault of the image model, so the question was split into two tracks (roadmap 5.9 to 5.12) |
@@ -2431,6 +2435,10 @@ signal-to-noise 5 and above unless said otherwise; 1 is ideal.*
 
 **Data**
 
+- Register before fitting. In a simulated crowded field, two displaced exposures out of four took the held-out chi-square from 1.06 to
+  917 and made the atoms grow without end (F.6).
+- Read the headers of a field before scoring it. Three star-field observations looked unfittable for three days because nobody had
+  read that they had two reads per pixel (A.13, check 0a). F.7 lists the traps of each camera.
 - Count the rows of data against the unknowns before a launch. The first SPHEREx-only run had about 2,000 rows for 616 atoms with
   about six unknowns each (roadmap 5.14).
 - One bad exposure can decide a comparison. One corrupt SPHEREx exposure with clean flags held 98.6% of the training chi-square and
@@ -2444,6 +2452,10 @@ signal-to-noise 5 and above unless said otherwise; 1 is ideal.*
 
 **Fitting**
 
+- A background tied to the median of the data does not let the sky get deeper: the offset it leaves in empty sky does not average
+  down with more exposures (F.1).
+- Let the instrument absorb its own error before atoms can. With a fixed kernel, 100 to 250 atoms gathered around each saturated
+  star (F.6).
 - Use physics as a start, not as a constraint. From a generic start the kernel never found the diffraction pattern; from the official
   one it stayed near it with nothing holding it there (A.8).
 - Weights computed from each pixel's own noisy value bias faint fluxes low by about 1%. The variance has to come from the model (A.11).
@@ -2454,6 +2466,12 @@ signal-to-noise 5 and above unless said otherwise; 1 is ideal.*
 
 **Judging**
 
+- Read result files, not status lines. The first build was recorded as passed where its files showed fits stopped by a limit, a
+  threshold typed in the code, and redshifts matched in position only (F.6).
+- Put the score of "no sky" beside every chi-square in the hundreds. An unseen filter scored 524 where no sky at all scored 7.3 (F.6).
+- A better variance can lower a score, by uncovering errors of the mean that a too large variance was hiding (F.6).
+- Try an estimator on its smallest degenerate case before quoting numbers from it. A 2 × 2 example showed the first measurement of
+  record to be wrong after its other numbers had been checked (2.16).
 - Choose brightness classes on the model, never on the data (A.13, check 0a).
 - Two seeds of one method can differ as much as two methods. Below about 0.05 nothing is established on the cluster field (A.12).
 - Compare methods only on pixels that every method saw. Masks built on an older calibration hid a real gain (A.6).
@@ -2469,6 +2487,9 @@ signal-to-noise 5 and above unless said otherwise; 1 is ideal.*
 | Too few spectral bumps cause the joint loss | Not supported in the form tested (A.9) |
 | Position scatter causes the misfit of bright sources | Less scatter, same score (A.10) |
 | The failed registration explains why an HST sky does not predict JWST | It still fails with the registration given (A.7) |
+| Latents with an instrument state are better on HST (first seed, 25 Nov) | The control moves as much from seed to seed (A.12) |
+| 11 of 18 redshifts recovered blindly from SPHEREx and JWST (28 Nov) | Positions matched, not redshifts: one of 11 within 0.05 (F.6) |
+| MIRI and Spitzer pass the "no harm" gate (28 Nov) | Half of the gate was not counted, and that half fails (F.6) |
 | Learned spectra win on SPHEREx alone (first scores of 16 Dec) | One corrupt exposure; without it the arms tie (roadmap 5.15) |
 | SPHEREx needs an offset and a broader kernel per detector | Medians show neither (roadmap 5.15) |
 
@@ -2477,6 +2498,9 @@ signal-to-noise 5 and above unless said otherwise; 1 is ideal.*
 - Learned against fixed spectra on a field that can decide it.
 - A fix for the dust zero point without known dust, repeated on more seeds.
 - The scene model on JWST, whose misfit limits every use of its fluxes in the learned-spectra runs.
+- Depth and resolution against a coaddition of the same exposures. The two tests that would decide are in F.2; neither has run on
+  real exposures.
+- A rule for births with one criterion and no typed sizes or separations (F.6).
 - Why the joint fit loses most at F150W, and why the brightest HST source is 2% to 13% fainter than the model.
 - The predictor across scales and the measurement of record on real exposures; so far they were tested only on simulated data
   (roadmap 1 and 4).
@@ -4001,7 +4025,7 @@ either neutral or in their favour, except the cap, which is reported with the re
 | Real-data runner for the library | `torchsky-harness/campaigns/continuous_sky/onesky_v3/` |
 | Protocol, splits, masks, scorer | CANFAR `/arc/projects/ots/adass2026/protocol/v1/` |
 | Runs | CANFAR `/arc/projects/ots/adass2026/fieldop/` (prototype) and `/arc/projects/ots/adass2026/onesky_v3/` (library) |
-| Earlier versions (1 to 6) | not in this repository; what they established is in sections 2.0, 2.16 and 13.1 and in the appendices |
+| Earlier versions (1 to 6) | not in this repository; what they established is in sections 2.0, 2.16 and 13.1 and in the appendices, and the rest of what they held in appendix F |
 | The additions of 26 November | section 2.2 (a width in stretch and a depth of dust per atom; the count of latents); `count_latents_for_curved_families.py` (the calculation) |
 | The rework for the aim (26 November) | sections 2.16 and 2.17 (the measurement of record); `check_third_review.py` (the calculations) |
 | Version 6 (27 November): general instruments, plain notation, no set scales | section 2; `check_general_formulation.py` (the calculations) |
@@ -4009,7 +4033,9 @@ either neutral or in their favour, except the cap, which is reported with the re
 | The fourth outside review of 27 November, and its corrections | section 2.16 (the table of verdicts) and section 2.17; `check_fourth_review.py` (the calculations) |
 | Version 7 (27 November): the cold re-verification and the fifth outside review | sections 2.0, 2.6, 2.17 and 2.16 (the table of verdicts); `check_cold_reverify.py`, `check_outside_review_27nov.py` and `check_version7.py` (the calculations) |
 | Checks 0a to 0c on saved outputs (27 November) | appendix A.13; harness `onesky_v3/diagnostics/check0a.py`, `check0b.py`, `check0c.py`; CANFAR `/arc/projects/ots/adass2026/onesky_v3/check0a_os4_lmc_ctrl/` and `check0b_fits/` |
-| The `check_*.py` and `count_*.py` calculations, and everything under `notes/onesky_latent_sky/` | not in this repository |
+| The `check_*.py` and `count_*.py` calculations | [`calculations/`](calculations/). Nine need numpy and scipy only. `check_crowded_births.py` also needs the solver beside it, and `check_bridge_v4s1.py` and `check_varfix.py` need the scored pixels of the jobs they name |
+| SPHEREx file notes of 23 November | [`spherex_data_notes.md`](spherex_data_notes.md) |
+| Working notes of 24 to 30 November | not in this repository; what they add is in appendix F.6 and F.7 |
 
 ## Appendix C. Notation
 
@@ -4621,3 +4647,284 @@ per exposure, so it cannot bias one pixel against another.
 level Z1). (ii) In a joint fit of two instruments, each instrument's held-out exposures predicted no worse than when fitted alone (the
 gate that failed on 22 Nov). (iii) On the LMC, the three observations fitted ten times worse on bright pixels (appendix A.10) improve,
 if their misfit is an effect of the environment. (iv) The learned amplitudes: which fields the data open, and which they close.
+---
+
+## Appendix F. What the earlier versions and working notes held
+
+*Written on 22 December 2026 from the earlier versions of this document (1 to 6 and the copies kept between them), the review of
+26 November, and the working notes of 24 to 30 November. It keeps what they held that the rest of this document does not. Reduced
+chi-square is 1 for an ideal fit. Section 13 is the summary.*
+
+### F.1 Versions 1 to 3 (12 to 22 November)
+
+**Kept from version 1, a design that was never fitted.**
+
+- The rule that generates every degeneracy: any invertible linear map of the sky, common to all exposures, that keeps every
+  response inside its allowed family. A narrower family of responses leaves fewer degeneracies. Diversity removes one only when it
+  moves the response relative to the sky, as dithers and rolls do for distortion. Section 2.10 and section 4 are this rule applied.
+- Positivity is not free of bias: a non-negative fit can follow noise in one direction only, so faint light comes out too bright.
+- The size of a blob gives its HEALPix order and its position gives the cell, so one key stores and merges light of any size.
+
+**Kept from version 2.**
+
+- *What cannot calibrate itself, whatever the data volume:* the absolute flux and shape of a bandpass; absolute wavelength; absolute
+  position, rotation and plate scale. Each needs one external reference. *What can, slowly:* dark current, bias, pixel response,
+  non-linearity and gain. *What only science frames give:* the kernel, distortion residuals, large-scale illumination, fringing and
+  the foreground.
+- Calibration frames can enter as exposures of trivial scenes through the same operator: zero for a dark, a free smooth field for a
+  flat, lines for an arc. A lamp's own pattern then stays in its free field and cannot leak into the sky. Never run.
+- A learned kernel with no convention on its wings is not a telescope kernel. On the grid sky the core was 0.023 arcsec wide in all
+  six filters, and 52% to 66% of the integral lay beyond 32 pixels: a tail at $10^{-5}$ of the peak that trades against the background.
+- At a width limit of 0.32 arcsec, 27% of the items sat at the limit. Raising it to 2.56 arcsec brought the fluxes within 2% of the mosaic.
+- Scoring two methods on the same pixels, exposure by exposure, gives an interval 2.1 times narrower than two separate intervals.
+- The first count-rate fits were void: the starting sky was built per pixel and the model works per square arcsecond, so sources
+  started 250 to 1,000 times too faint.
+- Terms of a held-out exposure that are fitted on the pixels it is scored on flatter the score by 0.04 to 0.06. Fit them on one half
+  of interleaved blocks and predict the other half.
+- A free noise term can hide an error of units. The noise scale could move by a factor of 20; it was then limited to a factor of 2, and
+  the noise floor to 20%.
+- A learned flat needs many exposures per detector pixel. On the cluster field a pixel is seen by 4 to 6 training exposures: a perfect
+  flat would cost 0.01 at signal-to-noise 1 to 5, no flat costs 0.17 and the learned one costs 0.42.
+- Blank-sky scatter over the error in the file: NIRCam 0.96 to 1.03, WFC3/IR 0.78 to 0.91, ACS 1.12 to 1.22.
+- On the long-wavelength NIRCam detector the official flat leaves out the variation of pixel area, a term of 0.8% at large scale.
+
+**The truth test of 17 November.** One filter, 36 sources, a flat background, a known sky, and the response held at the truth. The empty-sky
+offset and the error are in units of the noise of the ideal coadd in source-free regions. "Before" ties each exposure's background to the
+median of its data. "After" ties it to the pixels that the model calls source-free, and lets the sky go slightly negative.
+
+| Sky | Exposures | Empty-sky offset, before → after | Error over ideal, before → after | Flux over truth at S/N 3 to 10, before → after |
+|---|---|---|---|---|
+| Grid | 8 | +0.86 → +0.12 | 0.93 → 1.92 | 0.77 → 0.95 |
+| Grid | 32 | +1.60 → −0.54 | 1.60 → 1.58 | 0.68 → 0.95 |
+| Items | 8 | +0.89 → +0.07 | 0.92 → 1.70 | 0.79 → 0.94 |
+| Items | 32 | +1.68 → −0.19 | 1.68 → 1.25 | 0.67 → 0.93 |
+
+The median of the data contains source light, and positivity stops the sky from compensating downward, so the offset does not average
+down with more exposures: the fit does not get deeper. The new rule removed most of the offset here and was reversed on real data,
+where it cost 0.42 in the headline and biased long-wavelength fluxes by 16%. Two noise draws per row; the source of the remaining error was
+not found. With a learned response the test diverges, because the rule that keeps a kernel no sharper than one sky node runs away
+(its dilation goes from 1 to about 1,000). Section 2.17 is the answer to this test, and it has not been run on real exposures.
+
+**Kept from version 3.** The baseline renderer missed a point source by 0.38 of its peak at an item width of 0.41 sky nodes with a kernel
+core of 0.018 arcsec, where the direct one is good to $10^{-5}$. Reading the sky off its grid adds to every item a variance of a quarter of the
+squared node spacing on each axis, and a free kernel hides that by becoming sharper than the telescope's.
+
+### F.2 The review against the target (26 November)
+
+The review that led to version 4 measured the formulation of appendix E against 2 square degrees and ten instruments.
+
+| Quantity | Value | Kind |
+|---|---|---|
+| Area | $2.6\times10^{7}$ arcsec² | arithmetic |
+| Pixel values in all exposures of ten instruments | $10^{11}$ to $10^{12}$ | *estimate* |
+| Items at the density used then (143 per arcsec², placed blind) | $3.7\times10^{9}$ | arithmetic |
+| Items if the population follows the light | about $10^{8}$, 6 GB | *estimate* |
+| Cost of that code | 12 GPU-hours per box of 419 arcsec², or 85 GPU-years for the target at a few visits per pixel (section 2.13 has the count at 20 rounds) | *measured* cost times area |
+
+**Why the sky is not a coordinate network.** The reasons are cost, locality and identifiability, not fidelity.
+
+| Requirement | Network of position and wavelength | Items |
+|---|---|---|
+| Rendering through ten kernels | sampled at the finest pitch for every instrument, then convolved | closed form or tables per item, merged by scale |
+| Capacity | set in advance; grows with area and resolution | one row per piece of light |
+| Locality | every tile moves every weight | exact |
+| Positivity and compactness | soft at best; flux can trade with a free kernel | exact |
+
+A network is the right tool for the instrument, for the spectra that items share, and for an encoder that proposes items in one pass.
+
+**Fourteen restrictions that held only because the box was small** (section 2.15 refers to them).
+
+| # | Restriction in the code of appendix E | Why it fails at the target | Replacement |
+|---|---|---|---|
+| 1 | Header geometry plus six numbers per exposure | distortion over a detector, refraction, the atmosphere on the ground | a smooth map per exposure, linearised only across an item |
+| 2 | No pixel-area term | pixel solid angle varies by 2.4% on SPHEREx, and the data are surface brightness | the solid angle from the model's own geometry |
+| 3 | Throughput: a curve times one gain per exposure | bandpass shifts over the field, illumination, colour terms | a field of detector position, wavelength and time |
+| 4 | One kernel over the detector, the band and time | seeing; chromatic wide bands | read from the instrument's state |
+| 5 | Six smooth background terms, added after the optics | on the ground the foreground dwarfs faint sources and has fringes | a foreground that goes through the throughput |
+| 6 | Zero level from the median of the data | biased where there is no blank sky (F.1) | light fixed on the sphere is sky; the largest dither is the largest scale kept |
+| 7 | Flux scale per box | conventions per box do not join across tiles | one reference system; overlaps |
+| 8 | Frame per box | the same | one frame for the field |
+| 9 | One tangent plane | area | HEALPix tiles with a halo |
+| 10 | A fixed number of items, placed blind | cost, and no growth with data | a population that follows the light |
+| 11 | Extended items on one 0.04 arcsec grid for every instrument | cost follows the sharpest instrument everywhere | reading scales |
+| 12 | One optimiser on everything, stopped by a clock | no convergence; results move with the seed | a flux step with the instrument held |
+| 13 | Noise: the pipeline's error, rescaled | a variance read from the data biases fluxes | variance from the model's signal, with a tail |
+| 14 | One score, on one box | 2.7% of the pixels carry 54% to 60% of it on HST | scores by angular scale and by class |
+
+**Two tests that would decide the claim, not run on real exposures.** *Depth:* fit a quarter of the exposures, and score its faint sources
+against the other three quarters beside a coadd of the same quarter. *Resolution:* fit two disjoint halves of the dithers of an undersampled
+filter; coherence of the two skies above the pixel's cutoff is resolution gained. No sharper instrument is needed.
+
+### F.3 The outside reviews of versions 4 and 5, point by point
+
+Section 2.16 keeps what these reviews established. The points and their verdicts are here.
+
+**Of version 4 (two reviews, 18 points).** All were confirmed, two of them with a narrower scope.
+
+| # | Point |
+|---|---|
+| 1, 2 | A floor on sizes does not fix the common blur. The floor used (16.4 mas) is wider than the optical core of F090W (12 mas), so the kernel needs a gain near 700 at the cutoff |
+| 3 | The power of $(1+z)$ is −3, not −4, for photons and for MJy/sr |
+| 4, 5 | The area of an elongated row and the angle of a round one were not defined, and nothing fixed the decoder's own centre and size |
+| 6 | The foreground had lost the pixel's solid angle |
+| 7 | Gaussians evaluated at pixel centres do not conserve flux: +39% and −32% with sub-pixel position at a width of 0.35 pixel; about 3% at 0.47 |
+| 8, 9 | The optics were read at the receiving pixel; 200 wavelength nodes give a resolving power of 62 only |
+| 10 | Three microseconds per pixel is a figure for SDSS. Our 110 to 270 is the cost of whole training steps, so neither shows whether that renderer meets its budget |
+| 11 | Fitting the response and the noise on held-out data against an inferred sky blurs the response. Narrowed: by how much depends on the estimator, and the predictive density stays a valid score |
+| 12, 13 | Stamps per filter contradict "an eleventh instrument changes nothing". The unresolved light of the population had no closed form |
+| 14, 15 | Surface brightness as the stored variable gives a point no flux. Counting atoms cannot measure the density of galaxies |
+| 16 | Continuous spectra do not by themselves give lines or resolving power |
+| 17 | A few second-order steps over thresholded peaks inherit no guarantee; a selected peak is biased upward; a proper coaddition is the fair baseline |
+| 18 | A saturation flag is not a censored measurement |
+
+**Of version 5 (13 points).**
+
+| # | Point | Verdict |
+|---|---|---|
+| 1 | A cost kept in the fit biases sizes, kernel and latents | confirmed: sizes 19%, 9% and 0.5% too small at signal-to-noise 20, 50 and 1,000. No bias where the cost follows the size |
+| 2 | The predictor's ignorance is 0/0 in an empty cell, and a share of zero makes the threshold infinite | confirmed |
+| 3 | Summed over orders, the prediction penalises smooth light and piles up on compact light | confirmed: −0.43 against +1.03 per order; 27.7 over 20 orders for a perfect split |
+| 4 | Use the rule of prior odds itself | accepted |
+| 5 | A small error of the kernel gives false births on bright cores | confirmed, and seen in our fits. Taken as a term of the noise |
+| 6 | Weights before attenuation can swamp the light of a cell | confirmed in kind: a factor of 26 at depth 5 and 60 at depth 10, not $10^{4}$ |
+| 7, 8 | Attenuation in front varies with place, and between galaxies with redshift | confirmed |
+| 9 | Atoms of different redshift, spread or depth cannot be merged by their weights | confirmed |
+| 10 | Should the shift stand for a star's temperature? | moot: stars are not an aim |
+| 11 | Drop the cross terms of (F6) between colour and shape | plausible; to be measured |
+| 12 | A wider placing Gaussian brings the alias below $10^{-6}$ | partly: $7\times10^{-6}$ at 0.95 grid steps, below $10^{-6}$ only from about 1.1 |
+| 13 | A depth and a redder mix are nearly degenerate over a narrow range of wavelength | agreed |
+
+Not accepted from either: the speed and accuracy claimed for the free-form calculus, which had not been measured; a redshift fitted "in flux space" atom by atom, which
+ignores blends; position scatter as the cause of the misfit of bright sources (A.10).
+
+### F.4 Forms that were tried on paper and dropped
+
+**The sky.**
+
+| Form | Version | Why it was dropped |
+|---|---|---|
+| Items with a profile from one shared network | 2 | lost to Gaussians by a factor of 2 to 10 (A.2) |
+| Rows with a pose and a latent vector, read through one shared decoder into a few Gaussian parts; the response as a signed pyramid of Gaussians; a network that updates the items in a few passes | 4, for some hours | each atom had latents of its own and the model was centred on sources |
+| Atoms that hold weights on a few common spectra | 5 to 7 | in force |
+
+**The predictor across scales (F9).** Each form was dropped for the reason in the last column.
+
+| Form | What it did | Fault |
+|---|---|---|
+| A virtual exposure that ties atoms to sources through a decoder | gave each source a pose and latents | centred on sources; none for diffuse light |
+| The log-probability of the light under a Poisson law, with a trust in exposure units | linear in light | could add light where no datum constrains it |
+| The same, capped at a fraction of the noise cost of a unit of light | no free light | left a pull towards more dust |
+| Light counted in units of its own noise, linear in the log of its share, summed over orders | light that the data do not constrain earns nothing | piles up over orders; zero where the predictor is ignorant; no upper bound |
+| Prior odds, one split, the threshold bounded on both sides | in force | not run on data |
+
+**How many common spectra.** With no shift, blackbodies of 3,000 to 30,000 K need 16 spectra for a worst error of 1.4% over 0.75 to
+5 micrometres, and 32 for 1.7% over 0.4 to 5 micrometres. Dust of 0 to 3 magnitudes, followed by copies of every spectrum, needs 4 copies (0.9%) or
+8 (1.05%) over the same two ranges. This is why depth is a number carried by an atom, and it is the reason for the count in section 2.2
+(`calculations/count_latents_for_curved_families.py`).
+
+### F.5 Letters of version 5 and of version 7
+
+For reading old notes and code comments.
+
+| Version 5 | Version 7 | Meaning |
+|---|---|---|
+| $\zeta=\ln(1+z)$, "stretch" | $z$ | redshift |
+| $\varsigma$, "width" | $\sigma_z$ | spread in redshift |
+| $\alpha$ | $\tau$ | depth of attenuation |
+| "field of depth" | $T(\mathbf r,z)$ | depth in front |
+| $T_k$, "dictionary" | $s_k$ | common rest-frame spectra |
+| $a_{nk}$ | $w_{nk}$ | weights |
+| $\Lambda$ | $\mu$ | expected signal |
+| $q$ | $p$ | distribution of the data |
+| $\eta$, $\iota$ | $\mathbf g$, $\mathbf I$ | slope and information |
+
+### F.6 The first build and its audit (28 to 30 November)
+
+Version 7 was built in one day, on 28 November. Its status lines ("74/74 PASS", "DONE", "PASS 4/4") said more than its files showed.
+An audit read the files, the logs and the code of each gate. The table is the state at commit `67f6cf35` of 30 November; later work is in the roadmap,
+from section 5 on.
+
+| Part | What the files show |
+|---|---|
+| Protocol, version 2 | The class table of the scorer was recomputed from saved pixels outside the scorer, with a difference of 0. Its bootstrap and its rare-event rule were not checked |
+| Test 1, renderer | Time: 0.106 microseconds per pixel value and round for 100,000 atoms on 2048 × 2048, 3.5% of the budget. Accuracy was measured on 96 × 96 stamps, mostly with a synthetic kernel. With real tables WFC3/IR F160W fails the first gate ($5.5\times10^{-3}$ against $10^{-3}$) and NIRCam F090W the flux gate ($1.8\times10^{-5}$ against $10^{-6}$); NIRCam F277W passes both |
+| Test 2, stage one | No fit stopped on the criterion of section 2.6. The full-detector fits all ended at 12 rounds with at least 512 births in each, and the training objective of the star-field fits rose in late rounds. "No false births" on pure noise counted survivors: one seed had two births a round, all removed |
+| Tests 3 to 7 | Unit tests on small simulated data. None is the test that section 11.1 describes |
+| Stage S2, "adding a shallow instrument does no harm" | The threshold, 0.025 nats per pixel, is typed in the code, with one seed. The other half of the gate fails: on the shallow instrument's own held-out data the joint fit is worse than the shallow fit alone (reduced chi-square 43.7 against 11.8 for MIRI, 6,681 against 483 for Spitzer) |
+| Stage S2, real SPHEREx with JWST | The rest-frame spectra were a typed table, not learned. "11 of 18 redshifts matched" was a match of positions within 0.8 arcsec: $\lvert\Delta z\rvert/(1+z)$ has a median of 0.31, and one of 11 is within 0.05. The galaxy at 7.67 is fitted at 0.48. Unseen F200W scores 923 and 972 against 1,526 and 1,475 for no sky at all, and 524 against 7.3 on a third exposure that the first report left out |
+| Stage S3, X-ray to millimetre | Four separate fits that share no atoms. The X-ray "74.8σ" is the square root of a likelihood gain over a flat rate. The Planck signal is a least-squares fit per pixel, outside the sky model |
+
+**Held-out scores on the cluster field.** Two held-out exposures (NIRCam F277W and WFC3 F160W) in the 20-arcsecond box, one seed of each solver. Mean log
+predictive density in nats per pixel, higher is better, with the reduced chi-square in brackets. Variance law corrected as described below.
+
+| Model over noise | Pixels | Appendix E, control | Appendix E, latents and state | Version 7, first solver | Version 7, second solver |
+|---|---|---|---|---|---|
+| below 1 | 83,655 | 3.298 (1.04) | 3.294 (0.98) | 3.014 (1.64) | 2.983 (1.70) |
+| 1 to 5 | 25,213 | 3.177 (1.01) | 3.187 (1.03) | 2.904 (1.64) | 2.934 (1.58) |
+| 5 to 20 | 26,843 | 2.968 (0.85) | 2.974 (1.00) | 2.507 (2.14) | 2.552 (2.05) |
+| 20 to 50 | 3,775 | 1.854 (0.63) | 1.932 (0.66) | 0.056 (5.38) | 1.000 (3.49) |
+| 5 and above | 30,618 | 2.830 (0.82) | 2.845 (0.96) | 2.205 (2.54) | 2.361 (2.23) |
+
+Both version 7 fits are below both earlier fits in every class. Three causes were separated:
+
+- *Light that is not there.* One predicted source of peak 3.65, where the held-out data read 0.10, holds 78% of the chi-square of its exposure.
+- *The level.* The data sit 0.89 of an error above the model on WFC3 and 0.19 on NIRCam.
+- *Placement.* Compact sources are displaced by 0.19 pixel on WFC3 and 0.12 on NIRCam. The solver moves each training exposure, and the saved fit did not hold those shifts.
+
+With the three set apart, 0.24 nats of the gap at 5 and above remain unexplained.
+
+**The star field.** Five fits with about 3,300 atoms each, on a detector that holds tens of thousands of stars, score a reduced chi-square near 6,400 at
+5 and above. The median of the training exposures scores 56. Ten of the 25 training exposures had failed registration and stayed in the fit at their
+header position.
+
+**The variance counted the sky's photon noise twice.** The loader's variance already held it and the law added it again. In empty sky the model variance
+was 1.87 times the pipeline's on NIRCam and 1.41 on WFC3; after the fix it is 1.02 on both. The scores went down with the fix, from
+2.435 to 2.361 at 5 and above: the inflated variance had been hiding errors of the mean.
+
+**Births without a fixed number.** Section 2.6 sets no limit on births; the code took the 512 largest per round. With the limit removed, on simulated
+crowded fields:
+
+| Field | Exposures | How it ended | Sources found | Atoms on no source | Held-out reduced chi-square |
+|---|---|---|---|---|---|
+| 200 sources, 96 pixels wide | 4, registered | criterion, 5 rounds | 193 | 1 | 1.06 |
+| 450 sources, 144 pixels wide | 4, registered | criterion, 4 rounds | 441 | 0 | 1.04 |
+| 200 sources, 96 pixels wide | 4, of which 2 displaced | 12 rounds, still growing | 190 | 672 | 917 |
+
+Displaced exposures alone reproduce three signs of the star-field fits: a chi-square near 900, a largest peak that never falls, and atoms that grow without
+end. **Register first.**
+
+On the real cluster field the same rule went from 3,397 atoms in round 1 to 31,157 in round 6, and the training objective stalled near
+$7\times10^{10}$. A full-detector rendering of the earlier, limited fit shows where the misfit is:
+
+- 100 to 250 atoms surround each saturated star. They patch the error of a fixed kernel.
+- Nothing could be born outside the footprint of the first exposure, so no birth could lower the misfit of sources beyond it.
+- Faint galaxies in empty sky were left without an atom, because births went to the wings of bright stars first.
+
+The notes stop at round 7. The end of that fit is not recorded in them, nor in this repository.
+
+**Where that solver differed from section 2.6.** Trial atoms of six typed sizes on the pixel grid of the first exposure; a minimum separation and other rules
+of thumb between births; weight fits stopped at 35 to 140 iterations; removals decided on cut-out stamps; a model error of 1.5% typed in; an
+exposure that fails registration kept in the fit. **Proposed and not built:** one criterion for every move, with the gain of each remaining peak
+lowered exactly by every birth accepted before it; trial atoms on the sky, over the union of all exposures; the kernel's error learned or measured before
+atoms may absorb it; a threshold set by a measured rate of false births.
+
+### F.7 Data notes: the cluster field across missions
+
+An audit of 28 November found 5,098 records at SMACS 0723, of which 4,022 are science exposures that overlap the target.
+
+| Instrument | Exposures (train / tune / untouched) | Notes for a loader |
+|---|---|---|
+| JWST NIRCam, 11 filters | 556 (299 / 150 / 107) | programmes 2736, 4043, 6882 and 12774: several epochs |
+| JWST MIRI, 4 filters | 40 (24 / 8 / 8) | the coronagraphs mask 31.6% of the detector |
+| JWST NIRISS, 3 filters | 24 (10 / 6 / 8) | the band is in `PUPIL` when `FILTER` is `CLEAR` |
+| HST ACS and WFC3 | 136 chip records | `_flc` files hold two `SCI` chips in electrons: divide by `EXPTIME`, unlike WFC3/IR. The eight WFC3/UVIS training files are uncalibrated counts without `PHOTFLAM`. WFPC2 `_c1m` files are data quality only |
+| SPHEREx, 6 detectors | 694 (416 / 139 / 139) | keep pixels with flag bit 21 (a source). The second quick release stores its point-spread function as a cube, the third as a table |
+| Spitzer IRAC, 2 channels | 2,548 (1,141 / 532 / 875) | errors and flags in `_cbunc` and `_bimsk` |
+| GALEX, 2 bands | 24 (24 / 0 / 0) | photon counts; `EXPSTART` is in Unix seconds; exposure and flag maps are coarser than the counts |
+
+Outside those splits: Chandra ObsID 15296, XMM-Newton 0656201401, Swift XRT 00038573001, 00038573002 and 00046779001, AllWISE, Planck PR3
+(PSZ2 G284.97−23.69), and 273 redshifts from NED, for comparison only. Euclid's first release has nothing on this field and 1,330 calibrated frames
+on COSMOS. NuSTAR, Suzaku and pointed ROSAT have nothing on it.
+
+Read twice per pixel, and so with cosmic-ray hits that no pipeline can flag: 360 of the 1,032 LMC exposures, all in the `RAPID` mode
+with two groups. The NIRCam exposures of programme 2736 on the cluster field have eight groups.
