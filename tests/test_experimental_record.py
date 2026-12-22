@@ -705,10 +705,13 @@ def test_around_corrects_a_wrong_sky_only_where_there_are_data():
     record = gather(half, GRID, sky=wrong)
     sky = infer(record, Around(wrong))
     assert pixel_chi2(exposures[5:], sky) < 0.7 * pixel_chi2(exposures[5:], wrong)
-    empty = (record.weight[:, 0, 0] == 0).float()
-    far = torch.nn.functional.avg_pool2d(empty[None], 71, 1, 35)[0, 0] > 0.999
+    empty = record.weight[:, 0, 0] == 0
+    far = torch.nn.functional.avg_pool2d(empty[None].float(), 71, 1, 35)[0, 0] > 0.999
     assert bool(far.any())
     assert torch.allclose(sky.mean[0, 0][far], wrong.mean[0, 0][far], atol=1e-3)
+    # and where there are none, the sky is no surer than it was
+    assert torch.equal(sky.variance[empty], wrong.variance[empty])
+    assert bool((sky.variance[~empty] < wrong.variance[~empty]).all())
 
 
 def test_around_stays_bounded_at_a_saturated_core():

@@ -1208,6 +1208,7 @@ class Around:
         new = infer(gather(exposures, target, sky=new), Around(old, start=new))
 
     The variance that comes back takes the weight as uniform over the width of the blur.
+    Where no value reaches a cell, it is that of the sky in hand.
 
     Args:
         sky: the sky in hand, with its variance.
@@ -1231,8 +1232,8 @@ class Around:
         slope = record.data - _times(w, here) + _times(curve, here - mean)
         width = (k[:, 0] ** 2).sum((-1, -2), keepdim=True)
         # a cell no value reaches, such as a saturated core, gets no correction of its own
-        v = torch.where(w[:, 0, 0] == 0, 0.0, self.sky.variance[rows] / width)
-        v = v.clamp(min=1e-20)
+        reached, known = w[:, 0, 0] != 0, self.sky.variance[rows]
+        v = torch.where(reached, known / width, 0.0).clamp(min=1e-20)
         sharp = _curvature(curve, k).clamp(min=0)
         # scaled by the diagonal, so that one bright star does not set the pace for the map
         scale = (v / (1 + v * sharp)).sqrt()
@@ -1248,7 +1249,8 @@ class Around:
             x, r = x + a * p, r - a * q
             new = (r * r).sum((-1, -2), keepdim=True)
             p, size = r + new / size.clamp(min=1e-30) * p, new
-        return mean + blur(scale * x), v * _left(k[:, 0], v * sharp / width)
+        left = v * _left(k[:, 0], v * sharp / width)
+        return mean + blur(scale * x), torch.where(reached, left, known)
 
 
 def _left(kernel: Tensor, ratio: Tensor) -> Tensor:
