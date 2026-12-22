@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Posteriors of `associate` and `associate_many` with `exclusive=True` (the
+  default), and of `blends="pairs"`, are exact where rows compete for the same
+  counterparts. They came from belief propagation, which is exact only when the
+  candidate graph has no cycles; two left rows that share two candidates already
+  form one. In fields with about one source per search circle the posteriors of
+  competing rows were off by a few per cent on average and by up to 0.4 with two
+  catalogues, and by up to 0.98 with four, where the competition for one object
+  was counted once per catalogue. Each group of competing rows is now summed over
+  all its one-to-one assignments. Groups with more than 62 shared rows, or with
+  too many assignments, keep belief propagation, which is also still used for the
+  marginal likelihood that `completeness="em"` and `calibrate` maximise.
+- `associate_many(exclusive=True)` no longer raises "exclusive association did
+  not converge" in ordinary crowded fields. With several secondary catalogues
+  Anderson acceleration alone could cycle forever; damped updates now alternate
+  with it.
+- The best-first enumeration of `associate_many` (primaries with more than
+  `budget` combinations) no longer evaluates every hypothesis again at each check
+  of the remaining mass, so its cost no longer grows as the square of their number.
+
 ### Changed
 
 - numpy 2.0 is the minimum (`numpy>=2.0`). The old `numpy>=1.20` floor was
