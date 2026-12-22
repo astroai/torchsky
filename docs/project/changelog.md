@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CRVAL1` as the longitude whatever the axis order, so positions were wrong
   by up to tens of degrees without a warning. Zenithal projections such as TAN
   were not affected.
+- `WCS` with both a SIP polynomial and `cpdis1`/`cpdis2` lookup tables reads the
+  tables at the same pixel as the polynomial, as astropy and the HST pipelines
+  do. It read them at the pixel that the polynomial had already moved, which
+  put positions in an ACS/WFC exposure off by up to 1 milliarcsecond.
 - N-way association uses bounded hypothesis counts and log-domain residual
   bounds in crowded fields, preserves the no-counterpart hypothesis for a
   survey with zero completeness, and returns completeness in input order.
