@@ -48,6 +48,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `torchsky.experimental.record` (experimental): a `Record` holds everything that
+  a set of exposures says about the sky in a few maps per filter, so that fits,
+  coadds, detections and fluxes no longer open the exposures and cost the same for
+  any number of them. `gather` sums exposures of any dither, roll, blur, mask and
+  weight, one at a time, and records add and subtract. `infer` turns a record and
+  a prior (`Positive`, `Around` or any callable) into a `Sky`, `predict` turns a sky
+  into the pixels of any exposure, and `calibrate` corrects the pointing, gain and
+  background of exposures against a sky. `Record.coadd`, `detect`, `measure`,
+  `residual` and `change` answer the everyday questions. Guide:
+  [Records](../models/records.md).
+
 - `torchsky.map.exposure_fit.fit_sky(..., checkpoint=path)` saves the main
   fit's state every 30 minutes and at its end, and a new run with the same
   file resumes from it (registration skipped, main fit continued from the

@@ -757,9 +757,12 @@ class WCS(
                     header[cd_key] = float(header[cd_key]) / factor
         return header
 
-    def _clone_preserving_wcs_state(self) -> "WCS":
+    def _clone_preserving_wcs_state(
+        self, cards: Mapping[str, Any] | None = None
+    ) -> "WCS":
+        """A copy with lookup tables and affine state, and ``cards`` in its header."""
         clone = WCS(
-            self.to_header(relax=True, include_naxis=True),
+            {**self.to_header(relax=True, include_naxis=True), **(cards or {})},
             key=self.wcs_key,
             cpdis1=self.cpdis1,
             cpdis2=self.cpdis2,

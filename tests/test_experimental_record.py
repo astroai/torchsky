@@ -1,0 +1,917 @@
+"""torchsky.experimental.record: a few maps that say the same as the exposures.
+
+The exposures are synthetic but awkward: rotated against the grid, undersampled,
+masked, with unequal noise, and with a blur that changes over the detector.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+import pytest
+import torch
+
+from torchsky.experimental import record as rec
+from torchsky.experimental.record import (
+    Around,
+    Exposure,
+    Positive,
+    Record,
+    Response,
+    Sky,
+    calibrate,
+    gather,
+    infer,
+    predict,
+)
+from torchsky.experimental.render import PSFModes
+from torchsky.map import Target, plan
+from torchsky.wcs import WCS
+
+N, RA, DEC, PITCH, BAND = 320, 110.8, -73.45, 0.03, "F277W"
+
+
+def header(ra, dec, pitch, shape, angle=0.0, flip=1.0) -> dict:
+    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    p = pitch / 3600
+    return {
+        "NAXIS": 2,
+        "NAXIS1": shape[1],
+        "NAXIS2": shape[0],
+        "CTYPE1": "RA---TAN",
+        "CTYPE2": "DEC--TAN",
+        "CRVAL1": ra,
+        "CRVAL2": dec,
+        "CRPIX1": (shape[1] + 1) / 2,
+        "CRPIX2": (shape[0] + 1) / 2,
+        "CD1_1": c * p,
+        "CD1_2": -s * p * flip,
+        "CD2_1": s * p,
+        "CD2_2": c * p * flip,
+    }
+
+
+GRID = Target(header(RA, DEC, PITCH, (N, N)))
+
+
+def gauss(fx: float, fy: float, angle: float = 0.0, k: int = 17) -> torch.Tensor:
+    o = torch.arange(-k, k + 1).double()
+    y, x = torch.meshgrid(o, o, indexing="ij")
+    u = x * math.cos(angle) + y * math.sin(angle)
+    v = -x * math.sin(angle) + y * math.cos(angle)
+    g = torch.exp(-4 * math.log(2) * ((u / fx) ** 2 + (v / fy) ** 2))
+    return (g / g.sum()).float()
+
+
+ROUND = gauss(4.5, 4.5)[None]
+VARYING = torch.stack(
+    [ROUND[0], gauss(6, 4.5, 0.4) - ROUND[0], gauss(5, 7, -0.3) - ROUND[0]]
+)
+
+
+def sources(n: int = 60, seed: int = 0, low: float = 1.5, dex: float = 2.0):
+    r = torch.Generator().manual_seed(seed)
+    x, y = (torch.rand(n, generator=r) * (N - 120) + 60 for _ in range(2))
+    return x, y, 10 ** (torch.rand(n, generator=r) * dex + low)
+
+
+def blurred(kernel, x, y, flux, target=GRID, band=BAND) -> Sky:
+    """Point sources of the given fluxes (per cell) through the kernels, at any position."""
+    h, w = target.shape
+    out, half = kernel.new_zeros(len(kernel), h, w), kernel.shape[-1] // 2
+    knots = rec._knots(kernel)
+    gy, gx = torch.meshgrid(torch.arange(h), torch.arange(w), indexing="ij")
+    for a, b, c in zip(x, y, flux, strict=True):
+        cut = tuple(slice(max(0, int(v) - half - 2), int(v) + half + 4) for v in (b, a))
+        at = gx[cut] - a + half, gy[cut] - b + half
+        out[(slice(None), *cut)] += c * rec._sample(knots, *at)
+    return Sky(target, (band,), out[None], kernel=kernel[None])
+
+
+def observe(sky, kernel, n=5, noise=0.05, seed=1, size=150, band=BAND):
+    """Dithered exposures; with three modes the blur changes over each of them."""
+    r, out = torch.Generator().manual_seed(seed), []
+    for i in range(n):
+        wcs = header(RA + 2e-5 * i, DEC + 1e-5 * i, 0.063, (size, size), 17.0 * i)
+        a = torch.rand(2, generator=r) * 0.6 - 0.3
+
+        def weights(u, v, a=a):
+            slope = (a[0] + 0.3 * (u - 75) / 75, a[1] * (v - 75) / 75)
+            return torch.stack([torch.ones_like(u), *slope], -1)
+
+        variance = noise**2 * (1 + torch.rand(size, size, generator=r))
+        mask = torch.rand(size, size, generator=r) > 0.03
+        response = Response(kernel, weights if len(kernel) == 3 else None)
+        empty = torch.zeros(size, size)
+        e = Exposure(empty, variance, wcs, response, band, mask, 60000.0 + i)
+        value = predict(sky, e)
+        value = value + variance.sqrt() * torch.randn(size, size, generator=r)
+        out.append(replace(e, data=value))
+    return out
+
+
+def pixel_chi2(exposures, sky) -> float:
+    total = 0.0
+    for e in exposures:
+        model = predict(sky, e)
+        keep = e.keep & torch.isfinite(model)
+        pulls = (e.data - model)[keep].double() ** 2 / e.variance[keep].double()
+        total += float(pulls.sum())
+    return total
+
+
+# ------------------------------------------------------------------ the record itself
+def test_adding_is_the_transpose_of_reading():
+    r = torch.Generator().manual_seed(0)
+    x, y = (torch.rand(500, generator=r).double() * 50 + 5 for _ in range(2))
+    v, image = torch.randn(500, generator=r), torch.randn(1, 64, 64, generator=r)
+    for weights in (rec._cubic, rec._spline):
+        taps, out = rec._taps(x, y, 64, weights, image), torch.zeros(64 * 64)
+        rec._add([out], [v], taps)
+        left, right = (
+            (out * image.view(-1)).sum(),
+            (v * rec._read(image, taps)[0]).sum(),
+        )
+        assert float(left) == pytest.approx(float(right), abs=1e-3)
+
+
+def test_reading_and_sharing_keep_smooth_functions():
+    """A read passes through the cells, and both weights are exact for a cubic."""
+    r = torch.Generator().manual_seed(0)
+    image = torch.randn(1, 30, 40, generator=r).double()
+    v, u = torch.meshgrid(torch.arange(2, 27), torch.arange(2, 37), indexing="ij")
+    read = rec._sample(rec._knots(image), u.double(), v.double())
+    assert torch.allclose(read, image[:, 2:27, 2:37], atol=1e-5)
+    grid = torch.arange(200).double()
+    cubic = (1e-6 * (grid - 90) ** 3 - 1e-4 * (grid - 70) ** 2).expand(1, 200, 200)
+    x, y = (torch.rand(300, generator=r).double() * 60 + 70 for _ in range(2))
+    want = 1e-6 * (x - 90) ** 3 - 1e-4 * (x - 70) ** 2
+    assert torch.allclose(rec._sample(rec._knots(cubic), x, y)[0], want, atol=1e-6)
+    shared = rec._read(cubic, rec._taps(x, y, 200, rec._cubic, cubic))[0]
+    assert torch.allclose(shared, want, atol=1e-9)
+
+
+@pytest.mark.parametrize("kernel", [ROUND, VARYING], ids=["one mode", "three modes"])
+def test_a_record_gives_the_chi2_of_the_pixels(kernel):
+    x, y, f = sources()
+    truth = blurred(kernel, x, y, f)
+    exposures = observe(truth, kernel)
+    near = replace(truth, mean=0.98 * truth.mean)
+    record = gather(exposures, GRID, sky=near)
+    r = torch.Generator().manual_seed(5)
+    jitter = [torch.randn(60, generator=r) for _ in range(2)]
+    trials = [
+        blurred(kernel, x, y, f * 1.02),
+        blurred(kernel, x + 0.03, y, f),
+        blurred(kernel, x + jitter[0] * 0.05, y, f * (1 + 0.02 * jitter[1])),
+    ]
+    double = replace(record, data=record.data.double(), weight=record.weight.double())
+    base = pixel_chi2(exposures, truth)
+    start = double.chi2(replace(truth, mean=truth.mean.double()))
+    for trial in trials:
+        found = double.chi2(replace(trial, mean=trial.mean.double())) - start
+        wanted = pixel_chi2(exposures, trial) - base
+        assert float(found) == pytest.approx(wanted, rel=0.01, abs=0.5)
+
+
+def test_records_add_and_subtract():
+    x, y, f = sources()
+    e = observe(blurred(ROUND, x, y, f), ROUND)
+    whole, first, rest = gather(e, GRID), gather(e[:2], GRID), gather(e[2:], GRID)
+    size = 1e-4 * float(whole.data.abs().max())
+    assert torch.allclose(whole.data, (first + rest).data, atol=size)
+    size = 1e-4 * float(whole.weight.max())
+    assert torch.allclose((whole - rest).weight, first.weight, atol=size)
+    assert whole.count == (5,) and (whole - rest).count == (2,)
+
+
+def test_records_of_different_bands_and_kernel_sizes_join():
+    x, y, f = sources(10)
+    wide = gauss(7.0, 7.0, k=21)[None]
+    e = observe(blurred(ROUND, x, y, f), ROUND, n=2)
+    other = blurred(wide, x, y, f, band="F444W")
+    e += observe(other, wide, n=2, band="F444W")
+    whole = gather(e, GRID)
+    assert whole.bands == (BAND, "F444W") and whole.kernel.shape == (2, 1, 43, 43)
+    parts = gather(e[:2], GRID) + gather(e[2:], GRID)
+    assert torch.equal(parts.data, whole.data) and torch.equal(
+        parts.weight, whole.weight
+    )
+    found = infer(whole, Positive(5))
+    assert found["F444W"].shape == (1, N, N)
+    assert torch.isfinite(predict(other, e[2])).any()
+    with pytest.raises(ValueError, match="nothing to subtract"):
+        gather(e[:2], GRID) - whole
+
+
+def test_exposures_are_read_one_at_a_time():
+    x, y, f = sources(10)
+    exposures, alive = observe(blurred(ROUND, x, y, f), ROUND, n=3), []
+
+    def stream():
+        for e in exposures:
+            alive.append(len(alive))
+            yield e
+
+    assert torch.equal(gather(stream(), GRID).data, gather(exposures, GRID).data)
+    assert len(alive) == 3
+
+
+def test_only_the_part_on_the_target_is_read(monkeypatch):
+    x, y, f = sources(20)
+    small = Target(header(RA, DEC, PITCH, (80, 80)))
+    truth = blurred(ROUND, x, y, f)
+    e = observe(truth, ROUND, n=4, size=400)
+    part = gather(e, small)
+    monkeypatch.setattr(rec, "_LATTICE", 10_000)
+    assert torch.equal(gather(e, small).data, part.data)
+    monkeypatch.undo()
+    seen = [rec._window(WCS(i.wcs), small.wcs, (400, 400), (80, 80), "cpu") for i in e]
+    assert all((r.stop - r.start) * (c.stop - c.start) < 0.5 * 160_000 for r, c in seen)
+    away = replace(e[0], wcs=header(RA + 5.0, DEC, 0.063, (400, 400)))
+    assert gather([e[0], away], small).count == (1,)
+
+
+def test_wrong_input_is_refused():
+    x, y, f = sources(5)
+    truth = blurred(ROUND, x, y, f)
+    e = observe(truth, ROUND, n=2)
+    other = replace(e[1], response=Response(gauss(5.0, 5.0)[None]))
+    with pytest.raises(ValueError, match="another blur"):
+        predict(truth, other)
+    with pytest.raises(ValueError, match="another blur"):
+        gather([e[0], other], GRID, sky=truth)
+    with pytest.raises(ValueError, match="another target"):
+        gather(e, Target(header(RA, DEC, PITCH, (99, 99))), sky=truth)
+    with pytest.raises(KeyError, match="F444W"):
+        predict(truth, replace(e[0], band="F444W"))
+    with pytest.raises(ValueError, match="at least one exposure"):
+        gather([], GRID)
+    with pytest.raises(ValueError, match="needs weights"):
+        Response(VARYING)
+    with pytest.raises(ValueError, match="finite everywhere"):
+        replace(truth, mean=truth.mean / 0)
+    with pytest.raises(TypeError, match="True for the values to use"):
+        replace(e[0], mask=torch.zeros(150, 150))
+
+
+def test_gradients_reach_the_sky_the_data_and_the_pointing():
+    x, y, f = sources(6, low=1.0, dex=0.5)
+    kernel = ROUND.double()
+    truth = blurred(kernel, x, y, f)
+    e = observe(truth, ROUND, n=1)[0]
+    e = replace(
+        e,
+        data=torch.nan_to_num(e.data).double(),
+        variance=e.variance.double(),
+        response=Response(kernel),
+    )
+    mean = truth.mean.clone().requires_grad_()
+    record = gather([e], GRID)
+    (slope,) = torch.autograd.grad(record.chi2(replace(truth, mean=mean)), mean)
+    step = torch.randn(truth.mean.shape, dtype=torch.float64)
+    sides = [record.chi2(replace(truth, mean=truth.mean + s * step)) for s in (1, -1)]
+    assert float((slope * step).sum()) == pytest.approx(
+        float(sides[0] - sides[1]) / 2, rel=1e-6
+    )
+
+    data = e.data.clone().requires_grad_()
+    total = (gather([replace(e, data=data)], GRID).data * step).sum()
+    (slope,) = torch.autograd.grad(total, data)
+    size = float((slope * e.data).sum())
+    assert size == pytest.approx(float(total.detach()), rel=1e-9)
+
+    class Shifted:
+        def __init__(self, shift):
+            self.wcs, self.shift = WCS(e.wcs), shift
+
+        def pixel_to_world(self, u, v):
+            return self.wcs.pixel_to_world(u + self.shift, v)
+
+    def total_of(shift):
+        model = predict(truth, replace(e, wcs=Shifted(shift)))
+        return (model[40:110, 40:110] ** 2).sum()
+
+    shift = torch.tensor(0.1, dtype=torch.float64, requires_grad=True)
+    (slope,) = torch.autograd.grad(total_of(shift), shift)
+    ends = [
+        float(total_of(torch.tensor(0.1 + s, dtype=torch.float64)))
+        for s in (1e-3, -1e-3)
+    ]
+    assert float(slope) == pytest.approx((ends[0] - ends[1]) / 2e-3, rel=1e-3)
+
+
+# ------------------------------------------------------------------ the blur
+def placed(psf: PSFModes, wcs: dict, target=GRID, **options) -> torch.Tensor:
+    """The blur of an exposure of 150 by 150 pixels, on the cells of the target."""
+    blank = torch.ones(150, 150, dtype=torch.float64)
+    e = Exposure(blank, blank, wcs, Response(psf, **options), BAND)
+    return rec._kernel(e, target)
+
+
+def test_a_psf_table_lands_on_the_grid_with_its_flux_and_turn():
+    """An elliptical Gaussian, in a detector turned and flipped against the target."""
+    over, reach, sx, sy = 5, 60, 1.6, 0.9  # samples per pixel; widths in pixels
+    o = torch.arange(-reach, reach + 1).double() / over
+    y, x = torch.meshgrid(o, o, indexing="ij")
+    table = torch.exp(-0.5 * ((x / sx) ** 2 + (y / sy) ** 2))
+    wcs = header(RA, DEC, 0.063, (150, 150), angle=31.0, flip=-1.0)
+    kernel = placed(PSFModes(table[None], over, True), wcs)[0]
+    assert float(kernel.sum()) == pytest.approx(1.0, abs=2e-3)
+    half = kernel.shape[-1] // 2
+    o = torch.arange(-half, half + 1).double()
+    gy, gx = torch.meshgrid(o, o, indexing="ij")
+    c, s = math.cos(math.radians(31)), math.sin(math.radians(31))
+    scale = PITCH / 0.063
+    u, v = (c * gx + s * gy) * scale, (s * gx - c * gy) * scale
+    want = torch.exp(-0.5 * ((u / sx) ** 2 + (v / sy) ** 2))
+    want = want * scale**2 / (2 * math.pi * sx * sy)
+    assert torch.allclose(kernel, want, atol=2e-3 * float(want.max()))
+
+
+def test_an_optical_psf_gets_its_pixel():
+    psf = PSFModes.gaussian(0.8, oversample=5, half_width=12)
+    kernel = placed(psf, header(RA, DEC, 0.063, (150, 150)), at=(10.0, 20.0))[0]
+    half = kernel.shape[-1] // 2
+    o = torch.arange(-half, half + 1).double() * PITCH / 0.063
+    edge = [torch.special.ndtr((o + s) / 0.8) for s in (0.5, -0.5)]
+    line = edge[0] - edge[1]
+    want = line[:, None] * line * (PITCH / 0.063) ** 2
+    assert torch.allclose(kernel, want, atol=1e-4 * float(want.max()))
+
+
+def test_read_error_is_the_error_made():
+    """A point source at random places within a cell, against the kernel read from the grid."""
+    for width in (3.0, 4.5):
+        kernel = gauss(width, width, k=14)[None].double()
+        blank = torch.zeros(1, 1, 16, 16).double()
+        record = Record(GRID, (BAND,), blank, blank[None], kernel[None], (1,))
+        k = 4 * math.log(2) / width**2
+        o = torch.arange(-14, 15).double()
+        r = torch.Generator().manual_seed(1)
+        error, size = 0.0, 0.0
+        for _ in range(60):
+            dx, dy = torch.rand(2, generator=r).double()
+            line = [torch.exp(-k * (o + d) ** 2) for d in (dy, dx)]
+            want = line[0][:, None] * line[1]
+            knots = rec._knots(torch.exp(-k * (o**2 + o[:, None] ** 2))[None])
+            gy, gx = torch.meshgrid(o + 14, o + 14, indexing="ij")
+            part = (slice(4, 24), slice(4, 24))
+            got = rec._sample(knots, gx[part] + dx, gy[part] + dy)[0]
+            error += float(((got - want[part]) ** 2).sum())
+            size += float((want[part] ** 2).sum())
+        assert record.read_error(BAND) == pytest.approx(
+            math.sqrt(error / size), rel=0.1
+        )
+
+
+def test_kernels_are_written_on_the_fewest_others():
+    old = VARYING.double()
+    same, share = rec._span(old, old)
+    assert same is old and torch.equal(share, torch.eye(3).double())
+    # a blur inside the span, and one that is too close to tell apart
+    mixed = (old[0] + 0.3 * old[1] - 0.2 * old[2])[None]
+    near = old[:1] + 5e-4 * float(old[0].norm() / old[2].norm()) * old[2:]
+    for own, basis in ((mixed, old), (near, old[:1])):
+        kept, share = rec._span(basis, own)
+        assert kept is basis
+        back = torch.einsum("pq,qyx->pyx", share, kept)
+        assert float((back - own).norm() / old[0].norm()) < 1e-3
+    # one that needs a new kernel, on a wider grid
+    own = gauss(6.0, 4.0, 1.0, k=21)[None].double()
+    kept, share = rec._span(old, own)
+    assert len(kept) == 4 and kept.shape[-1] == 43 and float(share[0, 0]) == 1.0
+    back = torch.einsum("pq,qyx->pyx", share, kept)
+    assert torch.allclose(back, own, atol=1e-12)
+    with pytest.raises(ValueError, match="repeat a kernel"):
+        rec._span(old[:1].expand(3, -1, -1), own.expand(3, -1, -1))
+
+
+def test_a_rolling_telescope_needs_few_kernels():
+    """The number of kernels follows from the shape of the blur, not from the exposures."""
+    kernel, count = gauss(6.0, 4.0)[None], []
+    for i in range(1, 40):
+        kernel, _ = rec._span(kernel, gauss(6.0, 4.0, 0.25 * i)[None])
+        count.append(len(kernel))
+    assert count[-1] == count[15] <= 12
+
+
+def rolled(n: int = 6):
+    """A telescope that rolls: exposures of one field with an elongated blur in each."""
+    x, y, f = sources(25, low=0.5, dex=1.5)
+    exposures, skies = [], []
+    for i, e in enumerate(observe(blurred(ROUND, x, y, f), ROUND, n=n)):
+        kernel = gauss(6.0, 4.0, 0.25 * i)[None]
+        e = replace(e, response=Response(kernel))
+        skies.append(blurred(kernel, x, y, f))
+        noise = torch.randn(150, 150, generator=torch.Generator().manual_seed(i))
+        value = predict(skies[-1], e) + e.variance.sqrt() * noise
+        exposures.append(replace(e, data=value))
+    return (x, y, f), exposures, skies
+
+
+def test_exposures_of_a_telescope_that_rolls_make_one_record():
+    (x, y, f), exposures, _ = rolled()
+    record = gather(exposures, GRID)
+    kernel = record.kernel[0]
+    assert 2 <= len(kernel) <= 6
+    assert torch.equal(kernel[:1], exposures[0].response.psf)
+    truth = blurred(kernel, x, y, f)
+    count = sum(int(e.keep.sum()) for e in exposures)
+    assert pixel_chi2(exposures, truth) / count == pytest.approx(1.0, abs=0.02)
+    ra, dec = GRID.wcs.pixel_to_world(x.double(), y.double())
+    found = record.measure(BAND, ra, dec)
+    pulls = (found.flux - f.double() * PITCH**2) / found.error
+    assert abs(float(pulls.mean())) < 0.6 and 0.6 < float(pulls.std()) < 1.4
+    # the order of the exposures and the place where they are added do not matter
+    parts = gather(exposures[3:], GRID) + gather(exposures[:3], GRID)
+    other = parts.measure(BAND, ra, dec)
+    assert float(((other.flux - found.flux) / found.error).abs().max()) < 0.05
+    assert torch.allclose(other.error, found.error, rtol=1e-3)
+    less = (parts - gather(exposures[5:], GRID)).measure(BAND, ra, dec)
+    want = gather(exposures[:5], GRID).measure(BAND, ra, dec)
+    assert float(((less.flux - want.flux) / want.error).abs().max()) < 0.05
+
+
+def test_a_blur_that_varies_joins_one_that_varies_otherwise():
+    """Two detectors, each with its own kernels and their change over the field."""
+    x, y, f = sources(25, low=0.0, dex=1.0)
+    two = torch.stack([gauss(5, 5), gauss(7, 4, 0.2) - gauss(5, 5)])
+
+    def slope(u, v):
+        return torch.stack([torch.ones_like(u), (u - v) / 150], -1)
+
+    first = observe(blurred(VARYING, x, y, f), VARYING, n=3)
+    second = []
+    for e in observe(blurred(two, x, y, f), two[:1], n=3, seed=5):
+        e = replace(e, response=Response(two, slope))
+        noise = torch.randn(150, 150, generator=torch.Generator().manual_seed(9))
+        value = predict(blurred(two, x, y, f), e) + e.variance.sqrt() * noise
+        second.append(replace(e, data=value))
+    record = gather(first + second, GRID)
+    assert record.kernel.shape[1] == 5
+    truth = blurred(record.kernel[0], x, y, f)
+    count = sum(int(e.keep.sum()) for e in first + second)
+    assert pixel_chi2(first + second, truth) / count == pytest.approx(1.0, abs=0.02)
+
+
+# ------------------------------------------------------------------ reads of a record
+def test_joint_fluxes_are_unbiased_even_with_a_wrong_sky():
+    x, y, f = sources(40, seed=3, low=0.0, dex=1.5)
+    truth = blurred(ROUND, x, y, f)
+    ra, dec = GRID.wcs.pixel_to_world(x.double(), y.double())
+    flux = f.double() * PITCH**2
+    wrong = replace(
+        truth, mean=0.8 * truth.mean + 0.03
+    )  # a fifth is missing, plus a level
+    plain, corrected = [], []
+    for t in range(12):
+        record = gather(observe(truth, ROUND, seed=10 + t), GRID)
+        a = record.measure(BAND, ra, dec)
+        b = record.measure(BAND, ra, dec, sky=wrong)
+        plain.append((a.flux - flux) / a.error)
+        corrected.append((b.flux + 0.8 * flux - flux) / b.error)
+    for pulls in (torch.stack(plain), torch.stack(corrected)):
+        assert abs(float(pulls.mean())) < 0.15
+        assert 0.85 < float(pulls.std()) < 1.15
+
+
+def test_fluxes_with_a_blur_that_varies():
+    x, y, f = sources(40, seed=3, low=0.0, dex=1.5)
+    truth = blurred(VARYING, x, y, f)
+    ra, dec = GRID.wcs.pixel_to_world(x.double(), y.double())
+    pulls = []
+    for t in range(6):
+        record = gather(observe(truth, VARYING, seed=30 + t), GRID)
+        found = record.measure(BAND, ra, dec)
+        pulls.append((found.flux - f.double() * PITCH**2) / found.error)
+    pulls = torch.stack(pulls)
+    assert abs(float(pulls.mean())) < 0.2 and 0.8 < float(pulls.std()) < 1.2
+
+
+def test_tiles_give_the_same_fluxes_as_one_solve(monkeypatch):
+    x, y, f = sources(120, seed=4, low=0.5, dex=1.5)
+    record = gather(observe(blurred(ROUND, x, y, f), ROUND), GRID)
+    ra, dec = GRID.wcs.pixel_to_world(x.double(), y.double())
+    many = record.measure(BAND, ra, dec, background=False, radius_arcsec=0.4)
+    solve = rec._solve_fluxes
+    monkeypatch.setattr(
+        rec,
+        "_solve_fluxes",
+        lambda *a: solve(*a[:6], 10_000, *a[7:]),
+    )
+    one = record.measure(BAND, ra, dec, background=False, radius_arcsec=0.4)
+    assert float(((many.flux - one.flux) / one.error).abs().max()) < 0.05
+    assert torch.allclose(many.error, one.error, rtol=0.01)
+    dense = many.covariance.to_dense()
+    assert torch.allclose(dense.diagonal().sqrt(), many.error, rtol=1e-6)
+
+
+def test_sources_the_data_cannot_tell_have_no_error_bar():
+    x, y, f = sources(5, low=2.0, dex=0.5)
+    record = gather(observe(blurred(ROUND, x, y, f), ROUND), GRID)
+    x = torch.cat(
+        [x, x[:1], torch.tensor([-500.0])]
+    ).double()  # a twin, and one off the grid
+    y = torch.cat([y, y[:1], torch.tensor([10.0])]).double()
+    found = record.measure(BAND, *GRID.wcs.pixel_to_world(x, y))
+    lost = torch.isinf(found.error)
+    assert lost.tolist() == [True, False, False, False, False, True, True]
+    pair = float(found.flux[0] + found.flux[5])
+    assert pair == pytest.approx(float(f[0]) * PITCH**2, rel=0.05)
+
+
+def test_detect_finds_every_source_at_its_place():
+    r = torch.Generator().manual_seed(3)
+    cells = torch.arange(60, 260, 40).float()
+    x = (cells + torch.rand(5, 5, generator=r)).reshape(-1)
+    y = (cells[:, None] + torch.rand(5, 5, generator=r)).reshape(-1)
+    truth = blurred(ROUND, x, y, torch.full((25,), 60.0))
+    record = gather(observe(truth, ROUND), GRID)
+    found = record.detect(BAND, 6.0)
+    gx, gy = GRID.wcs.world_to_pixel(found["ra_deg"], found["dec_deg"])
+    distance = torch.hypot(gx[:, None] - x, gy[:, None] - y).min(1)
+    assert found["snr"].numel() == 25 and len(set(distance.indices.tolist())) == 25
+    # the error of a centre is about 0.4 of the blur's width over the signal-to-noise ratio
+    assert float(distance.values.max()) < 4 * 0.6 * 4.5 / float(found["snr"].min())
+    assert float((found["flux"] / PITCH**2 / 60 - 1).abs().max()) < 0.2
+    assert torch.equal(found["snr"], found["snr"].sort(descending=True).values)
+
+
+def test_residual_and_change_find_what_is_new():
+    x, y, f = sources(40, seed=8)
+    old = blurred(ROUND, x, y, f)
+    extra = (torch.tensor([v]) for v in (150.3, 171.6, 25.0))
+    new = blurred(ROUND, *(torch.cat(p) for p in zip((x, y, f), extra, strict=True)))
+    after, before = observe(new, ROUND, seed=2), observe(old, ROUND, seed=3)
+
+    def one(found, sign=1.0):
+        gx, gy = GRID.wcs.world_to_pixel(found["ra_deg"], found["dec_deg"])
+        assert found["snr"].numel() == 1
+        assert float(torch.hypot(gx - 150.3, gy - 171.6)[0]) < 0.6
+        assert float(found["flux"][0]) == pytest.approx(sign * 25 * PITCH**2, rel=0.25)
+
+    one(gather(after, GRID, sky=old).residual(old).detect(BAND, 6.0))
+    # neither record is compared with the truth, only with a sky that fits both
+    sky = infer(gather(after + before, GRID), Positive(30))
+    sky = replace(sky, variance=(0.1 * sky.mean[:, 0]) ** 2 + 0.05**2)
+    sky = infer(gather(after + before, GRID, sky=sky), Around(sky))
+    late, early = (gather(e, GRID, sky=sky) for e in (after, before))
+    one(late.change(early, sky).detect(BAND, 6.0))
+    one(early.change(late, sky).detect(BAND, 6.0, negative=True), -1.0)
+    assert late.change(early, sky).detect(BAND, 6.0, negative=True)["snr"].numel() == 0
+
+
+def test_a_change_is_the_best_fit_with_a_free_sky():
+    """Two modes and uniform weights: the change, with the sky that both share solved for."""
+    r = torch.Generator().manual_seed(4)
+    target = Target(header(RA, DEC, PITCH, (16, 16)))
+    kernel = torch.rand(1, 2, 3, 3, generator=r).double()
+    parts = []
+    for _ in range(2):
+        a = torch.randn(2, 5, generator=r).double()
+        w = (a @ a.mT)[None, :, :, None, None].expand(1, 2, 2, 16, 16)
+        d = torch.randn(1, 2, 16, 16, generator=r).double()
+        parts.append(Record(target, (BAND,), d, w, kernel, (1,)))
+    empty = Sky(target, (BAND,), torch.zeros(1, 2, 16, 16).double())
+    found = parts[0].change(parts[1], empty)
+    (wa, da), (wb, db) = ((p.weight[0, :, :, 8, 8], p.data[0, :, 8, 8]) for p in parts)
+    normal = torch.cat([torch.cat([wa + wb, wa], 1), torch.cat([wa, wa], 1)])
+    both = torch.linalg.solve(normal, torch.cat([da + db, da]))
+    weight = found.weight[0, :, :, 8, 8]
+    change = torch.linalg.solve(weight, found.data[0, :, 8, 8])
+    assert torch.allclose(change, both[2:])
+    assert torch.allclose(torch.linalg.inv(weight), torch.linalg.inv(normal)[2:, 2:])
+
+
+@pytest.mark.parametrize("kernel", [ROUND, VARYING], ids=["one mode", "three modes"])
+def test_a_coadd_is_the_mean_of_the_data(kernel):
+    x, y, f = sources(low=0.0, dex=1.0)
+    truth = blurred(kernel, x, y, f)
+    level = replace(truth, mean=truth.mean + kernel.sum((1, 2))[:, None, None])
+    record = gather(observe(level, kernel), GRID)
+    image, variance = record.coadd(BAND, 0.09)
+    want = rec._Blur(gauss(3.0, 3.0)[None, None], GRID.shape)(level.mean[:, 0])[0, 0]
+    seen = torch.isfinite(image) & (variance < 4 * variance.min())
+    pulls = ((image - want) / variance.sqrt())[seen]
+    assert float(seen.float().mean()) > 0.3
+    assert 0.8 < float(pulls.std()) < 1.3
+    assert bool(torch.isnan(image[0, 0]))
+
+
+# ------------------------------------------------------------------ priors
+def test_the_positive_prior_beats_the_mean_on_a_new_exposure():
+    x, y, f = sources(low=0.0, dex=1.5)
+    e = observe(blurred(ROUND, x, y, f), ROUND, n=6)
+    record = gather(e[:5], GRID)
+    fitted = infer(record, Positive(60))
+    image, _ = record.coadd(BAND, 0.03)
+    mean = replace(fitted, mean=torch.nan_to_num(image)[None, None])
+    holes = replace(fitted, mean=torch.isnan(image).float()[None, None])
+    seen = replace(e[5], mask=e[5].keep & (predict(holes, e[5]).abs() < 1e-3))
+    assert pixel_chi2([seen], fitted) < pixel_chi2([seen], mean)
+    assert pixel_chi2([seen], fitted) / float(seen.keep.sum()) < 1.1
+
+
+def test_the_positive_prior_takes_a_blur_that_varies():
+    x, y, f = sources(low=0.5, dex=1.5)
+    truth = blurred(VARYING, x, y, f)
+    e = observe(truth, VARYING, n=6)
+    fitted = infer(gather(e[:5], GRID), Positive(80))
+    count = int((e[5].keep & torch.isfinite(predict(truth, e[5]))).sum())
+    assert pixel_chi2(e[5:], fitted) / count < 1.15
+
+
+@pytest.mark.parametrize("modes", [1, 2])
+def test_around_is_the_gaussian_posterior(modes):
+    """Mean and variance against the dense linear system, on a patch small enough to write out."""
+    n, r = 24, torch.Generator().manual_seed(2)
+    target = Target(header(RA, DEC, PITCH, (n, n)))
+    kernel = torch.stack(
+        [gauss(3.0, 3.0, k=5), gauss(4.0, 2.5, 0.5, k=5) - gauss(3.0, 3.0, k=5)]
+    )
+    kernel = kernel[:modes].double()
+    mean = torch.rand(1, modes, n, n, generator=r).double()
+    start = Sky(target, (BAND,), mean, 0.1 + torch.rand(1, n, n, generator=r).double())
+    a = torch.randn(n, n, modes, 3, generator=r).double()
+    if modes == 1:
+        a[torch.rand(n, n, generator=r) < 0.4] = 0.0
+    weight = (a @ a.mT).permute(2, 3, 0, 1)[None]
+    data = torch.randn(1, modes, n, n, generator=r).double()
+    record = Record(target, (BAND,), data, weight, kernel[None], (1,))
+    unit = torch.eye(n * n).view(n * n, n, n).double()
+    blur = rec._Blur(kernel.expand(1, -1, -1, -1), (n, n))
+    dense = torch.stack([blur(u[None])[0].reshape(-1) for u in unit], 1)
+    wide = torch.zeros(modes * n * n, modes * n * n, dtype=torch.float64)
+    for i in range(modes):
+        for j in range(modes):
+            block = torch.diag(weight[0, i, j].reshape(-1))
+            wide[i * n * n : (i + 1) * n * n, j * n * n : (j + 1) * n * n] = block
+    v = start.variance.reshape(-1) / float((kernel[0] ** 2).sum())
+    v = torch.where(weight[0, 0, 0].reshape(-1) > 0, v, 1e-20)
+    m, d = mean.reshape(-1), data.reshape(-1)
+    precision = dense.T @ wide @ dense + torch.diag(1 / v)
+    delta = torch.linalg.solve(precision, dense.T @ (d - wide @ m))
+    found = infer(record, Around(start, iterations=300))
+    assert torch.allclose(found.mean.reshape(-1), m + dense @ delta, atol=1e-4)
+
+
+def test_around_states_its_error():
+    """With a prior and a weight that change slowly, against the dense posterior."""
+    n = 24
+    target = Target(header(RA, DEC, PITCH, (n, n)))
+    kernel = gauss(3.0, 3.0, k=5)[None].double()
+    ramp = torch.linspace(0.5, 1.5, n).double()
+    weight = (20 * ramp[:, None] * ramp).expand(n, n)[None, None, None].contiguous()
+    variance = (0.3 * ramp).expand(n, n)[None].contiguous()
+    start = Sky(target, (BAND,), torch.zeros(1, 1, n, n).double(), variance)
+    empty = torch.zeros(1, 1, n, n).double()
+    record = Record(target, (BAND,), empty, weight, kernel[None], (1,))
+    blur = rec._Blur(kernel[None], (n, n))
+    unit = torch.eye(n * n).view(n * n, n, n).double()
+    dense = torch.stack([blur(u[None])[0].reshape(-1) for u in unit], 1)
+    v = variance.reshape(-1) / float((kernel**2).sum())
+    precision = dense.T @ (weight.reshape(-1, 1) * dense) + torch.diag(1 / v)
+    want = (dense @ torch.linalg.inv(precision) @ dense.T).diagonal().view(n, n)
+    found = infer(record, Around(start)).variance[0]
+    middle = (slice(6, 18), slice(6, 18))
+    assert torch.allclose(found[middle], want[middle], rtol=0.05)
+
+
+def test_around_corrects_a_wrong_sky_only_where_there_are_data():
+    x, y, f = sources(low=2.0, dex=1.0)
+    truth = blurred(ROUND, x, y, f)
+    exposures = observe(truth, ROUND, n=6)
+    unsure = (0.1 * truth.mean[:, 0]) ** 2 + 1e-6
+    wrong = replace(truth, mean=0.9 * truth.mean, variance=unsure)
+    half = [replace(e, mask=e.keep & (torch.arange(150) < 75)) for e in exposures[:5]]
+    record = gather(half, GRID, sky=wrong)
+    sky = infer(record, Around(wrong))
+    assert pixel_chi2(exposures[5:], sky) < 0.7 * pixel_chi2(exposures[5:], wrong)
+    empty = (record.weight[:, 0, 0] == 0).float()
+    far = torch.nn.functional.avg_pool2d(empty[None], 71, 1, 35)[0, 0] > 0.999
+    assert bool(far.any())
+    assert torch.allclose(sky.mean[0, 0][far], wrong.mean[0, 0][far], atol=1e-3)
+
+
+def test_around_stays_bounded_at_a_saturated_core():
+    """No value at the centre of a bright star is valid, and the sky in hand is 10% too faint."""
+    star = (torch.tensor([v]) for v in (160.4, 159.7, 3e4))
+    truth = blurred(ROUND, *star)
+    peak = float(truth.mean.max())
+    unsure = (0.1 * truth.mean[:, 0]) ** 2 + 1e-4
+    faint = replace(truth, mean=0.9 * truth.mean, variance=unsure)
+    for full, allowed in ((800, 0.05), (200, 0.2)):
+        exposures = [
+            replace(e, mask=e.keep & (predict(truth, e) < full))
+            for e in observe(truth, ROUND, n=6)
+        ]
+        sky = infer(gather(exposures, GRID, sky=faint), Around(faint))
+        sky = infer(gather(exposures, GRID, sky=sky), Around(faint, start=sky))
+        error, core = (sky.mean - truth.mean).abs() / peak, truth.mean > full
+        assert float(error[core].max()) < allowed
+        assert float(error[~core].max()) < 0.015
+
+
+# ------------------------------------------------------------------ calibration
+def bend(exposures, gain=1.03, level=0.05, **cards):
+    out = []
+    for e in exposures:
+        wcs = dict(e.wcs)
+        for name, shift in cards.items():
+            wcs[name] += shift
+        data, variance = gain * e.data + level, gain**2 * e.variance
+        out.append(replace(e, data=data, variance=variance, wcs=wcs))
+    return out
+
+
+def away(a, b) -> float:
+    """Largest distance in arcsec between two pointings, over the corners of the image."""
+    u, v = (
+        torch.tensor([0.0, 149.0, 0.0, 149.0]),
+        torch.tensor([0.0, 0.0, 149.0, 149.0]),
+    )
+    p, q = (
+        torch.stack(
+            GRID.wcs.world_to_pixel(
+                *WCS(dict(w)).pixel_to_world(u.double(), v.double())
+            )
+        )
+        for w in (a, b)
+    )
+    return float(torch.hypot(*(p - q)).max()) * PITCH
+
+
+def test_calibrate_finds_the_shift_gain_and_background():
+    x, y, f = sources(80, seed=6)
+    truth = blurred(ROUND, x, y, f)
+    exposures = observe(truth, ROUND, n=3, noise=0.02)
+    fixed, table = calibrate(bend(exposures, CRVAL2=0.004 / 3600), truth)
+    assert torch.allclose(table["gain"], torch.full((3,), 1.03).double(), atol=5e-4)
+    level = torch.full((3,), 0.05).double()
+    assert torch.allclose(table["background"], level, atol=1e-3)
+    assert table["dx_arcsec"].shape == (3,) and int(table["rejected"].sum()) == 0
+    for a, b in zip(fixed, exposures, strict=True):
+        assert away(a.wcs, b.wcs) < 3e-5  # the header was wrong by 4e-3
+
+
+def test_calibrate_finds_a_shift_of_many_pixels():
+    """Two visits of one deep field disagree by 0.69 arcsec in the archive: eleven pixels."""
+    x, y, f = sources(80, seed=6)
+    truth = blurred(ROUND, x, y, f)
+    e = observe(truth, ROUND, n=2, noise=0.02)[1:]
+    fixed, _ = calibrate(bend(e, gain=1.0, CRVAL2=-0.69 / 3600), truth)
+    assert away(fixed[0].wcs, e[0].wcs) < 3e-5
+
+
+def test_a_moved_image_does_not_turn():
+    """At high declination a new CRVAL1 alone turns the image; every corner moves alike here."""
+    corners = torch.tensor(
+        [[0.0, 2000.0, 0.0, 2000.0], [0.0, 0.0, 2000.0, 2000.0]]
+    ).double()
+    target = Target(header(RA, 89.0, PITCH, (4000, 4000)))
+    wcs = header(RA, 89.0, 0.063, (2001, 2001), angle=17.0)
+
+    def places(w):
+        return torch.stack(
+            target.wcs.world_to_pixel(*WCS(dict(w)).pixel_to_world(*corners))
+        )
+
+    moved = rec._moved(wcs, target, (23.0, -11.0), (2001, 2001))
+    step = places(moved) - places(wcs)
+    assert torch.allclose(step, torch.tensor([[23.0], [-11.0]]).double(), atol=1e-4)
+    alone = wcs | {k: moved[k] for k in ("CRVAL1", "CRVAL2")}
+    assert float((places(alone) - places(wcs) - step).abs().max()) > 0.1
+
+    # the same for an alternate description of the image, in arcmin
+    other = {k: v for k, v in wcs.items() if k.startswith("NAXIS")}
+    for k, v in wcs.items():
+        if not k.startswith("NAXIS"):
+            other[f"{k}A"] = v * 60 if k[:3] in ("CRV", "CD1", "CD2") else v
+    other |= {"CUNIT1A": "arcmin", "CUNIT2A": "arcmin"}
+    before = WCS(other, key="A")
+    after = rec._moved(before, target, (23.0, -11.0), (2001, 2001))
+    assert after.wcs_key == "A"
+    before, after = (
+        torch.stack(target.wcs.world_to_pixel(*w.pixel_to_world(*corners)))
+        for w in (before, after)
+    )
+    assert torch.allclose(before, places(wcs), atol=1e-6)
+    assert torch.allclose(after - before, step, atol=1e-6)
+
+
+def test_calibrate_keeps_what_is_known():
+    x, y, f = sources(80, seed=6)
+    truth = blurred(ROUND, x, y, f)
+    bent = bend(observe(truth, ROUND, n=1), gain=1.03, level=0.0, CRVAL2=0.004 / 3600)
+    _, free = calibrate(bent, truth)
+    fixed, table = calibrate(bent, truth, gain_error=0.0, background_error=0.0)
+    assert float(table["gain"]) == 1.0 and float(table["background"]) == 0.0
+    assert float(table["gain_error"]) == 0.0
+    assert torch.equal(fixed[0].data[fixed[0].keep], bent[0].data[bent[0].keep])
+    _, tied = calibrate(bent, truth, gain_error=1e-4)
+    assert abs(float(tied["gain"]) - 1) < 0.5 * abs(float(free["gain"]) - 1)
+
+
+def test_calibrate_rejects_cosmic_rays_and_nothing_else():
+    x, y, f = sources(80, seed=6, low=1.0, dex=1.5)
+    truth = blurred(ROUND, x, y, f)
+    truth = replace(truth, variance=(0.02 * truth.mean[:, 0]) ** 2)
+    e = observe(truth, ROUND, n=1)[0]
+    r = torch.Generator().manual_seed(2)
+    hit = (torch.rand(150, 150, generator=r) < 0.004) & e.keep
+    hit &= torch.isfinite(predict(truth, e))
+    fixed, table = calibrate([replace(e, data=e.data + 2.0 * hit)], truth, reject=5.0)
+    lost = e.keep & ~fixed[0].keep
+    assert int(hit.sum()) > 30 and int(table["rejected"][0]) == int(lost.sum())
+    assert int((hit & ~lost).sum()) <= 0.05 * int(hit.sum())
+    assert int((lost & ~hit).sum()) <= 2
+
+
+def test_calibrate_moves_a_distorted_wcs_and_refuses_other_objects():
+    x, y, f = sources(80, seed=6)
+    truth = blurred(ROUND, x, y, f)
+    e = observe(truth, ROUND, n=1)[0]
+    cards = {"CTYPE1": "RA---TAN-SIP", "CTYPE2": "DEC--TAN-SIP"}
+    cards |= {"A_ORDER": 2, "B_ORDER": 2, "A_2_0": 1e-5, "B_1_1": -2e-5}
+    e = replace(e, wcs=e.wcs | cards)
+    e = replace(e, data=predict(truth, e))
+    bent = replace(e, wcs=e.wcs | {"CRVAL2": e.wcs["CRVAL2"] + 0.01 / 3600})
+    as_header, _ = calibrate([bent], truth)
+    as_wcs, _ = calibrate([replace(bent, wcs=WCS(bent.wcs))], truth)
+    assert away(as_header[0].wcs, e.wcs) < 2e-5
+    assert isinstance(as_wcs[0].wcs, WCS)
+    assert away(as_wcs[0].wcs.to_header(include_naxis=True), e.wcs) < 2e-5
+
+    class Opaque:
+        def pixel_to_world(self, u, v):
+            return WCS(e.wcs).pixel_to_world(u, v)
+
+    with pytest.raises(TypeError, match="neither"):
+        calibrate([replace(e, wcs=Opaque())], truth)
+
+
+def test_calibrate_refuses_an_empty_sky():
+    x, y, f = sources(5)
+    truth = blurred(ROUND, x, y, f)
+    e = observe(truth, ROUND, n=1)
+    with pytest.raises(ValueError, match="nothing to calibrate"):
+        calibrate(e, replace(truth, mean=0 * truth.mean), reach_arcsec=0.0)
+
+
+# ------------------------------------------------------------------ other uses and devices
+def test_the_same_algebra_gives_polarisation_maps():
+    """Coefficients (1, cos 2 psi, sin 2 psi) make the I, Q, U normal equations of a survey."""
+    r = torch.Generator().manual_seed(2)
+    x, y, _ = sources(30, seed=2)
+    fluxes = [torch.randn(30, generator=r) * 50 for _ in range(3)]
+    parts = [blurred(ROUND, x, y, flux).mean[0, 0] for flux in fluxes]
+    truth = Sky(GRID, (BAND,), torch.stack(parts)[None])
+    kernel, exposures = ROUND.expand(3, -1, -1), []
+    for i in range(8):
+        wcs = header(RA + 2e-5 * i, DEC + 1e-5 * i, PITCH, (N, N), 11.0 * i)
+        psi = math.pi * i / 8
+        angles = torch.tensor([1.0, math.cos(2 * psi), math.sin(2 * psi)])
+        blank, variance = torch.zeros(N, N), torch.full((N, N), 1e-4)
+        e = Exposure(blank, variance, wcs, Response(kernel, angles), BAND)
+        noise = 0.01 * torch.randn(N, N, generator=r)
+        exposures.append(replace(e, data=predict(truth, e) + noise))
+    record = gather(exposures, GRID)
+    box = (..., slice(80, 240), slice(80, 240))
+    w = record.weight[0][box].permute(2, 3, 0, 1).double()
+    d = record.data[0][box].permute(1, 2, 0).double()
+    solved = torch.linalg.solve(w, d[..., None])[..., 0].permute(2, 0, 1)
+    assert float((solved - truth.mean[0][box]).std((1, 2)).max()) < 0.02
+
+
+def test_plan_takes_exposures():
+    x, y, f = sources(5)
+    e = observe(blurred(ROUND, x, y, f), ROUND, n=3)
+    target = plan(e, pixel_scale_arcsec=PITCH)
+    record = gather(e, target)
+    used = float((record.weight * 1.0).sum())
+    total = sum(float((1 / i.variance[i.keep]).sum()) for i in e)
+    assert used == pytest.approx(total, rel=1e-3)  # every value is on the planned grid
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+def test_cuda_gives_the_same_numbers():
+    x, y, f = sources(30)
+    truth = blurred(ROUND, x, y, f)
+    e = observe(truth, ROUND, n=3)
+
+    def on(i, device):
+        moved = {k: getattr(i, k).to(device) for k in ("data", "variance", "mask")}
+        return replace(i, response=Response(ROUND.to(device)), **moved)
+
+    ra, dec = GRID.wcs.pixel_to_world(x.double(), y.double())
+    out = []
+    for device in ("cpu", "cuda"):
+        moved = [on(i, device) for i in e]
+        sky = infer(gather(moved, GRID), Positive(20))
+        fixed, _ = calibrate(moved, sky)
+        record = gather(fixed, GRID, sky=sky)
+        assert record.data.device.type == device
+        out.append(record.measure(BAND, ra, dec).flux.cpu())
+    assert torch.allclose(*out, rtol=1e-3, atol=1e-6)
