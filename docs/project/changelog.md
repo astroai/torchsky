@@ -429,6 +429,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The tests run on PyTorch 2.16. The supported range stays `torch>=2.13`.
 - Images are resampled by a native kernel on the CPU when no gradient is needed, 4 to 9
   times as fast as before for images of 64 to 2,048 pixels on a side. A Lanczos-3 coadd of
   four 2048 x 2048 images takes 3.2 s instead of 16 s, and a bilinear one 2.3 s instead

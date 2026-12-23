@@ -729,6 +729,15 @@ def linear_band_grid_diagonal_majorizer(
     return diagonal
 
 
+def _data_solution(
+    rhs: Tensor, sensitivity: Tensor, *, least: float, elsewhere: Tensor
+) -> Tensor:
+    """``rhs / sensitivity`` where the sensitivity is at least ``least``."""
+    sensitivity = sensitivity.detach()
+    safe = torch.where(sensitivity > 0.0, sensitivity, torch.ones_like(sensitivity))
+    return torch.where(sensitivity >= least, rhs.detach() / safe, elsewhere)
+
+
 def solve_linear_band_grid_cg(
     operator_or_set: BoundObservationOperator | BoundObservationOperatorSet,
     data: Tensor | Sequence[Tensor],
@@ -1030,12 +1039,12 @@ def solve_linear_band_grid_cg(
                         )
                         rhs_applications += 1
 
-            prior_sol = (
-                torch.where(
-                    stage_sens_diag >= (well_covered_fraction * median_sens),
-                    stage_rhs_base.detach()
-                    / torch.where(stage_sens_diag > 0.0, stage_sens_diag, 1.0).detach(),
-                    sol_det,
+            prior_sol: Tensor = (
+                _data_solution(
+                    stage_rhs_base,
+                    stage_sens_diag,
+                    least=well_covered_fraction * median_sens,
+                    elsewhere=sol_det,
                 )
                 if (use_data_irls and stage_sens_diag is not None)
                 else sol_det
@@ -1217,7 +1226,9 @@ def solve_linear_band_grid_cg(
             return image
 
         stage_has_nonzero = has_nonzero_init or stage_idx > 0
-        residual = rhs - _normal_action(solution) if stage_has_nonzero else rhs.clone()
+        residual: Tensor = (
+            rhs - _normal_action(solution) if stage_has_nonzero else rhs.clone()
+        )
         r0_norm = float(
             torch.linalg.vector_norm(residual.detach().to(dtype=torch.float64)).item()
         )
