@@ -348,6 +348,7 @@ class WCS(
 
         # Move parameters to appropriate buffers/tensors
         self._setup_tensors()
+        self._fold_fiducial_offset()
 
         coupled_fits: tuple[_CoupledFitsLookup, ...] = ()
         if header is not None and tabular_axes is None and tables is not None:

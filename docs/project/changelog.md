@@ -755,6 +755,10 @@ The aliases that 0.6 deprecated are gone; see [Removed](#removed).
   search radius capped the error gate and the motion together. The gate is
   now capped first and the motion added after, and `n_capped` counts only
   gates that reach the cap.
+- `WCS` reads the reference point of `SFL` and `HPX` headers in `PV1_1` and `PV1_2`, and
+  `PV1_0`, which puts the origin of the plane there, in every projection. `SFL` ignored a
+  reference latitude other than `CRVAL2`, `HPX` took the two values for its `H` and `K`, and
+  `PV1_0` had no effect elsewhere.
 - `Astrometry` rejects a covariance whose diagonal claims a proper motion,
   parallax or radial velocity block with a missing entry in that block; such
   rows used to propagate a NaN covariance. `Astrometry.validity` marks them
