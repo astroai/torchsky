@@ -132,8 +132,11 @@ over that of the blur, in the median over the detector:
 | Very dense: one listed star per 700 pixels | 398 | 0.5% |
 | A quarter of the stars are unlisted pairs, with cosmic rays and dead columns | 70 | 0.7% |
 
-These are simulations. The comparison with other software on real exposures belongs to
-[`torchsky-harness`](https://github.com/sfabbro/torchsky-harness).
+On two public exposures of CFHT's MegaCam, one of them crowded, the blur predicted the
+bright stars that were left out better than PSFEx and Piff did, at the best of the settings
+tried for each. The lead over PSFEx is small, and PSFEx is about ten times as fast on a
+CPU, or more in a crowded field. The numbers are in
+`campaigns/measured_psf` of [torchsky-harness](https://github.com/astroai/torchsky-harness).
 
 ## Pitfalls
 
