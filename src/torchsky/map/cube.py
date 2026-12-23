@@ -439,21 +439,16 @@ def _coadd_ifu_3d_cube(
         band_obs_counts.add_(obs_hit_3d.any(dim=(-2, -1)).cpu().to(torch.int64))
 
     nz = denom > 0.0
-    data = torch.where(nz, numer / denom.clamp_min(1e-12), torch.zeros_like(numer))
+    data = torch.where(nz, numer / torch.where(nz, denom, 1.0), 0.0)
     inverse_variance = None
     correlation_factor = None
     if inverse_variance_available:
         has_variance = variance_numer > 0.0
-        inverse_variance = torch.where(
-            has_variance,
-            torch.square(denom) / variance_numer.clamp_min(1e-12),
-            torch.zeros_like(denom),
-        )
         correlation_factor = torch.where(
-            has_variance,
-            denom / variance_numer.clamp_min(1e-12),
-            torch.zeros_like(denom),
+            has_variance, denom / torch.where(has_variance, variance_numer, 1.0), 0.0
         )
+        # As a product of ratios: the square of an inverse variance can overflow.
+        inverse_variance = denom * correlation_factor
     centers_cpu = s_axis.values.to(dtype=torch.float64).cpu()
     if spectral_bin_edges is not None:
         edges_t = _validated_spectral_bin_edges(

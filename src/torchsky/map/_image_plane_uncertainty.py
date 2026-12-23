@@ -32,7 +32,7 @@ from .operators.image_grid import (
     validate_image_plane_2d,
 )
 from .operators.pixel_area import (
-    pixel_area_sr_map,
+    pixel_area_arcsec2_map,
     representative_pixel_area_sr,
 )
 from .operators.mask_weight import load_image_observation_dq
@@ -404,17 +404,17 @@ def _propagate_aperture_uncertainty(
         dict(result.header), target_shape, overrides=None
     )
     if value_semantics == "flux":
-        target_area_sr = pixel_area_sr_map(
+        target_area = pixel_area_arcsec2_map(
             WCS(header_dict), target_shape, device=map_device
         ).to(dtype=torch.float32)
-        normalization = map_weight * torch.square(target_area_sr)
+        normalization = map_weight * torch.square(target_area)
         linear_form_weight = torch.where(
             normalization > 0.0,
-            aperture * target_area_sr / normalization,
+            aperture * target_area / normalization,
             torch.zeros_like(aperture),
         )
     else:
-        target_area_sr = None
+        target_area = None
         linear_form_weight = torch.where(
             map_weight > 0.0,
             aperture / map_weight,
@@ -667,7 +667,7 @@ def _propagate_observation_variance_components(
                 torch.zeros_like(calibrated_variance),
             )
             if value_semantics == "flux":
-                src_area = pixel_area_sr_map(
+                src_area = pixel_area_arcsec2_map(
                     source_wcs,
                     (int(comp_t.shape[0]), int(comp_t.shape[1])),
                     device=device,
@@ -745,8 +745,8 @@ def _propagate_observation_variance_components(
                     var_num[y0:y1, x0:x1].add_(squared.variance_weight)
                     var_den[y0:y1, x0:x1].add_(actual.weight)
         if value_semantics == "flux":
-            assert prepared_target.pixel_area_sr is not None
-            target_area_squared = torch.square(prepared_target.pixel_area_sr)
+            assert prepared_target.pixel_area is not None
+            target_area_squared = torch.square(prepared_target.pixel_area)
             var_num = var_num / torch.clamp(
                 target_area_squared,
                 min=torch.finfo(target_area_squared.dtype).tiny,
@@ -755,13 +755,12 @@ def _propagate_observation_variance_components(
                 target_area_squared,
                 min=torch.finfo(target_area_squared.dtype).tiny,
             )
-        safe_den_sq = torch.clamp(
-            torch.square(var_den), min=torch.finfo(var_den.dtype).tiny
+        covered = var_den > 0.0
+        safe_den = torch.where(covered, var_den, 1.0)
+        # Divide twice: the square of an inverse variance can leave float32.
+        return torch.where(
+            covered, var_num / safe_den / safe_den, torch.zeros_like(var_num)
         )
-        output = torch.where(
-            var_den > 0.0, var_num / safe_den_sq, torch.zeros_like(var_num)
-        )
-        return output
 
     vp = _accumulate_component("var_poisson") if has_poisson else None
     vr = _accumulate_component("var_rnoise") if has_rnoise else None

@@ -19,7 +19,7 @@ from torchsky.map.operators import (
     gaussian_blur,
     polynomial_background,
     project_image_observation_geometry,
-    pixel_area_sr_map,
+    pixel_area_arcsec2_map,
 )
 from torchsky.map.operators.radiometry import apply_image_observation_calibration
 from torchsky.map.windowing import _prepare_target
@@ -93,7 +93,7 @@ def test_interpolation_resampler_adjoint(
         resampling_kernel=kernel_name,
         value_semantics=value_semantics,
         drizzle_pixfrac=1.0,
-        pixel_area_sr_map_fn=pixel_area_sr_map,
+        pixel_area_map_fn=pixel_area_arcsec2_map,
         chunk_pixels=256,
         resample_weighted_to_target_fn=_resample_weighted_to_target,
         forward_project_weighted_to_target_fn=_forward_project_weighted_to_target,
@@ -156,7 +156,7 @@ def test_conservative_polygon_remapper_adjoint(
         resampling_kernel="conservative_polygon",
         value_semantics=value_semantics,
         drizzle_pixfrac=1.0,
-        pixel_area_sr_map_fn=pixel_area_sr_map,
+        pixel_area_map_fn=pixel_area_arcsec2_map,
         chunk_pixels=256,
         resample_weighted_to_target_fn=_resample_weighted_to_target,
         forward_project_weighted_to_target_fn=_forward_project_weighted_to_target,
@@ -213,7 +213,7 @@ def _project_and_assert_adjoint(
         resampling_kernel=resampling_kernel,
         value_semantics=value_semantics,
         drizzle_pixfrac=1.0,
-        pixel_area_sr_map_fn=pixel_area_sr_map,
+        pixel_area_map_fn=pixel_area_arcsec2_map,
         chunk_pixels=256,
         resample_weighted_to_target_fn=_resample_weighted_to_target,
         forward_project_weighted_to_target_fn=_forward_project_weighted_to_target,

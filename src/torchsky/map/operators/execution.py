@@ -452,7 +452,7 @@ def stack_inputs_from_projected_observation(
     *,
     stacking_method: str,
     value_semantics: str,
-    pixel_area_sr: Tensor | None = None,
+    pixel_area: Tensor | None = None,
 ) -> tuple[Tensor, Tensor]:
     """Convert projected numerator/weight tensors into stack inputs."""
     if stacking_method == "weighted_mean":
@@ -460,11 +460,7 @@ def stack_inputs_from_projected_observation(
     if stacking_method == "chi2":
         chi2_numer = torch.where(
             projected_weight > 0.0,
-            torch.square(projected_numer)
-            / torch.clamp(
-                projected_weight,
-                min=torch.finfo(projected_weight.dtype).tiny,
-            ),
+            projected_numer * (projected_numer / projected_weight),
             torch.zeros_like(projected_numer),
         )
         support = (projected_weight > 0.0).to(dtype=torch.float32)
@@ -475,9 +471,9 @@ def stack_inputs_from_projected_observation(
         torch.zeros_like(projected_numer),
     )
     if value_semantics == "flux":
-        if pixel_area_sr is None:
+        if pixel_area is None:
             raise RuntimeError("target pixel area is required for flux semantics")
-        projected_image = pixel_area_sr * projected_image
+        projected_image = pixel_area * projected_image
     support = (projected_weight > 0.0).to(dtype=torch.float32)
     return projected_image, support
 
@@ -841,7 +837,7 @@ def spilled_overlap_background_stack(
     scratch_dir: str | Path | None = None,
     output_device: torch.device | str | None = None,
     tile_hw: tuple[int, int] = (1024, 1024),
-    pixel_area_sr: Tensor | None = None,
+    pixel_area: Tensor | None = None,
 ) -> SpilledOverlapBackgroundStackResult:
     """Rectify one global overlap graph from disk-backed projected planes.
 
@@ -868,7 +864,7 @@ def spilled_overlap_background_stack(
     )
     result_device = torch.device("cpu" if output_device is None else output_device)
     if value_semantics == "flux":
-        if pixel_area_sr is None or tuple(pixel_area_sr.shape) != (height, width):
+        if pixel_area is None or tuple(pixel_area.shape) != (height, width):
             raise ValueError("flux overlap correction requires target pixel areas")
     n_pixels = height * width
     n_elements = n_obs * n_pixels
@@ -1114,8 +1110,8 @@ def spilled_overlap_background_stack(
                     median_support: list[Tensor] = []
                     area_tile = (
                         None
-                        if pixel_area_sr is None
-                        else pixel_area_sr[y0:y1, x0:x1].to(device=result_device)
+                        if pixel_area is None
+                        else pixel_area[y0:y1, x0:x1].to(device=result_device)
                     )
                     for obs_idx in range(n_obs):
                         weight = mapped_weight[obs_idx, y0:y1, x0:x1].to(
@@ -1148,7 +1144,7 @@ def spilled_overlap_background_stack(
                                     weight,
                                     stacking_method=stacking_method,
                                     value_semantics=value_semantics,
-                                    pixel_area_sr=area_tile,
+                                    pixel_area=area_tile,
                                 )
                             )
                             tile_numer.add_(contrib_numer)
@@ -1173,7 +1169,7 @@ def spilled_overlap_background_stack(
                             tile_denom,
                             stacking_method=stacking_method,
                             value_semantics=value_semantics,
-                            pixel_area_sr=area_tile,
+                            pixel_area=area_tile,
                         )
                     data[y0:y1, x0:x1].copy_(tile_data)
                     output_weight[y0:y1, x0:x1].copy_(tile_weight)
@@ -1383,9 +1379,10 @@ def spilled_sigma_clipped_stack(
                             + torch.square(noise_sigma)
                         )
                     else:
-                        numerical_floor = torch.finfo(values.dtype).eps * torch.clamp(
-                            torch.abs(center), min=1.0
-                        )
+                        # Rounding error of the active samples, in their own units.
+                        numerical_floor = torch.finfo(values.dtype).eps * torch.where(
+                            active, values.abs(), 0.0
+                        ).amax(dim=0)
                         clip_scale = torch.maximum(
                             robust_sigma, numerical_floor
                         ).unsqueeze(0)
@@ -1477,7 +1474,7 @@ def accumulate_projected_observation(
     projected_overlap: Tensor,
     stacking_method: str,
     value_semantics: str,
-    pixel_area_sr: Tensor | None = None,
+    pixel_area: Tensor | None = None,
     target_window: tuple[int, int, int, int] | None = None,
     coeffs: Tensor | None = None,
 ) -> None:
@@ -1487,7 +1484,7 @@ def accumulate_projected_observation(
         projected_weight,
         stacking_method=stacking_method,
         value_semantics=value_semantics,
-        pixel_area_sr=pixel_area_sr,
+        pixel_area=pixel_area,
     )
     if coeffs is None:
         overlap_contrib = projected_overlap
@@ -1559,7 +1556,7 @@ def finalize_projected_stack(
     *,
     stacking_method: str,
     value_semantics: str,
-    pixel_area_sr: Tensor | None = None,
+    pixel_area: Tensor | None = None,
     median_images: Sequence[Tensor] | None = None,
     median_support: Sequence[Tensor] | None = None,
 ) -> tuple[Tensor, Tensor]:
@@ -1589,21 +1586,15 @@ def finalize_projected_stack(
         )
         return coadd, denom
     if stacking_method == "weighted_mean" and value_semantics == "flux":
-        if pixel_area_sr is None:
+        if pixel_area is None:
             raise RuntimeError("target pixel area is required for flux semantics")
         coadd = torch.where(
             denom > 0.0,
-            pixel_area_sr * numer / denom,
+            pixel_area * numer / denom,
             torch.zeros_like(numer),
         )
         out_weight = torch.where(
-            denom > 0.0,
-            denom
-            / torch.clamp(
-                torch.square(pixel_area_sr),
-                min=torch.finfo(pixel_area_sr.dtype).tiny,
-            ),
-            torch.zeros_like(denom),
+            denom > 0.0, denom / torch.square(pixel_area), torch.zeros_like(denom)
         )
         return coadd, out_weight
     coadd = torch.where(
@@ -1682,7 +1673,7 @@ def project_image_observation_geometry(
     resampling_kernel: str,
     value_semantics: str,
     drizzle_pixfrac: float,
-    pixel_area_sr_map_fn,
+    pixel_area_map_fn,
     chunk_pixels: int,
     resample_weighted_to_target_fn: ResampleToTargetFn,
     forward_project_weighted_to_target_fn: ForwardProjectFn,
@@ -1702,7 +1693,7 @@ def project_image_observation_geometry(
                 target,
                 value_semantics=value_semantics,
                 drizzle_pixfrac=drizzle_pixfrac,
-                pixel_area_sr_map_fn=pixel_area_sr_map_fn,
+                pixel_area_map_fn=pixel_area_map_fn,
                 chunk_pixels=chunk_pixels,
                 return_variance_weight=return_variance_weight,
             )
@@ -1712,7 +1703,7 @@ def project_image_observation_geometry(
             source_wcs,
             target,
             value_semantics=value_semantics,
-            pixel_area_sr_map_fn=pixel_area_sr_map_fn,
+            pixel_area_map_fn=pixel_area_map_fn,
             chunk_pixels=chunk_pixels,
         )
         return (numer, weight, weight) if return_variance_weight else (numer, weight)
@@ -1724,7 +1715,7 @@ def project_image_observation_geometry(
             target,
             value_semantics=value_semantics,
             drizzle_pixfrac=drizzle_pixfrac,
-            pixel_area_sr_map_fn=pixel_area_sr_map_fn,
+            pixel_area_map_fn=pixel_area_map_fn,
             chunk_pixels=chunk_pixels,
             return_variance_weight=return_variance_weight,
         )

@@ -12,7 +12,7 @@ from ..sphere.moc import MOC, nest2uniq
 from ..sphere import healpix as _healpix
 from ..wcs import WCS
 from .operators.pixel_area import (
-    pixel_area_sr_map,
+    pixel_area_arcsec2_map,
     representative_pixel_area_sr,
 )
 from .operators.execution import wcs_has_distortion
@@ -63,7 +63,7 @@ class _PreparedImagePlaneTarget:
     center_ra_deg: float = 0.0
     center_dec_deg: float = 0.0
     cap_radius_deg: float = 0.0
-    pixel_area_sr: Tensor | None = None
+    pixel_area: Tensor | None = None
     representative_pixel_area_sr: float | None = None
     quadrature_world_grids: tuple[tuple[Tensor, Tensor], ...] | None = None
 
@@ -242,8 +242,8 @@ def _prepare_target(
         center_ra_deg=center_ra_deg,
         center_dec_deg=center_dec_deg,
         cap_radius_deg=cap_radius_deg,
-        pixel_area_sr=(
-            pixel_area_sr_map(target_wcs, target_shape, device=device)
+        pixel_area=(
+            pixel_area_arcsec2_map(target_wcs, target_shape, device=device)
             if include_pixel_area
             else None
         ),
@@ -286,9 +286,7 @@ def _slice_prepared_target(
             (ra[y0:y1, x0:x1], dec[y0:y1, x0:x1])
             for ra, dec in target.quadrature_world_grids
         )
-    pixel_area = (
-        None if target.pixel_area_sr is None else target.pixel_area_sr[y0:y1, x0:x1]
-    )
+    pixel_area = None if target.pixel_area is None else target.pixel_area[y0:y1, x0:x1]
     ra_slice = dec_slice = None
     if target.ra_deg is not None:
         assert target.dec_deg is not None  # stored together with ra_deg
@@ -308,7 +306,7 @@ def _slice_prepared_target(
         center_ra_deg=target.center_ra_deg,
         center_dec_deg=target.center_dec_deg,
         cap_radius_deg=target.cap_radius_deg,
-        pixel_area_sr=pixel_area,
+        pixel_area=pixel_area,
         representative_pixel_area_sr=target.representative_pixel_area_sr,
         quadrature_world_grids=quadrature,
     )

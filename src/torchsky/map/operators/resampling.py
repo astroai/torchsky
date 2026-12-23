@@ -10,7 +10,7 @@ import torch.nn.functional as F
 from torch import Tensor
 
 from ...wcs import WCS
-from .config import MapResamplingKernel, MapValueSemantics
+from .config import MapResamplingKernel
 from .geometry_drizzle import _padded_tile_length
 from .execution import wcs_has_distortion
 from ...device import _to
@@ -1319,9 +1319,6 @@ def finalize_periodic_resampled_weighted(
     sampled_numer: Tensor,
     sampled_weight: Tensor,
     sampled_support: Tensor | None,
-    *,
-    value_semantics: MapValueSemantics,
-    target_representative_area_sr: float | None,
 ) -> tuple[Tensor, Tensor]:
     if sampled_support is not None:
         in_bounds = sampled_support > 0.25
@@ -1347,10 +1344,4 @@ def finalize_periodic_resampled_weighted(
         sampled_numer,
         torch.zeros_like(sampled_numer),
     )
-    if (
-        value_semantics == "surface_brightness"
-        and target_representative_area_sr is not None
-    ):
-        sampled_numer = sampled_numer * float(target_representative_area_sr)
-        sampled_weight = sampled_weight * float(target_representative_area_sr)
     return sampled_numer, sampled_weight

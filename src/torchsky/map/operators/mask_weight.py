@@ -9,6 +9,7 @@ import torch
 from torch import Tensor
 
 from torchfits import read
+from ..._robust import nan_median_and_sigma
 from ...quality import QualityBit
 from ..quality import DQPolicy
 from .base import MaskWeightOp
@@ -211,10 +212,8 @@ def load_image_observation_weight_map(
     elif weight_type == "background":
         finite_vals = image[torch.isfinite(image)].to(dtype=torch.float32)
         if finite_vals.numel() >= 2:
-            med = torch.median(finite_vals)
-            mad = torch.median(torch.abs(finite_vals - med))
-            sigma = float(mad.item()) * 1.482602218505602
-            if math.isfinite(sigma) and sigma > 1e-12:
+            sigma = float(nan_median_and_sigma(finite_vals)[1])
+            if math.isfinite(sigma) and sigma > 0.0:
                 weight_map = weight_map * float(1.0 / (sigma * sigma))
 
     mask = _load_or_validate_aux_plane(
