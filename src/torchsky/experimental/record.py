@@ -248,13 +248,47 @@ def _times(weight: Tensor, maps: Tensor) -> Tensor:
     return torch.einsum("bqpyx,bpyx->bqyx", weight, maps)
 
 
-def _in_cells(weight: Tensor, change: Callable[[Tensor], Tensor]) -> Tensor:
-    """``change`` applied to the eigenvalues of the symmetric matrix in every cell."""
+class _Spectral(torch.autograd.Function):
+    """``U f(v) U^T`` of symmetric matrices ``U v U^T``, where ``f`` also gives its slope.
+
+    The gradient holds the divided differences of ``f``. Autograd of ``eigh`` divides by
+    the gaps between eigenvalues, and these are zero in a cell without data."""
+
+    @staticmethod
+    def forward(ctx, matrix, change):  # type: ignore[override]
+        values, vectors = torch.linalg.eigh(matrix)
+        new, slope = change(values)
+        ctx.save_for_backward(values, vectors, new, slope)
+        return (vectors * new[..., None, :]) @ vectors.mT
+
+    @staticmethod
+    def backward(ctx, grad):  # type: ignore[override]
+        values, vectors, new, slope = ctx.saved_tensors
+        rows = (values[..., None], new[..., None], slope[..., None])
+        (a, f, df), (b, g, dg) = rows, (m.mT for m in rows)
+        small = math.sqrt(torch.finfo(values.dtype).eps)
+        close = (a - b).abs() <= small * torch.maximum(a.abs(), b.abs())
+        ratio = (f - g) / (a - b).masked_fill(close, 1.0)
+        ratio = torch.where(close, (df + dg) / 2, ratio)
+        inner = vectors.mT @ (grad + grad.mT) @ vectors / 2
+        return vectors @ (ratio * inner) @ vectors.mT, None
+
+
+def _in_cells(
+    weight: Tensor, change: Callable[[Tensor], tuple[Tensor, Tensor]]
+) -> Tensor:
+    """``change`` applied to the eigenvalues of the symmetric matrix in every cell.
+
+    In float64: the parts of a weight can differ so much that their squares vanish in
+    float32, and then the eigenvalues are not numbers."""
     if weight.shape[1] == 1:
-        return change(weight)
-    values, vectors = torch.linalg.eigh(weight.permute(0, 3, 4, 1, 2))
-    fixed = (vectors * change(values)[..., None, :]) @ vectors.mT
-    return fixed.permute(0, 3, 4, 1, 2)
+        return change(weight)[0]
+    device, cells = _work_device(weight), weight.permute(0, 3, 4, 1, 2)
+    parts = []
+    for some in cells.split(_CHUNK // cells[0, 0].numel() + 1, 1):  # rows of the map
+        fixed = _Spectral.apply(_to(some, device, torch.float64), change)
+        parts.append(_to(fixed, weight.device, weight.dtype))
+    return torch.cat(parts, 1).permute(0, 3, 4, 1, 2)
 
 
 def _positive(weight: Tensor) -> Tensor:
@@ -262,7 +296,7 @@ def _positive(weight: Tensor) -> Tensor:
 
     Reading with more than two nodes gives small negative lobes. They win in a cell between
     two wide pixels, and at the edge of a hole."""
-    return _in_cells(weight, lambda v: v.clamp(min=0))
+    return _in_cells(weight, lambda v: (v.clamp(min=0), (v >= 0).to(v)))
 
 
 def _curve(weight: Tensor, kernel: Tensor) -> Tensor:
@@ -767,9 +801,13 @@ class Record:
             return _positive(torch.stack(maps, 1).view_as(weight))
 
         a, b = around(new.weight), around(old.weight)
-        total = _in_cells(
-            a + b, lambda v: torch.where(v > 1e-6 * v.max(), 1 / v, torch.zeros_like(v))
-        )
+        least = 1e-6 * float((a + b).detach().diagonal(dim1=1, dim2=2).max())
+
+        def inverse(v: Tensor) -> tuple[Tensor, Tensor]:
+            over = 1 / v.masked_fill(v <= least, math.inf)
+            return over, -(over**2)
+
+        total = _in_cells(a + b, inverse)
         mine, other = (torch.einsum("bqryx,brpyx->bqpyx", w, total) for w in (b, a))
         data = _times(mine, new.residual(sky).data)
         data = data - _times(other, old.residual(sky).data)

@@ -323,6 +323,64 @@ def test_gradients_reach_the_sky_the_data_and_the_pointing():
     assert float(slope) == pytest.approx((ends[0] - ends[1]) / 2e-3, rel=1e-3)
 
 
+def test_cells_with_very_unequal_parts_keep_their_weight():
+    """The squares of the small parts vanish in float32, and ``eigh`` fails in some cells."""
+    r = torch.Generator().manual_seed(0)
+    part = 10.0 ** (-5 * torch.arange(7.0)) * (1 + torch.rand(20, 20, 7, generator=r))
+    weight = torch.einsum("yxq,yxp->qpyx", part, part)[None]
+    fixed = rec._positive(weight)
+    assert fixed.dtype == weight.dtype
+    assert torch.allclose(fixed, weight, rtol=0, atol=1e-6)
+
+
+def test_the_gradient_of_a_repaired_weight_is_exact_for_equal_eigenvalues():
+    r = torch.Generator().manual_seed(0)
+    turn, _ = torch.linalg.qr(torch.randn(2, 3, 4, 4, dtype=torch.float64, generator=r))
+    size = torch.tensor([2.0, 2.0, -1.0, -1.0], dtype=torch.float64)
+    cells = (turn * size) @ turn.mT
+
+    def repaired(m):
+        return rec._positive(((m + m.mT) / 2).permute(2, 3, 0, 1)[None])
+
+    assert torch.autograd.gradcheck(repaired, cells.requires_grad_())
+
+
+def test_gradients_reach_the_noise_through_a_blur_that_varies():
+    """Cells without data have equal eigenvalues, where autograd of ``eigh`` gives no number."""
+    x, y, f = sources(12, low=1.0, dex=0.8)
+    truth = blurred(VARYING.double(), x, y, f)
+    exposures = [
+        replace(
+            e,
+            data=torch.nan_to_num(e.data),
+            variance=e.variance.double(),
+            response=replace(e.response, psf=VARYING.double()),
+        )
+        for e in observe(truth, VARYING.double(), n=2)
+    ]
+    near = replace(
+        truth, mean=0.9 * truth.mean, variance=torch.ones_like(truth.mean[:, 0])
+    )
+
+    def totals(scale):
+        a, b = (
+            gather([replace(e, variance=e.variance * scale)], GRID) for e in exposures
+        )
+        cut = (..., slice(40, -40), slice(40, -40))
+        yield infer(a + b, Around(near)).mean[:, 0][cut].sum()
+        yield (b.change(a, near).data[:, 0][cut] * truth.mean[:, 0][cut]).sum()
+
+    one = torch.ones((), dtype=torch.float64)
+    scale = one.clone().requires_grad_()
+    slopes = [
+        torch.autograd.grad(t, scale, retain_graph=True)[0] for t in totals(scale)
+    ]
+    with torch.no_grad():
+        more, less = (list(totals(one + s)) for s in (0.01, -0.01))
+    for slope, up, down in zip(slopes, more, less, strict=True):
+        assert float(slope) == pytest.approx(float(up - down) / 0.02, rel=0.02)
+
+
 # ------------------------------------------------------------------ the blur
 def placed(psf: PSFModes, wcs: dict, target=GRID, **options) -> torch.Tensor:
     """The blur of an exposure of 150 by 150 pixels, on the cells of the target."""
