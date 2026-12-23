@@ -47,6 +47,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   image with a background was always reported as inadequate.
 - `HistogramRatio.from_values` makes bins for features in any unit. Values that spread over
   less than 1e-9, as fluxes in erg/s/cm² do, all fell into the first bin.
+- `convolve_log_lambda` broadens by the width that is asked for. The kernel stopped 8 pixels
+  from its centre whatever its width, so a sigma of 10 pixels acted as 4.7, and a sigma
+  below half a pixel was lost. It also shifted a spectrum by `-mean_kms`; a positive mean
+  now moves it to longer wavelengths, by any fraction of a pixel.
+- `sigma_R_kms` uses the exact ratio of the FWHM to sigma instead of 2.355.
+- `flux_conserving_rebin` and `relativistic_doppler_shift` are exact in single precision. A
+  bright line or a pixel with a huge variance changed the bins elsewhere, by 4 % in the
+  flux and more in the inverse variance, and edges in small units such as metres lost the
+  mask. Output edges that match the input edges to rounding no longer reach into the next
+  pixel, here and in `plan_spectral_rebin`.
+- `Spectrum1D.error` is infinite where the inverse variance is zero, and right for inverse
+  variances below 1e-30.
 - `torchsky.sphere.compat` follows healpy's defaults: `map2alm` and `anafast` iterate three
   times, and `map2alm`, `alm2map` and `smoothalm` take three rows as `(T, Q, U)` or
   `(T, E, B)`. Pass `iter=0` and `pol=False` for what they did before.
@@ -546,6 +558,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   0.4 s. Spin transforms on a GPU no longer hold the basis in memory when it is large.
 - `rotate_alm` costs `lmax**3` instead of `lmax**4`: 0.1 s at `lmax` 300 and 2 s at 767
   for two fields on one core.
+- `synthetic_photometry` integrates spectra that share a wavelength grid at once when they
+  have different masks: 0.05 s instead of 0.8 s for 500 spectra of 4,000 pixels.
+- `convolve_log_lambda` sizes its kernel from the width, unless `kernel_radius` is given.
 - Forced photometry and deblending are faster. Forced photometry of 25, 100 and 400
   isolated stars goes from 0.23, 2.2 and 6.0 s to 0.06, 0.2 and 0.6 s, and a parametric
   deblending fit from 2.4 to 0.1 s. A blend of 583 stars in two bands takes 2.4 s and less
@@ -597,6 +612,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The `zero_mean` argument of `convolve_log_lambda`, which had no effect.
 - The `index_nside` argument of `build_source_groups`, `fit_forced_photometry`,
   `fit_parametric_deblending` and `fit_morphology_spectrum_deblending`. Blends are found
   in pixel coordinates, without a sky index.
