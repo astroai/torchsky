@@ -80,6 +80,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Field losses, image quality metrics and predicted uncertainties no longer change with the
   unit of the data: sums of weights, r.m.s. values and variances were raised to 1e-8 or
   1e-12.
+- `registered_image_stamps` keeps the shape of the PSF. Linear interpolation widened a
+  Gaussian of sigma 1.5 pixels by 4 % and lowered its peak by 7 %; Lanczos interpolation
+  keeps the width to 1e-4 and the peak to 0.5 %.
+- IFU cubes place wavelengths in double precision, so narrow channels no longer shift by a
+  few hundredths of a channel.
 - `torchsky.sphere.compat` follows healpy's defaults: `map2alm` and `anafast` iterate three
   times, and `map2alm`, `alm2map` and `smoothalm` take three rows as `(T, Q, U)` or
   `(T, E, B)`. Pass `iter=0` and `pol=False` for what they did before.
