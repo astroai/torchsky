@@ -44,7 +44,9 @@ The aliases that 0.6 deprecated are gone; see [Removed](#removed).
   a prior (`Positive`, `Around` or any callable) into a `Sky`, `predict` turns a sky
   into the pixels of any exposure, and `calibrate` corrects the pointing, gain and
   background of exposures against a sky. An exposure says how much noise each unit
-  of light adds, and every solve counts it from the sky. `Record.coadd`, `detect`,
+  of light adds, and every solve counts it from the sky. `whiten` takes out the noise
+  that stays on the pixels of a detector from one exposure to the next, such as that of
+  a dark frame, and leaves alone what exposures do not share. `Record.coadd`, `detect`,
   `measure`, `residual` and `change` answer the everyday questions. Guide:
   [Records](../models/records.md).
 - `torchsky.experimental.learned` (experimental): `Learned` is a prior that public

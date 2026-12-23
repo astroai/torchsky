@@ -149,6 +149,11 @@ sky = infer(gather(given, target, sky=sky), Learned())
 
 ![One exposure per filter, the sky from three exposures per filter, and its error in per cent of the light](../assets/gallery/examples/jwst_learned_sky.png)
 
+JWST's long-wave exposures also share noise that stays on the pixels of the detector. If you
+have whole arrays instead of cutouts,
+[`whiten`](records.md#take-out-noise-that-stays-on-the-detector) takes it out before the second
+sky.
+
 A fourth exposure of each filter, which no step has read, tells how good the sky is. The
 mean square of what the sky leaves in it is 1.16 to 1.40 times that of the noise, where the
 light is more than five times the noise. The best of three images that know only that
