@@ -640,6 +640,10 @@ class Sky:
         for name, value in (("mean", self.mean), ("variance", self.variance)):
             if value is not None and not bool(torch.isfinite(value).all()):
                 raise ValueError(f"{name} must be finite everywhere")
+        if self.variance is not None and bool((self.variance < 0).any()):
+            raise ValueError("variance must not be negative")
+        if self.kernel is not None and self.kernel.shape[:2] != self.mean.shape[:2]:
+            raise ValueError("kernel must have shape (bands, modes, K, K)")
 
     def __getitem__(self, band: str) -> Tensor:
         """The maps ``(Q, H, W)`` of one band."""

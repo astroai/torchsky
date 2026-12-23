@@ -292,6 +292,10 @@ def test_wrong_input_is_refused():
         Response(VARYING)
     with pytest.raises(ValueError, match="finite everywhere"):
         replace(truth, mean=truth.mean / 0)
+    with pytest.raises(ValueError, match="must not be negative"):
+        replace(truth, variance=-1 - truth.mean[:, 0].abs())
+    with pytest.raises(ValueError, match="kernel must have shape"):
+        replace(truth, kernel=truth.kernel.expand(1, 2, -1, -1))
     with pytest.raises(TypeError, match="True for the values to use"):
         replace(e[0], mask=torch.zeros(150, 150))
     with pytest.raises(ValueError, match="use another unit"):
