@@ -27,7 +27,7 @@ import torch
 from torch import Tensor
 
 from .catalog_state import CatalogState
-from .temporal import _tt_minus_utc_seconds_checked
+from .temporal import _tt_minus_utc_seconds_checked, tai_minus_utc_seconds
 from .frames import ARCSEC_TO_RAD, D2R, R2D, _as_tensor, _work_dtype, _wrap360
 from .iau2006 import (
     _rx,
@@ -200,7 +200,12 @@ def _tt64(utc64: Tensor, eop: EarthOrientation) -> Tensor:
 
 
 def _ut1_64(utc64: Tensor, eop: EarthOrientation) -> Tensor:
-    return utc64 + _time64(eop.dut1_s) / SECONDS_PER_DAY
+    """UT1 MJD from UTC, as ERFA ``utcut1``.
+
+    A day that ends in a leap second has 86401 s, so its UTC fraction runs slower than UT1.
+    """
+    leap = tai_minus_utc_seconds(utc64) - tai_minus_utc_seconds(utc64.floor())
+    return utc64 + (_time64(eop.dut1_s) + leap) / SECONDS_PER_DAY
 
 
 def _gcrs_to_tirs_and_pom(
