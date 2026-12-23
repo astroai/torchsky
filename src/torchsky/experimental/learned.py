@@ -64,7 +64,7 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
-from ..device import _to
+from ..device import _as_tensor, _to
 from ..map.observation import Target
 from .record import (
     _CHUNK,
@@ -985,7 +985,7 @@ def look(
     device, photon = unit.device, record._noise_or_zeros()[:, 1]
 
     def column(values: Sequence[float] | Tensor) -> Tensor:
-        values = torch.as_tensor(values, dtype=torch.float64, device=device)
+        values = _as_tensor(values, device=device, dtype=torch.float64)
         return _to(values[order][None], like.device, torch.float32)
 
     bands = Bands(
