@@ -1591,9 +1591,7 @@ def _calibrate(
     maps = _maps(sky, target, e.band, _kernel(e, target))
     modes, device, pitch = maps.shape[0], _work_device(maps), _pitch(target)
     layers = [maps, *(torch.gradient(maps, dim=axis)[0] for axis in (-1, -2))]
-    if sky.variance is not None:
-        layers.append(sky.variance[_index(sky.bands, e.band)][None])
-    layers = _knots(torch.cat(layers))
+    layers = _with_variance(_knots(torch.cat(layers)), sky, e.band)
     keep = e.keep
     pieces = list(_pieces(e, target, keep))
     v, u, x, y = (torch.cat([p[i] for p in pieces]) for i in range(4))
@@ -1627,7 +1625,7 @@ def _calibrate(
         )
         extra = photon[on] * (p[2] * value).clamp(min=0)
         if sky.variance is not None:
-            extra = extra + read[-1].clamp(min=0) * p[2] ** 2
+            extra = extra + read[-1] * p[2] ** 2
         design = torch.stack(
             [p[2] * slope_x, p[2] * slope_y, value, torch.ones_like(value)], -1
         )
@@ -1678,6 +1676,17 @@ def _calibrate(
     unit = torch.tensor([pitch, pitch, 1.0, 1.0], dtype=dtype, device=device)
     last = torch.tensor([float(rejected)], dtype=dtype, device=device)
     return fixed, torch.cat([p * unit, error * unit, last])
+
+
+def _with_variance(knots: Tensor, sky: Sky, band: str) -> Tensor:
+    """``knots`` and, as one more map, the variance that the sky states, if it does.
+
+    Splines through the variance would swing below zero beside a bright star, and a value
+    there would seem to have no noise. So the splines, which are never negative, weigh the
+    cells as they are."""
+    if sky.variance is None:
+        return knots
+    return torch.cat([knots, sky.variance[_index(sky.bands, band)][None]])
 
 
 def _coarse_shift(
@@ -1802,18 +1811,14 @@ def _shown(sky: Sky, e: Exposure) -> tuple[Tensor, Tensor]:
     """The light that ``sky`` shows in the pixels of an exposure, and the variance of what is
     left there without it: zero where a value does not count."""
     maps = _maps(sky, sky.target, e.band, _kernel(e, sky.target))
-    layers = [maps]
-    if sky.variance is not None:
-        layers.append(sky.variance[_index(sky.bands, e.band)][None])
-    knots = _knots(torch.cat(layers))
+    knots = _with_variance(_knots(maps), sky, e.band)
     shown, noise = torch.zeros_like(e.data), torch.zeros_like(e.data)
     photon = torch.as_tensor(e.photon, device=e.data.device).expand(e.data.shape)
     for p in _pieces(e, sky.target, e.keep):
         taps = _taps(p.x, p.y, sky.target.shape[1], _spline, knots)
         read, q = _read(knots, taps), len(maps)
         light = (read[:q] * p.c).sum(0)
-        more = read[q:].clamp(min=0).sum(0)
-        more = more + photon[p.v, p.u] * light.clamp(min=0)
+        more = read[q:].sum(0) + photon[p.v, p.u] * light.clamp(min=0)
         shown[p.v, p.u] = light
         noise[p.v, p.u] = e.variance[p.v, p.u] + more
     return shown, noise

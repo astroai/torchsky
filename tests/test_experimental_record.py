@@ -1147,6 +1147,19 @@ def test_calibrate_rejects_cosmic_rays_and_nothing_else():
     assert int((lost & ~hit).sum()) <= 2
 
 
+def test_single_values_beside_a_star_do_not_pull_the_pointing():
+    """The sky knows its stars to a third of their light only and has each a little out of
+    place. Splines through such a variance swing below zero beside a star. Values there
+    seemed to have no noise, and moved the pointing to and fro without end."""
+    r, (x, y, f) = torch.Generator().manual_seed(4), sources(40, seed=4, low=3.0)
+    dx, dy = 0.05 * torch.randn(2, 40, generator=r)
+    truth, wrong = (blurred(ROUND, *at, f) for at in ((x, y), (x + dx, y + dy)))
+    sky = replace(wrong, variance=(0.3 * wrong.mean[:, 0]) ** 2 + 0.005**2)
+    _, table = calibrate(observe(truth, ROUND, n=3), sky)
+    # The mean of the forty stars is wrong by 0.011 cells, or 3.4e-4 arcsec.
+    assert float(torch.hypot(table["dx_arcsec"], table["dy_arcsec"]).max()) < 7e-4
+
+
 def test_calibrate_moves_a_distorted_wcs_and_refuses_other_objects():
     x, y, f = sources(80, seed=6)
     truth = blurred(ROUND, x, y, f)
