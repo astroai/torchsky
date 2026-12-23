@@ -408,6 +408,17 @@ def test_a_galaxy_does_not_shine_beyond_the_edge_of_an_exposure():
     assert float(image[104:].mean()) < 0.05  # the noise of one value
 
 
+def test_a_target_may_leave_out_its_reference_pixel(scene):
+    _, _, record, _ = scene
+    cards = {k: v for k, v in GRID.header.items() if not k.startswith("CRPIX")}
+    whole = replace(record, target=Target(cards, GRID.shape))
+    some = learned.part(whole, (slice(3, 40), slice(5, 40)))
+    x, y = (torch.tensor([v], dtype=torch.float64) for v in (5.0, 3.0))
+    here = some.target.wcs.pixel_to_world(0 * x, 0 * y)
+    for a, b in zip(here, whole.target.wcs.pixel_to_world(x, y), strict=True):
+        assert float(a) == pytest.approx(float(b), abs=1e-10)
+
+
 def test_tiles_give_nearly_the_same_sky(scene):
     """Because only the fine levels of the tree go tile by tile."""
     _, exposures, _, _ = scene

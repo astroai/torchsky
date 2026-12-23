@@ -960,8 +960,8 @@ def cut(maps: Tensor, box: _Box, level: int = 0) -> Tensor:
 def part(record: Record, box: _Box) -> Record:
     """The record of a box."""
     header = dict(record.target.header)
-    header["CRPIX1"] -= box[1].start
-    header["CRPIX2"] -= box[0].start
+    for name, side in (("CRPIX1", box[1]), ("CRPIX2", box[0])):
+        header[name] = header.get(name, 0.0) - side.start
     return replace(
         record,
         target=Target(header, (box[0].stop - box[0].start, box[1].stop - box[1].start)),

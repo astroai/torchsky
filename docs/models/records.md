@@ -232,7 +232,8 @@ record = gather(exposures, target, sky=sky)
 
 Two epochs rarely sample the sky at the same places, so subtracting their images
 leaves artefacts at every bright source. `change` compares what one sky leaves
-in both records instead, and counts what is uncertain about this sky as noise.
+in both records instead. It counts as noise what is uncertain about this sky, and the
+photon noise of its light.
 
 ```python
 # fragment: `before` and `after` are lists of exposures; `sky` was fitted to both together
