@@ -57,6 +57,7 @@ flowchart LR
 |---|---|---|
 | Describe observations and a target; apply operators with exact adjoints; solve normal equations | [Scenes](scenes.md) | [`scene.render`](../reference/scene.md#torchsky.scene.render), [`scene.operator_adapter_for_observation`](../reference/scene.md#torchsky.scene.operator_adapter_for_observation) |
 | Keep everything that many exposures say about the sky in a few maps, then fit, coadd, detect and measure without opening them again | [Records](records.md) | [`gather`](../reference/experimental-record.md#torchsky.experimental.record.gather), [`Record`](../reference/experimental-record.md#torchsky.experimental.record.Record) |
+| Measure the PSF of a detector from the stars on its exposures | [Measure a PSF](measure-psf.md) | [`measure_psf`](../reference/experimental-psf.md#torchsky.experimental.psf.measure_psf) |
 | Fit a continuous multi-band sky model to images | [Fields](fields.md) | [`field.fit`](../reference/field.md#torchsky.field.fit), [`field.FieldObservation`](../reference/field.md#torchsky.field.FieldObservation) |
 | Forced photometry, star stamps, and pixel likelihoods without a global field | [Likelihoods](likelihoods.md) | [`GaussianLikelihoodFactor`](../reference/map-likelihood.md#torchsky.map.likelihood.GaussianLikelihoodFactor) |
 | Orient PSF kernels and separate source flux from uniform sky | [PSF conventions](psf-conventions.md) | — |
