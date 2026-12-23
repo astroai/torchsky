@@ -21,7 +21,8 @@ from ..sphere import (
     smoothalm,
 )
 from ..sphere import healpix as hp
-from ..sphere.spectral import _legendre_l_sequence, _wigner_d_l_sequence, alm_index
+from ..sphere._modes import project_points
+from ..sphere._spectral_layout import _alm_m_array
 from ..wcs import WCS
 from .healpix_image_plane import sample_healpix_map_on_image_header
 from ..device import _as_tensor, _to
@@ -318,20 +319,11 @@ def accumulate_image_on_alm_adjoint(
         )
 
     phi = torch.deg2rad(torch.remainder(lon_flat[valid], 360.0))
-    x_sin = torch.sin(torch.deg2rad(lat_flat[valid]))
+    theta = torch.deg2rad(90.0 - lat_flat[valid])
     values = img_flat[valid].to(dtype=torch.complex128)
-    offset = 0
-    phase_zero = torch.zeros_like(phi)
-    for m in range(mm + 1):
-        p_seq = _legendre_l_sequence(m, x_sin.to(torch.float64), ll)
-        phase = torch.exp(torch.complex(phase_zero, m * phi)).to(torch.complex128)
-        ylm = p_seq.to(torch.complex128) * phase.unsqueeze(0)
-        coeffs = torch.conj(ylm) @ values
-        if m > 0:
-            coeffs = 2.0 * coeffs
-        l_count = ll - m + 1
-        out[offset : offset + l_count] = coeffs[:l_count]
-        offset += l_count
+    twice = _alm_m_array(ll, mm).to(dev) > 0
+    out = project_points(values, theta, phi, ll, mm)
+    out = torch.where(twice, 2 * out, out)
     return out.to(
         dtype=torch.complex64 if img.dtype == torch.float32 else torch.complex128
     )
@@ -393,36 +385,11 @@ def accumulate_image_on_spin_alm_adjoint(
     theta = torch.deg2rad(90.0 - lat_flat[valid]).to(torch.float64)
     alpha_plus = (-0.5 * q_flat[valid] + 0.5j * u_flat[valid]).to(torch.complex128)
     alpha_minus = (-0.5 * q_flat[valid] - 0.5j * u_flat[valid]).to(torch.complex128)
-    phase_zero = torch.zeros_like(phi)
     neg_sign = -1.0 if (spin_i & 1) else 1.0
-
-    for m in range(mm + 1):
-        phase = torch.exp(torch.complex(phase_zero, m * phi)).to(torch.complex128)
-        ell_start = max(m, abs(spin_i))
-        if ell_start > ll:
-            continue
-        d_plus = _wigner_d_l_sequence(ell_start, ll, m, -spin_i, theta)
-        d_minus = _wigner_d_l_sequence(ell_start, ll, m, spin_i, theta)
-        ell_vec = torch.arange(
-            ell_start,
-            ll + 1,
-            dtype=torch.float64,
-            device=theta.device,
-        )
-        norms = torch.sqrt((2 * ell_vec + 1) / (4.0 * torch.pi))
-        m_phase = -1.0 if (m & 1) else 1.0
-        spin_phase = -1.0 if (spin_i & 1) else 1.0
-        scale = (spin_phase * m_phase) * norms.unsqueeze(1)
-        y_plus = (scale * d_plus).to(torch.complex128) * phase.unsqueeze(0)
-        y_minus = (scale * d_minus).to(torch.complex128) * phase.unsqueeze(0)
-        g_plus = torch.conj(y_plus) @ torch.conj(alpha_plus)
-        g_minus = torch.conj(y_minus) @ torch.conj(alpha_minus)
-        l_count = ll - ell_start + 1
-        start = alm_index(ell_start, m, ll, mm)
-        g_plus = g_plus[:l_count]
-        g_minus = g_minus[:l_count]
-        out_e[start : start + l_count] = neg_sign * g_plus + g_minus
-        out_b[start : start + l_count] = 1j * (g_minus - neg_sign * g_plus)
+    pair = torch.stack([alpha_plus, alpha_minus]).conj()
+    g_plus, g_minus = project_points(pair, theta, phi, ll, mm, spin_i)
+    out_e = neg_sign * g_plus + g_minus
+    out_b = 1j * (g_minus - neg_sign * g_plus)
 
     out_dtype = torch.complex64 if maps_t.dtype == torch.float32 else torch.complex128
     return out_e.to(dtype=out_dtype), out_b.to(dtype=out_dtype)

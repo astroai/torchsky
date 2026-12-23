@@ -1,6 +1,7 @@
 import inspect
 import math
 import numpy as np
+import pytest
 import torch
 
 from torchsky.sphere import compat
@@ -429,3 +430,18 @@ def test_compat_rotator_rotate_alm_and_map_alms() -> None:
     der = compat.alm2map_der1(alm, nside, lmax=lmax)
     assert len(der) == 3
     assert der[0].shape == (hp.nside2npix(nside),)
+
+
+def test_compat_transforms_follow_healpy_defaults() -> None:
+    """Three iterations, and three rows are (T, Q, U)."""
+    from torchsky import sphere
+
+    generator = torch.Generator().manual_seed(0)
+    maps = torch.randn(3, 12 * 8**2, dtype=torch.float64, generator=generator)
+    alm = compat.map2alm(maps)
+    torch.testing.assert_close(alm, sphere.map2alm(maps, iter=3, pol=True))
+    torch.testing.assert_close(compat.alm2map(alm, 8), sphere.alm2map(alm, 8, pol=True))
+    torch.testing.assert_close(compat.map2alm(maps[0]), alm[0])
+    torch.testing.assert_close(compat.anafast(maps[0]), sphere.anafast(maps[0], iter=3))
+    with pytest.raises(ValueError, match="one or three rows"):
+        compat.map2alm(maps[:2])

@@ -139,7 +139,8 @@ class _ImagePixels:
         self.device = image.device
 
     def tiles(self) -> Iterator[DifferenceTile]:
-        yield (*self._window, self._values, self._valid)
+        y0, y1, x0, x1 = self._window
+        yield y0, y1, x0, x1, self._values, self._valid
 
     def median(
         self, transform: Callable[[Tensor, tuple[int, int, int, int]], Tensor]

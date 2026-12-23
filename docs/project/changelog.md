@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The sky estimators (`MeshSkyModel`, `PolynomialSkyModel`, `PlanarSkyCorrector`,
+  `fit_background_plane`) follow a gradient exactly, up to the edges of the image. Mesh
+  cells divide the image evenly and their values sit at their true centres; the fits
+  weigh pixels about the fitted surface instead of a constant. On a tilted sky with unit
+  noise, the error of the default mesh falls from 2.5 to 4 (r.m.s.) to 0.009. Images with
+  `NaN` pixels no longer spoil the self-mask, and medians of an even count are the mean
+  of the two middle values.
+- Coadds are the same in any unit. Floors such as `1e-8` or `1e-12` on weights, variances,
+  scales and pixel areas changed the image, its uncertainty or its outlier mask once the
+  data were in small units: from about 1e-9 for noise, as for spectra or images in
+  erg/s/cm²/Å.
+- Pixel areas are right below 2 milliarcseconds, where a floor replaced them.
+- Surface-brightness weights of a coadd use the ratio of the pixel areas at the source
+  pixel.
+- Harmonic sums do not lose the regions towards the poles at high degrees. The first term
+  of the recurrence left the range of floating point, so `alm2lonlat`, the plate carrée
+  transforms and spin 3 returned zeros or wrong values there: above `lmax` 2,000 in double
+  precision, and above 250 in single precision, where an `lmax` of 500 gave errors as large
+  as half the map.
+- `rotate_alm` is exact at any `lmax`. Its error was 1e-6 at `lmax` 48 and grew from there.
+- `torchsky.sphere.compat` follows healpy's defaults: `map2alm` and `anafast` iterate three
+  times, and `map2alm`, `alm2map` and `smoothalm` take three rows as `(T, Q, U)` or
+  `(T, E, B)`. Pass `iter=0` and `pol=False` for what they did before.
+
 - Crowded-field discovery now checks the refitted fluxes of existing
   stars before limiting trial seeds. An infeasible blend can no longer
   displace another candidate just because its residual score is higher.
@@ -497,6 +521,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   they hold every finite value or every colour a pair can have.
 
 ### Changed
+
+- Harmonic transforms of plate carrée maps and sums at single points run on the native
+  kernels on the CPU, and sum all orders at once elsewhere. At `lmax` 500, `synthesize`
+  goes from 11.7 s to 0.08 s, and `alm2lonlat` at 110 points and `lmax` 2,500 from 30 s to
+  0.4 s. Spin transforms on a GPU no longer hold the basis in memory when it is large.
+- `rotate_alm` costs `lmax**3` instead of `lmax**4`: 0.1 s at `lmax` 300 and 2 s at 767
+  for two fields on one core.
+- The default sky mesh of a 4096 x 4096 image takes 1.1 s instead of 1.7 s, and 1.1 s
+  instead of 3.0 s with a mask. A polynomial of degree 3 on 2048 x 2048 takes half the time.
 
 - `native_operator` keeps a knot vector's breakpoints, the span starting at
   each and every span's power basis while the knot tensor lives and is not

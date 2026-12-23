@@ -489,6 +489,15 @@ def remove_dipole(
     return out
 
 
+def _is_polarized(rows: Tensor, pol: bool) -> bool:
+    """Whether healpy would take ``rows`` as (T, Q, U) or (T, E, B)."""
+    if not pol or rows.ndim < 2:
+        return False
+    if rows.shape[0] not in (1, 3):
+        raise ValueError("pol=True needs one or three rows; use pol=False for others")
+    return rows.shape[0] == 3
+
+
 def map2alm(
     map_values: Tensor,
     *,
@@ -496,13 +505,15 @@ def map2alm(
     lmax: int | None = None,
     mmax: int | None = None,
     nest: bool = False,
-    iter: int = 0,
-    pol: bool = False,
+    iter: int = 3,
+    pol: bool = True,
     use_weights: bool = False,
     use_pixel_weights: bool = False,
     gal_cut: float = 0.0,
     datapath: str | os.PathLike[str] | None = None,
 ) -> Tensor:
+    """Analyze as ``healpy.map2alm`` does, with three iterations unless told otherwise."""
+    map_values = torch.as_tensor(map_values)
     return _map2alm(
         map_values,
         nside=nside,
@@ -510,7 +521,7 @@ def map2alm(
         mmax=mmax,
         nest=nest,
         iter=iter,
-        pol=pol,
+        pol=_is_polarized(map_values, pol),
         use_weights=use_weights,
         use_pixel_weights=use_pixel_weights,
         gal_cut=gal_cut,
@@ -588,7 +599,7 @@ def alm2map(
     lmax: int | None = None,
     mmax: int | None = None,
     nest: bool = False,
-    pol: bool = False,
+    pol: bool = True,
     pixwin: bool = False,
 ) -> Tensor:
     return _alm2map(
@@ -597,7 +608,7 @@ def alm2map(
         lmax=lmax,
         mmax=mmax,
         nest=nest,
-        pol=pol,
+        pol=_is_polarized(torch.as_tensor(alm_values), pol),
         pixwin=pixwin,
     )
 
@@ -611,7 +622,7 @@ def anafast(
     mmax: int | None = None,
     nest: bool = False,
     nspec: int | None = None,
-    iter: int = 0,
+    iter: int = 3,
     alm: bool = False,
     pol: bool = True,
     use_weights: bool = False,
@@ -707,10 +718,15 @@ def smoothalm(
     mmax: int | None = None,
     fwhm_rad: float | None = None,
     beam: Tensor | None = None,
-    pol: bool = False,
+    pol: bool = True,
 ) -> Tensor:
     return _smoothalm(
-        alm_values, lmax=lmax, mmax=mmax, fwhm_rad=fwhm_rad, beam=beam, pol=pol
+        alm_values,
+        lmax=lmax,
+        mmax=mmax,
+        fwhm_rad=fwhm_rad,
+        beam=beam,
+        pol=_is_polarized(torch.as_tensor(alm_values), pol),
     )
 
 
