@@ -2032,6 +2032,7 @@ def test_rotate_alm_and_alm2lonlat_stay_on_accelerator() -> None:
         torch.randn(nalm, generator=rng, dtype=torch.float64),
         torch.randn(nalm, generator=rng, dtype=torch.float64),
     )
+    alm_cpu[: lmax + 1].imag.zero_()  # as for any real field
     ident_cpu = rotate_alm(alm_cpu, 0.0, 0.0, 0.0, lmax=lmax)
     torch.testing.assert_close(ident_cpu, alm_cpu, atol=1e-12, rtol=0.0)
     rotated_cpu = rotate_alm(alm_cpu, 0.3, 0.5, -0.2, lmax=lmax)
