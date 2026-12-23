@@ -571,12 +571,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `sanitize_covariance` repairs them. `Astrometry.from_errors`,
   `from_ellipse` and `from_gaia` reject negative errors, which they used to
   square into valid variances.
-- The within-radius crossmatch queries (`match_within`, `count_within`,
+- The crossmatch queries (`match_within`, `count_within`, `match_nearest`,
   `crossmatch_sky` and the zone index under them) no longer drop pairs whose
   separation equals the radius to within float64 rounding; about half of such
   pairs were lost, on both the torch and the native path. The chord prefilter
   in front of the exact atan2 test was padded only relatively; it is now
-  padded by a few ulp of 1 as well, so the atan2 test alone decides.
+  padded by a few ulp of 1 as well, so the atan2 test alone decides. The native
+  `match_nearest` tested the chord alone, and now returns the separations of
+  `match_within`.
+- `cap_covering_pixels` returns every pixel whose centre lies in the cap. For a
+  cap of more than about four pixel radii it could leave out pixels at its edge,
+  and its time and memory grew eightfold with each further pixel of radius, which
+  made `HealpixIndex.query_disc` unusably slow for a wide disc.
 
 ## [0.6.0] - 2026-11-21
 
