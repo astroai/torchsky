@@ -152,11 +152,16 @@ def test_reading_and_sharing_keep_smooth_functions():
     assert torch.allclose(shared, want, atol=1e-9)
 
 
+@pytest.mark.parametrize("lost", [False, True], ids=["whole", "with lost pixels"])
 @pytest.mark.parametrize("kernel", [ROUND, VARYING], ids=["one mode", "three modes"])
-def test_a_record_gives_the_chi2_of_the_pixels(kernel):
+def test_a_record_gives_the_chi2_of_the_pixels(kernel, lost):
+    """Gathered about a sky, the pixels beside lost ones share their values linearly, which
+    is steadier and a little less exact."""
     x, y, f = sources()
     truth = blurred(kernel, x, y, f)
     exposures = observe(truth, kernel)
+    if not lost:
+        exposures = [replace(e, mask=None) for e in exposures]
     near = replace(truth, mean=0.98 * truth.mean)
     record = gather(exposures, GRID, sky=near)
     r = torch.Generator().manual_seed(5)
@@ -172,7 +177,7 @@ def test_a_record_gives_the_chi2_of_the_pixels(kernel):
     for trial in trials:
         found = double.chi2(replace(trial, mean=trial.mean.double())) - start
         wanted = pixel_chi2(exposures, trial) - base
-        assert float(found) == pytest.approx(wanted, rel=0.01, abs=0.5)
+        assert float(found) == pytest.approx(wanted, rel=0.015 if lost else 0.005)
 
 
 def test_records_add_and_subtract():
@@ -665,7 +670,6 @@ def test_around_is_the_gaussian_posterior(modes):
             block = torch.diag(weight[0, i, j].reshape(-1))
             wide[i * n * n : (i + 1) * n * n, j * n * n : (j + 1) * n * n] = block
     v = start.variance.reshape(-1) / float((kernel[0] ** 2).sum())
-    v = torch.where(weight[0, 0, 0].reshape(-1) > 0, v, 1e-20)
     m, d = mean.reshape(-1), data.reshape(-1)
     precision = dense.T @ wide @ dense + torch.diag(1 / v)
     delta = torch.linalg.solve(precision, dense.T @ (d - wide @ m))
@@ -709,9 +713,66 @@ def test_around_corrects_a_wrong_sky_only_where_there_are_data():
     far = torch.nn.functional.avg_pool2d(empty[None].float(), 71, 1, 35)[0, 0] > 0.999
     assert bool(far.any())
     assert torch.allclose(sky.mean[0, 0][far], wrong.mean[0, 0][far], atol=1e-3)
-    # and where there are none, the sky is no surer than it was
-    assert torch.equal(sky.variance[empty], wrong.variance[empty])
-    assert bool((sky.variance[~empty] < wrong.variance[~empty]).all())
+    # and there the sky is no surer than it was
+    was, now = wrong.variance[0], sky.variance[0]
+    assert torch.allclose(now[far], was[far], rtol=1e-2)
+    assert bool((now[~empty[0]] < was[~empty[0]]).all())
+
+
+def test_the_wings_of_a_star_tell_the_light_of_a_core_without_data():
+    """A cosmic ray hit the brightest pixels of a star, where the sky in hand is 20% too faint."""
+    star = (torch.tensor([v]) for v in (160.4, 159.7, 300.0))
+    truth = blurred(ROUND, *star)
+    (e,) = observe(truth, ROUND, n=1)
+    model = predict(truth, e)
+    core = model > 0.5 * model.max()
+    hit = [replace(e, mask=e.keep & ~core)]
+    unsure = (0.25 * truth.mean[:, 0]) ** 2 + 1e-4
+    faint = replace(truth, mean=0.8 * truth.mean, variance=unsure)
+    record = gather(hit, GRID, sky=faint)
+    # no cell in the hole counts for less than nothing, so nothing there pulls the core down
+    x, y = (int(v) for v in (160, 160))
+    assert float(record.weight[0, 0, 0, y - 1 : y + 2, x - 1 : x + 2].min()) >= 0
+    sky, left = faint, []
+    for _ in range(3):
+        sky = infer(gather(hit, GRID, sky=sky), Around(faint))
+        left.append(float((predict(sky, e) - model)[core].sum() / model[core].sum()))
+    assert -0.12 < left[0] < left[1] < left[2] < 0.01 and left[2] > -0.07
+
+
+def test_wide_pixels_tell_the_whole_light_at_once():
+    """Most cells between pixels three cells wide have a small negative weight."""
+    wide = gauss(8.0, 8.0)[None]
+    star = (torch.tensor([v]) for v in (160.4, 159.7, 3000.0))
+    truth = blurred(wide, *star)
+    wcs = header(RA, DEC, 3 * PITCH * 0.98, (90, 90), 20.0)
+    empty = torch.zeros(90, 90)
+    e = Exposure(empty, empty + 0.05**2, wcs, Response(wide), BAND)
+    e = replace(e, data=predict(truth, e))
+    unsure = (0.25 * truth.mean[:, 0]) ** 2 + 1e-4
+    faint = replace(truth, mean=0.9 * truth.mean, variance=unsure)
+    record = gather([e], GRID)
+    assert float((record.weight < 0).float().mean()) > 0.3
+    sky = infer(record, Around(faint))
+    ratio = float(sky.mean.max() / truth.mean.max())
+    assert abs(ratio - 1) < 0.005, ratio
+
+
+def test_detection_gives_the_whole_flux_with_wide_pixels():
+    """One exposure whose pixels are three cells wide, with and without noise and holes."""
+    wide = gauss(8.0, 8.0)[None]
+    star = (torch.tensor([v]) for v in (160.4, 159.7, 3000.0))
+    truth = blurred(wide, *star)
+    wcs, empty = header(RA, DEC, 3 * PITCH * 0.98, (90, 90), 20.0), torch.zeros(90, 90)
+    e = Exposure(empty, empty + 1.0, wcs, Response(wide), BAND)
+    found = gather([replace(e, data=predict(truth, e))], GRID).detect(BAND, 5.0)
+    assert len(found["flux"]) == 1
+    assert abs(float(found["flux"][0]) / (3000 * PITCH**2) - 1) < 0.04
+    r = torch.Generator().manual_seed(1)
+    keep = torch.rand(90, 90, generator=r) > 0.1
+    keep[20:30, 30:40] = False
+    noise = replace(e, data=torch.randn(90, 90, generator=r), mask=keep)
+    assert len(gather([noise], GRID).detect(BAND, 4.5)["flux"]) == 0
 
 
 def test_around_stays_bounded_at_a_saturated_core():
@@ -727,10 +788,92 @@ def test_around_stays_bounded_at_a_saturated_core():
             for e in observe(truth, ROUND, n=6)
         ]
         sky = infer(gather(exposures, GRID, sky=faint), Around(faint))
-        sky = infer(gather(exposures, GRID, sky=sky), Around(faint, start=sky))
+        sky = infer(gather(exposures, GRID, sky=sky), Around(faint))
         error, core = (sky.mean - truth.mean).abs() / peak, truth.mean > full
         assert float(error[core].max()) < allowed
         assert float(error[~core].max()) < 0.015
+
+
+# ------------------------------------------------------------------ the noise of light
+def flat(noise: float, photon: float, band: str = BAND, used: bool = True) -> Exposure:
+    """Blank values of equal noise, two by two cells in size."""
+    blank = torch.zeros(150, 150)
+    return Exposure(
+        blank,
+        torch.full_like(blank, noise**2),
+        header(RA, DEC, 2 * PITCH, (150, 150)),
+        Response(ROUND),
+        band,
+        torch.full((150, 150), used),
+        photon=photon,
+    )
+
+
+def test_a_record_knows_what_the_noise_of_an_exposure_is_like():
+    """The weight in a cell, and what light adds; also of an exposure without a value."""
+    shallow, deep = flat(0.1, 0.02), flat(0.05, 0.01)
+    other = flat(0.2, 0.04, "F444W", used=False)
+    record = gather([shallow, deep, other], GRID)
+    assert record.count == (2, 0)
+    # means weighted by the inverse variances, 100 and 400
+    want = torch.tensor([[0.2 * 25 + 0.8 * 100, 0.2 * 2 + 0.8 * 4], [6.25, 1.0]])
+    assert torch.allclose(record.noise, want, rtol=1e-4)
+    rest = gather([deep, other], GRID)
+    first = gather([shallow], GRID)
+    assert torch.allclose((first + rest).noise, want, rtol=1e-4)
+    assert torch.allclose((record - rest).noise[0], first.noise[0], rtol=1e-3)
+    with pytest.raises(ValueError, match="zero or more"):
+        flat(0.1, -1.0)
+
+
+def test_photon_noise_counts_where_a_sky_says_there_is_light():
+    """The same as if every value had been given the variance of this light."""
+    x, y, f = sources()
+    truth = blurred(ROUND, x, y, f)
+    dark = [replace(e, photon=2.0 * e.variance) for e in observe(truth, ROUND, n=4)]
+    lit = [
+        replace(e, variance=e.variance + e.photon * predict(truth, e).clamp(min=0))
+        for e in dark
+    ]
+    lit = [replace(e, photon=0.0) for e in lit]
+    unsure = (0.1 * truth.mean[:, 0]) ** 2 + 1e-4
+    near = replace(truth, mean=0.95 * truth.mean, variance=unsure)
+    found, wanted, blank = (
+        infer(gather(e, GRID, sky=near), Around(near))
+        for e in (dark, lit, [replace(e, photon=0.0) for e in dark])
+    )
+    bright = truth.mean[:, 0] > 1.0
+    ratio = (found.variance / wanted.variance)[bright]
+    assert float((ratio - 1).abs().max()) < 0.1
+    assert float((blank.variance / wanted.variance)[bright].min()) < 0.5
+    miss = (found.mean - wanted.mean)[:, 0] / wanted.variance.sqrt()
+    assert float(miss.square().mean().sqrt()) < 0.1
+    # the fluxes of the sources and their errors count it too
+    at = GRID.wcs.pixel_to_world(x.double(), y.double())
+    once, same = (gather(e, GRID, sky=truth).measure(BAND, *at) for e in (dark, lit))
+    assert torch.allclose(once.error, same.error, rtol=0.03)
+    assert float(((once.flux - same.flux) / same.error).abs().max()) < 0.1
+    blind = gather(dark, GRID).measure(BAND, *at)
+    assert float((blind.error / same.error)[f > 1000].max()) < 0.7
+    # and the noise of the pointing is that of the light too
+    _, table = calibrate(dark[:1], truth)
+    _, same = calibrate(lit[:1], truth)
+    assert float(table["dx_arcsec_error"]) == pytest.approx(
+        float(same["dx_arcsec_error"]), rel=1e-2
+    )
+
+
+def test_a_record_knows_the_sky_that_it_was_gathered_about():
+    x, y, f = sources(10)
+    truth = blurred(ROUND, x, y, f)
+    e = observe(truth, ROUND, n=3)
+    whole, first, rest = (gather(i, GRID, sky=truth) for i in (e, e[:1], e[1:]))
+    assert torch.equal(whole.about, truth.mean)
+    assert torch.equal((first + rest).about, truth.mean)
+    assert (first + gather(e[1:], GRID)).about is None
+    near = replace(truth, mean=0.9 * truth.mean)
+    assert (first + gather(e[1:], GRID, sky=near)).about is None
+    assert whole.residual(truth).about is None and gather(e, GRID).about is None
 
 
 # ------------------------------------------------------------------ calibration
