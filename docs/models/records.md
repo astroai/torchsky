@@ -167,6 +167,9 @@ adds to it. A prior that knows a sky, and `calibrate`, count this photon noise f
 sky. Never take it from the value itself: one that happens to be low would get a small
 variance, and faint fluxes would come out too low.
 
+[An example](../published-examples/jwst_learned_sky.py) fetches nine such exposures of
+SMACS 0723 in three filters, and turns them into one sky.
+
 ## Recipes
 
 ### Choose a Prior
@@ -175,9 +178,10 @@ A prior is any callable that takes a record and returns a mean and a variance.
 
 | Prior | Use it when |
 |---|---|
+| [`Learned`](learned-prior.md) | You want the least error, in all filters at once, with its size. Two small networks know what skies look like. |
 | [`Positive`](../reference/experimental-record.md#torchsky.experimental.record.Positive) | You want the data alone to speak. The sky is never negative; it has no variance. |
 | [`Around`](../reference/experimental-record.md#torchsky.experimental.record.Around) | You have a sky with a variance: a fitted model, last year's, or a smooth guess. The data correct it where they know better. |
-| Your own | You have a model or a network that turns the sums into a sky. |
+| Your own | You have another model or network that turns the sums into a sky. |
 
 The steps that `Positive` needs grow with the light. Its default of 40 is for light up to
 about ten times the noise over one blur. Take `Positive(320)` up to a ratio of 50, and 640
@@ -228,7 +232,8 @@ record = gather(exposures, target, sky=sky)
 
 Two epochs rarely sample the sky at the same places, so subtracting their images
 leaves artefacts at every bright source. `change` compares what one sky leaves
-in both records instead, and counts what is uncertain about this sky as noise.
+in both records instead. It counts as noise what is uncertain about this sky, and the
+photon noise of its light.
 
 ```python
 # fragment: `before` and `after` are lists of exposures; `sky` was fitted to both together

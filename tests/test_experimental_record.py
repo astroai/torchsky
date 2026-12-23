@@ -238,6 +238,21 @@ def test_only_the_part_on_the_target_is_read(monkeypatch):
     assert gather([e[0], away], small).count == (1,)
 
 
+@pytest.mark.parametrize("shape", [(1, 300), (300, 1)])
+def test_an_exposure_of_one_row_counts(shape):
+    e = Exposure(
+        torch.ones(shape),
+        torch.ones(shape),
+        header(RA, DEC, 0.063, shape),
+        Response(ROUND),
+        BAND,
+    )
+    record = gather([e], GRID)
+    inside = int(torch.isfinite(predict(blurred(ROUND, [], [], []), e)).sum())
+    assert record.count == (1,) and inside > 100
+    assert float(record.data.sum()) == pytest.approx(inside, rel=1e-4)
+
+
 def test_an_empty_mask_adds_a_blur_and_nothing_else():
     x, y, f = sources(5)
     first, second = gauss(5.5, 4.0)[None], gauss(4.0, 5.5)[None]
@@ -275,6 +290,46 @@ def test_wrong_input_is_refused():
         replace(truth, mean=truth.mean / 0)
     with pytest.raises(TypeError, match="True for the values to use"):
         replace(e[0], mask=torch.zeros(150, 150))
+    with pytest.raises(ValueError, match="use another unit"):
+        gather(in_unit(e, 1e-12), GRID)
+    away = replace(e[0], wcs=header(RA + 180.0, -DEC, 0.063, (150, 150)))
+    with pytest.raises(ValueError, match="not on the projection of the target"):
+        gather([away], GRID)
+
+
+def in_unit(exposures, unit: float) -> list[Exposure]:
+    """The same exposures in a unit that is ``1 / unit`` times as large."""
+    return [
+        replace(
+            e,
+            data=e.data * unit,
+            variance=e.variance * unit**2,
+            photon=e.photon * unit,
+        )
+        for e in exposures
+    ]
+
+
+@pytest.mark.parametrize("unit", [1e-8, 1e12])
+def test_the_unit_of_the_data_does_not_matter(unit):
+    small = Target(header(RA, DEC, PITCH, (150, 150)))
+    x, y, f = (v[:6] for v in sources())
+    truth = blurred(VARYING, x / 3 + 20, y / 3 + 20, f, small)
+    exposures = [replace(e, photon=0.01) for e in observe(truth, VARYING, n=2, size=80)]
+
+    def answers(unit):
+        record = gather(in_unit(exposures, unit), small)
+        guess = infer(record, Positive(20))
+        near = replace(
+            guess, variance=torch.full_like(guess.mean[:, 0], 1.0) * unit * unit
+        )
+        sky, found = infer(record, Around(near)), record.detect(BAND, 5.0)
+        flux = record.measure(BAND, found["ra_deg"], found["dec_deg"]).flux
+        found = (found["snr"] * unit, found["flux"], flux)
+        return [guess.mean, sky.mean, sky.variance.sqrt(), *found]
+
+    for a, b in zip(answers(unit), answers(1.0), strict=True):
+        assert torch.allclose(a / unit, b, rtol=1e-4, atol=1e-4 * float(b.abs().max()))
 
 
 def test_gradients_reach_the_sky_the_data_and_the_pointing():
@@ -321,6 +376,64 @@ def test_gradients_reach_the_sky_the_data_and_the_pointing():
         for s in (1e-3, -1e-3)
     ]
     assert float(slope) == pytest.approx((ends[0] - ends[1]) / 2e-3, rel=1e-3)
+
+
+def test_cells_with_very_unequal_parts_keep_their_weight():
+    """The squares of the small parts vanish in float32, and ``eigh`` fails in some cells."""
+    r = torch.Generator().manual_seed(0)
+    part = 10.0 ** (-5 * torch.arange(7.0)) * (1 + torch.rand(20, 20, 7, generator=r))
+    weight = torch.einsum("yxq,yxp->qpyx", part, part)[None]
+    fixed = rec._positive(weight)
+    assert fixed.dtype == weight.dtype
+    assert torch.allclose(fixed, weight, rtol=0, atol=1e-6)
+
+
+def test_the_gradient_of_a_repaired_weight_is_exact_for_equal_eigenvalues():
+    r = torch.Generator().manual_seed(0)
+    turn, _ = torch.linalg.qr(torch.randn(2, 3, 4, 4, dtype=torch.float64, generator=r))
+    size = torch.tensor([2.0, 2.0, -1.0, -1.0], dtype=torch.float64)
+    cells = (turn * size) @ turn.mT
+
+    def repaired(m):
+        return rec._positive(((m + m.mT) / 2).permute(2, 3, 0, 1)[None])
+
+    assert torch.autograd.gradcheck(repaired, cells.requires_grad_())
+
+
+def test_gradients_reach_the_noise_through_a_blur_that_varies():
+    """Cells without data have equal eigenvalues, where autograd of ``eigh`` gives no number."""
+    x, y, f = sources(12, low=1.0, dex=0.8)
+    truth = blurred(VARYING.double(), x, y, f)
+    exposures = [
+        replace(
+            e,
+            data=torch.nan_to_num(e.data),
+            variance=e.variance.double(),
+            response=replace(e.response, psf=VARYING.double()),
+        )
+        for e in observe(truth, VARYING.double(), n=2)
+    ]
+    near = replace(
+        truth, mean=0.9 * truth.mean, variance=torch.ones_like(truth.mean[:, 0])
+    )
+
+    def totals(scale):
+        a, b = (
+            gather([replace(e, variance=e.variance * scale)], GRID) for e in exposures
+        )
+        cut = (..., slice(40, -40), slice(40, -40))
+        yield infer(a + b, Around(near)).mean[:, 0][cut].sum()
+        yield (b.change(a, near).data[:, 0][cut] * truth.mean[:, 0][cut]).sum()
+
+    one = torch.ones((), dtype=torch.float64)
+    scale = one.clone().requires_grad_()
+    slopes = [
+        torch.autograd.grad(t, scale, retain_graph=True)[0] for t in totals(scale)
+    ]
+    with torch.no_grad():
+        more, less = (list(totals(one + s)) for s in (0.01, -0.01))
+    for slope, up, down in zip(slopes, more, less, strict=True):
+        assert float(slope) == pytest.approx(float(up - down) / 0.02, rel=0.02)
 
 
 # ------------------------------------------------------------------ the blur
@@ -558,6 +671,20 @@ def test_detect_finds_every_source_at_its_place():
     assert float(distance.values.max()) < 4 * 0.6 * 4.5 / float(found["snr"].min())
     assert float((found["flux"] / PITCH**2 / 60 - 1).abs().max()) < 0.2
     assert torch.equal(found["snr"], found["snr"].sort(descending=True).values)
+
+
+def test_detect_reads_between_the_cells():
+    """The flux and the place are those of the top, not of the cell next to it."""
+    cells = torch.arange(60, 260, 40).float()
+    x, y = (v.reshape(-1) for v in torch.meshgrid(cells + 0.5, cells, indexing="xy"))
+    y = y + torch.linspace(-0.5, 0.5, 25)
+    truth = blurred(ROUND, x, y, torch.full((25,), 60.0))
+    exposures = [replace(e, data=predict(truth, e)) for e in observe(truth, ROUND)]
+    found = gather(exposures, GRID).detect(BAND, 6.0)
+    gx, gy = GRID.wcs.world_to_pixel(found["ra_deg"], found["dec_deg"])
+    distance = torch.hypot(gx[:, None] - x, gy[:, None] - y).min(1).values
+    assert found["snr"].numel() == 25 and float(distance.max()) < 0.03
+    assert float((found["flux"] / PITCH**2 / 60 - 1).abs().max()) < 0.01
 
 
 def test_residual_and_change_find_what_is_new():
@@ -861,6 +988,31 @@ def test_photon_noise_counts_where_a_sky_says_there_is_light():
     assert float(table["dx_arcsec_error"]) == pytest.approx(
         float(same["dx_arcsec_error"]), rel=1e-2
     )
+
+
+def test_photon_noise_makes_no_sources_in_what_is_left_or_in_a_change():
+    """Sixty bright stars that do not change, whose own light is most of the noise."""
+    x, y, f = sources(low=2.5)
+    truth = blurred(ROUND, x, y, f)
+    at = GRID.wcs.pixel_to_world(x.double(), y.double())
+    records = []
+    for seed in (1, 2):
+        r, exposures = torch.Generator().manual_seed(seed), []
+        for e in observe(truth, ROUND, n=3, seed=seed):
+            light, photon = predict(truth, e), 3.0 * e.variance
+            noise = (e.variance + photon * light.clamp(min=0)).sqrt()
+            data = light + noise * torch.randn(light.shape, generator=r)
+            exposures.append(replace(e, data=data, photon=photon))
+        records.append(gather(exposures, GRID, sky=truth))
+    late, early = records
+    for left in (late.residual(truth), late.change(early, truth)):
+        for negative in (False, True):
+            assert left.detect(BAND, 5.0, negative=negative)["snr"].numel() == 0
+        fluxes = left.measure(BAND, *at)
+        assert float((fluxes.flux / fluxes.error).square().mean()) < 1.6
+        # it holds this noise already, so no sky adds it again
+        again = left.measure(BAND, *at, sky=replace(truth, mean=0 * truth.mean))
+        assert torch.allclose(again.error, fluxes.error)
 
 
 def test_a_record_knows_the_sky_that_it_was_gathered_about():
