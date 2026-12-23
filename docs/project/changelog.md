@@ -85,6 +85,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keeps the width to 1e-4 and the peak to 0.5 %.
 - IFU cubes place wavelengths in double precision, so narrow channels no longer shift by a
   few hundredths of a channel.
+- `SphericalEllipse` holds the pixels whose centre lies inside, like the other regions, and
+  no longer those around it.
 - `torchsky.sphere.compat` follows healpy's defaults: `map2alm` and `anafast` iterate three
   times, and `map2alm`, `alm2map` and `smoothalm` take three rows as `(T, Q, U)` or
   `(T, E, B)`. Pass `iter=0` and `pol=False` for what they did before.
@@ -153,6 +155,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `SphericalBox.area`, and `inclusive` in `MOC.from_polygon` to cover the whole polygon.
 - `torchsky.experimental.psf` (experimental): `measure_psf` measures the blur of a
   detector from the stars on one or more of its exposures and returns it as a `Response`
   for a record. The blur is finer than the pixels, may change over the detector, and comes
