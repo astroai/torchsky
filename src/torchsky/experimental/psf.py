@@ -39,6 +39,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from functools import cached_property
 
 import torch
 from torch import Tensor
@@ -277,22 +278,54 @@ class _Grid:
         spectrum = torch.fft.fft2(knots) * _filter(self.size, self.device)
         return torch.fft.ifft2(spectrum).real
 
-    def reads(self, offset: Tensor) -> tuple[Tensor, Tensor]:
-        """Matrices ``(..., size)`` that read a table at ``offset`` pixels along one axis,
-        and that read its slope per pixel. Zero beyond the table."""
-        at = offset * self.fine + self.size // 2
-        low = torch.floor(at)
-        inside = (offset.abs() <= self.radius + 1)[..., None]
-        weights = [w * inside for w in _spline(at - low)]
+    def reads(self, place: Tensor, side: int) -> _Lines:
+        """How ``side`` pixels in a row read a table whose middle is at ``place`` ``(P,)``."""
+        pixel = torch.arange(side, dtype=torch.float64, device=self.device)
+        # a pixel is a whole number of cells, so all pixels lie at one fraction of a cell
+        first = self.size // 2 - place * self.fine
+        low = torch.floor(first)
+        weights, slopes = _spline(first - low)
         nodes = torch.arange(1 - _NODES // 2, _NODES // 2 + 1, device=self.device)
-        index = (low.long()[..., None] + nodes).clamp(0, self.size - 1)
-        out = [
-            torch.zeros(*offset.shape, self.size, dtype=torch.float64, device=w.device)
-            for w in weights
-        ]
-        for o, w in zip(out, weights, strict=True):
-            o.scatter_add_(-1, index, w)
-        return out[0], out[1] * self.fine
+        cells = low.long()[:, None, None] + self.fine * pixel.long()[:, None] + nodes
+        inside = (pixel - place[:, None]).abs() <= self.radius + 1
+        return _Lines(
+            cells.clamp(0, self.size - 1),
+            weights[:, None] * inside[..., None],
+            slopes[:, None] * inside[..., None] * self.fine,
+            self.size,
+        )
+
+
+@dataclass(frozen=True)
+class _Lines:
+    """Weights of the cells that pixels in a row read. Zero beyond the table."""
+
+    cells: Tensor  # (P, n, nodes)
+    weights: Tensor  # (P, n, nodes)
+    slopes: Tensor  # (P, n, nodes) the change per pixel of offset
+    size: int
+
+    def matrix(self) -> Tensor:
+        """The weights as matrices ``(P, n, size)``."""
+        out = self.weights.new_zeros(*self.cells.shape[:2], self.size)
+        return out.scatter_add_(-1, self.cells, self.weights)
+
+    def rows(self, tables: Tensor, which: Tensor, weights: Tensor) -> Tensor:
+        """Rows ``(P, n, size)`` of the tables ``which`` ``(P,)`` of ``(N, size, size)``."""
+        first = which[:, None] * self.size
+        lines = tables.flatten(0, 1)
+        out = weights.new_zeros(*weights.shape[:2], self.size)
+        for k in range(_NODES):
+            out += lines[first + self.cells[..., k]] * weights[..., k, None]
+        return out
+
+    def columns(self, rows: Tensor, weights: Tensor) -> Tensor:
+        """Values ``(P, n, n)`` of ``rows`` ``(P, n, size)`` at the pixels."""
+        out = weights.new_zeros(*rows.shape[:2], weights.shape[1])
+        for k in range(_NODES):
+            cells = self.cells[:, None, :, k].expand_as(out)
+            out += rows.gather(2, cells) * weights[:, None, :, k]
+        return out
 
 
 # ------------------------------------------------------------------ stamps
@@ -440,41 +473,48 @@ class _Reads:
     def __init__(
         self, s: _Stamps, grid: _Grid, basis: _Legendre, pairs: slice = slice(None)
     ) -> None:
-        pixel = torch.arange(s.side, dtype=torch.float64, device=grid.device)
         place = s.place[pairs]
         self.stamp, self.count = s.stamp[pairs], len(s.data)
-        self.x, self.slope_x = grid.reads(pixel - place[:, :1])
-        self.y, self.slope_y = grid.reads(pixel - place[:, 1:])
-        self.c = basis(*s.basis_at.unbind(1))[self.stamp]  # (P, M)
+        self.x, self.y = (grid.reads(v, s.side) for v in place.unbind(1))
+        self.c = basis(*s.basis_at.unbind(1))  # (N, M)
 
-    def _through(self, left: Tensor, knots: Tensor, right: Tensor) -> Tensor:
-        rows = left.new_zeros(left.shape)
-        for m, k in enumerate(knots):
-            rows += self.c[:, m, None, None] * (left @ k)
-        return rows @ right.mT
+    def _tables(self, knots: Tensor) -> Tensor:
+        """The table ``(N, G, G)`` of every stamp."""
+        return (self.c @ knots.flatten(1)).unflatten(1, knots.shape[1:])
 
     def shapes(self, knots: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         """Images ``(P, n, n)`` of unit sources and their slopes as the source moves."""
+        tables, x, y = self._tables(knots), self.x, self.y
+        rows = y.rows(tables, self.stamp, y.weights)
+        slopes = y.rows(tables, self.stamp, y.slopes)
         return (
-            self._through(self.y, knots, self.x),
-            -self._through(self.y, knots, self.slope_x),
-            -self._through(self.slope_y, knots, self.x),
+            x.columns(rows, x.weights),
+            -x.columns(rows, x.slopes),
+            -x.columns(slopes, x.weights),
         )
 
     def image(self, knots: Tensor, flux: Tensor) -> Tensor:
         """The light ``(N, n, n)`` of all sources on every stamp."""
-        each = self._through(self.y, knots, self.x) * flux[:, None, None]
-        out = each.new_zeros(self.count, *each.shape[1:])
-        return out.index_add_(0, self.stamp, each)
+        rows = self.y.rows(self._tables(knots), self.stamp, self.y.weights)
+        return self.add(self.x.columns(rows, self.x.weights), flux)
+
+    def add(self, shapes: Tensor, flux: Tensor) -> Tensor:
+        """The light ``(N, n, n)`` on every stamp, from the shape of every source."""
+        out = shapes.new_zeros(self.count, *shapes.shape[1:])
+        return out.index_add_(0, self.stamp, shapes * flux[:, None, None])
+
+    @cached_property
+    def _matrices(self) -> tuple[Tensor, Tensor]:
+        return self.y.matrix().flatten(0, 1), self.x.matrix()
 
     def back(self, image: Tensor, flux: Tensor) -> Tensor:
         """The transpose of :meth:`image` in ``knots``, ``(M, G, G)``."""
-        each = (image[self.stamp] * flux[:, None, None]) @ self.x
-        rows = self.y.flatten(0, 1)
+        rows, columns = self._matrices
+        each = (image[self.stamp] * flux[:, None, None]) @ columns
         return torch.stack(
             [
-                rows.T @ (each * self.c[:, m, None, None]).flatten(0, 1)
-                for m in range(self.c.shape[1])
+                rows.T @ (each * c[:, None, None]).flatten(0, 1)
+                for c in self.c[self.stamp].unbind(1)
             ]
         )
 
@@ -528,11 +568,13 @@ def _fit_part(
     steps: int,
 ) -> tuple[Tensor, Tensor]:
     n, k = len(s.data), int(s.slot.max()) + 1
-    size, use, light = 1 + 3 * k, s.valid, None
+    size, use = 1 + 3 * k, s.valid
+    reads = _Reads(s, grid, basis)
+    shapes = reads.shapes(knots)
+    light = reads.add(shapes[0], s.flux)
     column = 1 + s.slot  # flux of a pair; its two shifts follow, k and 2 k later
     for step in range(steps + 1):
         moving = step > 0 or bool((s.flux > 0).any())
-        shapes = _Reads(s, grid, basis).shapes(knots)
         design = s.data.new_zeros(n, size, s.side**2)
         design[:, 0] = 1.0
         for i, shape in enumerate(shapes[: 3 if moving else 1]):
@@ -546,10 +588,6 @@ def _fit_part(
             design[:, 0] = 0.0
         for i in (0, 1):
             target[s.stamp, column + (i + 1) * k] = (s.listed - s.place)[:, i]
-        if light is None:
-            light = s.data.new_zeros(s.data.shape)
-            if moving:
-                light = _Reads(s, grid, basis).image(knots, s.flux)
         variance = _noise(s, light, scatter)
         weight = torch.where(use, 1 / variance, 0.0).flatten(1)
         normal = (design * weight[:, None]) @ design.mT
@@ -568,14 +606,19 @@ def _fit_part(
             for i in (0, 1):
                 move = solution[s.stamp, column + (i + 1) * k]
                 s.place[:, i] += move.clamp(-0.5, 0.5)
-        light = _Reads(s, grid, basis).image(knots, s.flux)
+            reads = _Reads(s, grid, basis)
+            if step < steps:
+                shapes = reads.shapes(knots)
+        if moving and step == steps:
+            light = reads.image(knots, s.flux)
+        else:
+            light = reads.add(shapes[0], s.flux)
         left = s.data - s.level[:, None, None] - light
         use = s.valid & (left**2 <= _CLIP**2 * _noise(s, light, max(scatter, _TRUST)))
         # a star that the model misses where its light is, is judged as a whole, not trimmed
         seen = light * s.valid
         lost = (seen * use).sum((1, 2)) <= 0.9 * seen.sum((1, 2))
         use = torch.where(lost[:, None, None], s.valid, use)
-    assert light is not None
     return light, use
 
 
@@ -803,7 +846,7 @@ def _given(
     old = _Grid(math.ceil(len(table) / 2 / start.oversample), start.oversample, device)
     room = (old.size - len(table)) // 2
     knots = old.knots(torch.nn.functional.pad(table, [room] * 4))
-    read, _ = old.reads(grid.axis())
+    read = old.reads(-grid.axis(), 1).matrix()[:, 0]
     new = (read @ knots @ read.T).clamp(min=0)
     new = new * (fine**2 / new.sum())
     return grid.knots(new), fwhm, grid
