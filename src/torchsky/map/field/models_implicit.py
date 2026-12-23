@@ -21,6 +21,7 @@ from ._core_helpers import (
     _reset_xavier_mlp,
     _sample_feature_volume,
 )
+from .losses import _nonzero
 from .networks import linear_at, linear_layers
 from .types import (
     FieldDomain,
@@ -243,7 +244,7 @@ class ExplicitSpectralGridField(_BaseFieldModel):
         weights: Tensor,
     ) -> Tensor:
         norm_weights = weights.to(dtype=self.grid.dtype)
-        norm_weights = norm_weights / torch.clamp(norm_weights.sum(), min=1.0e-8)
+        norm_weights = norm_weights / _nonzero(norm_weights.sum())
         rendered = [
             self.forward(
                 ra_deg,
@@ -820,7 +821,7 @@ class SpectralBasisField(_BaseFieldModel):
         ).view(-1, *([1] * bias.ndim))
         per_wavelength = torch.exp(log_amp) * F.softplus(out) + 1.0e-4
         norm_weights = _to(weights, device=coeff.device, dtype=per_wavelength.dtype)
-        norm_weights = norm_weights / torch.clamp(norm_weights.sum(), min=1.0e-8)
+        norm_weights = norm_weights / _nonzero(norm_weights.sum())
         return torch.sum(
             per_wavelength * norm_weights.view(-1, *([1] * bias.ndim)),
             dim=0,
@@ -883,7 +884,7 @@ class BandpassConditionedField(_BaseFieldModel):
             - float(self.domain.wavelength_center)
         ) / float(self.domain.wavelength_scale)
         weights = _to(weights, device=lam.device, dtype=self.output.weight.dtype)
-        weights = weights / torch.clamp(weights.sum(), min=1.0e-8)
+        weights = weights / _nonzero(weights.sum())
         mean = torch.sum(weights * lam)
         centered = lam - mean
         # Element-wise multiplication is faster than torch.square or **2

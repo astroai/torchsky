@@ -77,6 +77,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it; `build_harmonic_dense_prior_operator` had the same wrong penalty. The priors are
   the same in any unit: a variance of 1e-8 was added to each spectrum, more than the signal
   of a CMB map in kelvin.
+- Field losses, image quality metrics and predicted uncertainties no longer change with the
+  unit of the data: sums of weights, r.m.s. values and variances were raised to 1e-8 or
+  1e-12.
 - `torchsky.sphere.compat` follows healpy's defaults: `map2alm` and `anafast` iterate three
   times, and `map2alm`, `alm2map` and `smoothalm` take three rows as `(T, Q, U)` or
   `(T, E, B)`. Pass `iter=0` and `pol=False` for what they did before.
