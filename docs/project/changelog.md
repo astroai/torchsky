@@ -5,7 +5,27 @@ All notable changes to torchsky are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.0rc1] - Unreleased
+
+### Highlights
+
+- **Right in any unit and precision.** A review of the package removed fixed floors that
+  changed images, fluxes, priors and errors for data in small units, and round-off that
+  grew with image size, sky brightness or `lmax`. See [Fixed](#fixed).
+- **Point sources, blends and PSFs.** Known sources are rendered at their exact position
+  and integrated over the pixels. Crowded fields can be searched and fitted on native
+  pixels, with PSFs that are measured from the stars and vary over the detector.
+- **Backgrounds.** Sky estimators follow gradients to the edges of the image, and stars,
+  blends and a shared or structured sky can be fitted together.
+- **Catalogues.** Reciprocal matching with proper motions and full covariances, angular
+  pair counts, blend-aware matching with an epoch per row, and photometric terms with
+  automatic bins.
+- **Speed.** On the CPU, image resampling is 4 to 9 times faster, forced photometry and
+  deblending 10 to 30 times, and harmonic synthesis at `lmax` 500 more than 100 times.
+- **Experimental.** Records of exposures, a learned prior for the sky and measured PSFs
+  live in `torchsky.experimental`, whose names may still change.
+
+The aliases that 0.6 deprecated are gone; see [Removed](#removed).
 
 ### Added
 

@@ -19,10 +19,10 @@ pip install torchsky
 dependency for FITS file and table I/O and installs together with torchsky.
 
 ```bash
-pip install "torchsky @ file:///path/to/torchsky-0.5.0-*.whl"   # a wheel you built
+pip install "torchsky @ file:///path/to/torchsky-0.7.0-*.whl"   # a wheel you built
 ```
 
-### Supported versions (0.6)
+### Supported versions (0.7)
 
 | | Supported and tested |
 |---|---|

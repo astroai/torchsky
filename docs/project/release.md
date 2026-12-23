@@ -27,8 +27,8 @@ Record each newly tested PyTorch minor in `torch_tested`.
 Apply the version to every source in one step and verify it:
 
 ```bash
-pixi run -e default -- python scripts/release_lane.py --apply --prerelease rc1   # 0.6.0rc1
-pixi run -e default -- python scripts/release_lane.py --apply                    # finalize: 0.6.0
+pixi run -e default -- python scripts/release_lane.py --apply --prerelease rc1   # 0.7.0rc1
+pixi run -e default -- python scripts/release_lane.py --apply                    # finalize: 0.7.0
 pixi run release-lane-check
 ```
 
@@ -57,7 +57,7 @@ can sit between the two.
 
 ### Current range
 
-torchsky 0.6.0 requires `torch >= 2.13` (no upper bound) and
+torchsky 0.7.0 requires `torch >= 2.13` (no upper bound) and
 `torchfits >= 1.3.3`. torchfits 1.3.3 is the first torch-free torchfits
 release, and it supports `torch >= 2.12`. Pixi's `test-torch-min` environment
 resolves `pytorch 2.13.*`; the other test environments resolve conda-forge
