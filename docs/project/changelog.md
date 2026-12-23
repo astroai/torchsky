@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the host, which made every cached render wait for the device; the sky
   optimiser marks the sky modified after each step instead, fused Adam
   included.
+- `torchsky.map.exposure_fit.fit_sky`: two fits with the same seed that end
+  at `steps` are equal on the CPU however fast the machine is. The learning
+  rate of the first step depended on the time since the fit had started.
 - A native extension that is installed but fails to load now raises a
   `RuntimeWarning` naming the import error, and `torchsky._native.load_error`
   keeps it. Torchsky used to fall back to its torch paths silently, so a

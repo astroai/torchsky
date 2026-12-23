@@ -798,8 +798,14 @@ def fit(
         with torch.no_grad():
             model.hs.clamp_(-hs_max, hs_max)
     while True:
-        prog = max(
-            step / max(cfg.steps, 1), (time.perf_counter() - t0) / max(budget, 1e-9)
+        # Before the first step there is no progress: the time since t0 would otherwise set that step's learning rate, and two fits with the
+        # same seed would differ by it.
+        prog = (
+            max(
+                step / max(cfg.steps, 1), (time.perf_counter() - t0) / max(budget, 1e-9)
+            )
+            if step
+            else 0.0
         )
         if prog >= 1.0:
             break
