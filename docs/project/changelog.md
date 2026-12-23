@@ -87,8 +87,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   weight, one at a time, and records add and subtract. `infer` turns a record and
   a prior (`Positive`, `Around` or any callable) into a `Sky`, `predict` turns a sky
   into the pixels of any exposure, and `calibrate` corrects the pointing, gain and
-  background of exposures against a sky. `Record.coadd`, `detect`, `measure`,
-  `residual` and `change` answer the everyday questions. Guide:
+  background of exposures against a sky. An exposure says how much noise each unit
+  of light adds, and every solve counts it from the sky. `Record.coadd`, `detect`,
+  `measure`, `residual` and `change` answer the everyday questions. Guide:
   [Records](../models/records.md).
 
 - `torchsky.map.exposure_fit.fit_sky(..., checkpoint=path)` saves the main
