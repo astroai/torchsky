@@ -70,6 +70,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   erg/s/cm²/Å.
 - `estimate_map_inverse_variance` returns the inverse variance of the product as it is, in
   its precision. Values below 1e-6 were raised to 1e-6.
+- The harmonic priors (`build_harmonic_cl_prior_operator`, `build_teb_cls_prior_operator`)
+  give the Wiener filter of the data, checked against dense algebra. Coefficients with
+  `m > 0` had twice their variance. The T/E/B prior applied its factors the wrong way round,
+  so spectra with a TE, TB or EB term gave a wrong penalty and a gradient that did not match
+  it; `build_harmonic_dense_prior_operator` had the same wrong penalty. The priors are
+  the same in any unit: a variance of 1e-8 was added to each spectrum, more than the signal
+  of a CMB map in kelvin.
 - `torchsky.sphere.compat` follows healpy's defaults: `map2alm` and `anafast` iterate three
   times, and `map2alm`, `alm2map` and `smoothalm` take three rows as `(T, Q, U)` or
   `(T, E, B)`. Pass `iter=0` and `pol=False` for what they did before.
