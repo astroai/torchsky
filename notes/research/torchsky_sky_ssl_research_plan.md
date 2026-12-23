@@ -2,7 +2,7 @@
 
 **Research and engineering plan — 11 October 2026**\
 **Development base:** [`sfabbro/torchsky`](https://github.com/sfabbro/torchsky)\
-**Infrastructure:** CANFAR for data-adjacent development/evaluation; DRAC Fir for scheduled multi-GPU training, contingent on actual allocation
+**Infrastructure:** CANFAR for data-adjacent development/evaluation; DRAC Fir for scheduled multi-GPU training, contingent on actual allocation\
 **Status:** concrete proposal, not an implementation claim
 
 ## Executive decision
