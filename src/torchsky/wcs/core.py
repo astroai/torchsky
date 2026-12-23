@@ -757,9 +757,12 @@ class WCS(
                     header[cd_key] = float(header[cd_key]) / factor
         return header
 
-    def _clone_preserving_wcs_state(self) -> "WCS":
+    def _clone_preserving_wcs_state(
+        self, cards: Mapping[str, Any] | None = None
+    ) -> "WCS":
+        """A copy with lookup tables and affine state, and ``cards`` in its header."""
         clone = WCS(
-            self.to_header(relax=True, include_naxis=True),
+            {**self.to_header(relax=True, include_naxis=True), **(cards or {})},
             key=self.wcs_key,
             cpdis1=self.cpdis1,
             cpdis2=self.cpdis2,
@@ -1549,10 +1552,7 @@ class WCS(
                         self._apply_tabular_pixel_to_world(linear_world[:, axis], axis)
                     )
         else:
-            if self.sip is not None:
-                rel_x, rel_y = self.sip.distort(rel_x, rel_y)
-            if self.cpdis1 is not None or self.cpdis2 is not None:
-                rel_x, rel_y = self._apply_cpdis_forward(rel_x, rel_y)
+            rel_x, rel_y = self._distort(rel_x, rel_y)
             if self.sip is not None or self._has_paper4_lut():
                 rel = rel.clone()
                 rel[:, 0] = rel_x
@@ -1747,13 +1747,12 @@ class WCS(
             intermediate[:, self._celestial_lon_axis] = xi
             intermediate[:, self._celestial_lat_axis] = eta
             rel_flat = self._intermediate_to_relative_pixel(intermediate)
-            if self.cpdis1 is not None or self.cpdis2 is not None:
-                rel0, rel1 = self._apply_cpdis_inverse(rel_flat[:, 0], rel_flat[:, 1])
-                rel_flat = rel_flat.clone()
-                rel_flat[:, 0] = rel0
-                rel_flat[:, 1] = rel1
-            if self.sip is not None:
-                rel0, rel1 = self.sip.invert_distortion(rel_flat[:, 0], rel_flat[:, 1])
+            if (
+                self.sip is not None
+                or self.cpdis1 is not None
+                or self.cpdis2 is not None
+            ):
+                rel0, rel1 = self._undistort(rel_flat[:, 0], rel_flat[:, 1])
                 rel_flat = rel_flat.clone()
                 rel_flat[:, 0] = rel0
                 rel_flat[:, 1] = rel1

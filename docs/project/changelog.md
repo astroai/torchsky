@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CRVAL1` as the longitude whatever the axis order, so positions were wrong
   by up to tens of degrees without a warning. Zenithal projections such as TAN
   were not affected.
+- `WCS` with both a SIP polynomial and `cpdis1`/`cpdis2` lookup tables reads the
+  tables at the same pixel as the polynomial, as astropy and the HST pipelines
+  do. It read them at the pixel that the polynomial had already moved, which
+  put positions in an ACS/WFC exposure off by up to 1 milliarcsecond.
 - N-way association uses bounded hypothesis counts and log-domain residual
   bounds in crowded fields, preserves the no-counterpart hypothesis for a
   survey with zero completeness, and returns completeness in input order.
@@ -65,6 +69,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of the remaining mass, so its cost no longer grows as the square of their number.
 
 ### Added
+
+- `torchsky.experimental.record` (experimental): a `Record` holds everything that
+  a set of exposures says about the sky in a few maps per filter, so that fits,
+  coadds, detections and fluxes no longer open the exposures and cost the same for
+  any number of them. `gather` sums exposures of any dither, roll, blur, mask and
+  weight, one at a time, and records add and subtract. `infer` turns a record and
+  a prior (`Positive`, `Around` or any callable) into a `Sky`, `predict` turns a sky
+  into the pixels of any exposure, and `calibrate` corrects the pointing, gain and
+  background of exposures against a sky. `Record.coadd`, `detect`, `measure`,
+  `residual` and `change` answer the everyday questions. Guide:
+  [Records](../models/records.md).
 
 - `torchsky.map.exposure_fit.fit_sky(..., checkpoint=path)` saves the main
   fit's state every 30 minutes and at its end, and a new run with the same

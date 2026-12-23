@@ -420,6 +420,13 @@ related = ["models/exposure_fit.md"]
 intro = "Exposure-fit experiments under test on real data: cross-instrument response fits, kernels started from point sources, item compression, and response summaries."
 
 [[module]]
+name = "torchsky.experimental.record"
+slug = "experimental-record"
+tier = "experimental"
+related = ["models/records.md", "models/psf-conventions.md"]
+intro = "Everything that a set of exposures says about the sky, kept as a few maps per filter: gather exposures of any dither, roll, blur and noise into a record, then fit, coadd, detect, measure and compare epochs without opening the exposures again."
+
+[[module]]
 name = "torchsky.experimental.render"
 slug = "experimental-render"
 tier = "experimental"
