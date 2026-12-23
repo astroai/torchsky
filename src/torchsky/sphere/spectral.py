@@ -886,7 +886,11 @@ def alm2lonlat_spin(
     lmax: int | None = None,
     mmax: int | None = None,
 ) -> Tensor:
-    """Evaluate spin-weighted alm coefficients at arbitrary sky coordinates."""
+    """Evaluate spin-weighted alm coefficients at arbitrary sky coordinates.
+
+    Returns ``(2, *shape)``: the two components of :func:`alm2map_spin`, along south and
+    east, which are Q and U in the COSMO convention for ``spin=2``.
+    """
     alm1 = torch.as_tensor(alms[0])
     alm2 = torch.as_tensor(alms[1])
     _require_sht_device(alm1, alm2, what="alm2lonlat_spin")
@@ -915,7 +919,9 @@ def alm2lonlat_spin(
     neg_sign = -1.0 if (spin_i & 1) else 1.0
     coeff_plus = (alm1 + 1j * alm2) * neg_sign
     coeff_minus = alm1 - 1j * alm2
-    pair = torch.stack([coeff_plus, coeff_minus])
+    # As the components are real, the orders m and -m add the same to each.
+    gain = torch.where(_alm_m_array(ll, mm).to(device) > 0, 2.0, 1.0)
+    pair = torch.stack([coeff_plus, coeff_minus]) * gain
     p_plus, p_minus = sum_at_points(pair, theta, phi, ll, mm, spin_i)
 
     q = 0.5 * (p_plus + p_minus)
@@ -1039,6 +1045,10 @@ def map2alm_spin(
         raise ValueError("spin must be an integer")
     if spin_i < 0:
         raise ValueError("spin must be non-negative")
+    if spin_i > ll:  # a field has no degree below its spin
+        dtype = _preferred_complex_dtype(maps_t.device)
+        none = torch.zeros(2, alm_size(ll, mm), dtype=dtype, device=maps_t.device)
+        return none[0], none[1]
 
     if nest:
         # Reorder to RING for memory stability
@@ -1365,6 +1375,9 @@ def alm2map_spin(
         raise ValueError("alm arrays must have matching size")
 
     npix = _healpix.nside2npix(int(nside))
+    if spin_i > ll:  # a field has no degree below its spin
+        dtype = _preferred_real_dtype(alm1.device)
+        return torch.zeros(2, npix, dtype=dtype, device=alm1.device)
     neg_sign = -1.0 if (spin_i & 1) else 1.0  # (-1)^spin
     coeff_plus = (alm1 + 1j * alm2) * neg_sign
     coeff_minus = alm1 - 1j * alm2

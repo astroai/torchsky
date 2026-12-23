@@ -105,6 +105,7 @@ from .calibration import (  # noqa: F401 - re-exported helpers
     _should_apply_surface_brightness_area_scaling,
 )
 
+from ._noise_units import in_noise_units, restore_result
 from .image_plane_common import (
     _coerce_target_header,
     _convert_world_between_wcs,
@@ -876,6 +877,7 @@ def _coadd_image_plane_spatial_tiles(
     return result
 
 
+@in_noise_units(restore_result)
 def coadd_image_plane(
     observations: Sequence[ImageObservation],
     *,
@@ -1621,6 +1623,7 @@ class ImagePlaneMapMaker:
         )
 
 
+@in_noise_units(restore_result)
 def coadd_image_plane_cube(
     observations: Sequence[ImageObservation],
     *,
@@ -2247,6 +2250,7 @@ def _apply_observation_astrometric_shifts(
     return shifted
 
 
+@in_noise_units(restore_result)
 def coadd(
     observations: Sequence[Observation],
     target: Target | Mapping[str, Any] | WCS | None = None,

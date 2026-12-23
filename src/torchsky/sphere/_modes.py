@@ -331,7 +331,7 @@ def _rings(theta: Tensor) -> tuple[Tensor, Tensor | None]:
 
 def has_native_spin(lmax: int, spin: int) -> bool:
     """Whether the native kernels are exact for this spin, away from the poles."""
-    return spin < 3 or lmax <= _NATIVE_HIGH_SPIN_LMAX
+    return spin <= lmax and (spin < 3 or lmax <= _NATIVE_HIGH_SPIN_LMAX)
 
 
 def _is_native(value: Tensor, theta: Tensor, lmax: int, spin: int) -> bool:

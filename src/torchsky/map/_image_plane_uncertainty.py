@@ -35,7 +35,7 @@ from .operators.pixel_area import (
     pixel_area_arcsec2_map,
     representative_pixel_area_sr,
 )
-from .operators.mask_weight import load_image_observation_dq
+from .operators.mask_weight import _full_precision, load_image_observation_dq
 from .quality import DQPolicy
 from .windowing import (
     _LARGE_TAN_WINDOWING_EDGE_SAMPLES,  # noqa: F401
@@ -59,6 +59,7 @@ from .calibration import (  # noqa: F401 - re-exported helpers
     _should_apply_surface_brightness_area_scaling,
 )
 
+from ._noise_units import in_noise_units, restore_variances
 from .image_plane_common import (
     _resolve_map_device,
     _validated_drizzle_pixfrac,
@@ -594,6 +595,7 @@ def _propagate_aperture_uncertainty(
     )
 
 
+@in_noise_units(restore_variances)
 def _propagate_observation_variance_components(
     observations: Sequence[Observation],
     *,
@@ -635,21 +637,15 @@ def _propagate_observation_variance_components(
             if comp is None:
                 comp_t = torch.zeros_like(image_dev)
             elif isinstance(comp, Tensor):
-                comp_t = _to(
-                    validate_image_plane_2d(comp), device=device, dtype=torch.float32
-                )
+                comp_t = _full_precision(validate_image_plane_2d(comp), device)
             else:
                 comp_raw, _ = read(
                     str(comp), hdu=obs.hdu, return_header=True, device=read_dev
                 )
-                comp_t = _to(
-                    validate_image_plane_2d(comp_raw),
-                    device=device,
-                    dtype=torch.float32,
-                )
+                comp_t = _full_precision(validate_image_plane_2d(comp_raw), device)
             source_wcs = WCS(header_dict_obs)
             s_eff = _effective_observation_photometric_scale(obs, header_dict_obs)
-            calibrated_variance = comp_t * float(s_eff) ** 2
+            calibrated_variance = (comp_t * float(s_eff) ** 2).to(dtype=torch.float32)
             prepared_observation = _core_mod.prepare_image_observation_data(
                 obs,
                 image_dev,
@@ -659,12 +655,15 @@ def _propagate_observation_variance_components(
                 apply_calibration_fn=_apply_observation_calibration,
                 background_estimator=None,
             )
-            source_term = torch.square(
-                prepared_observation.source_weight
-            ) * torch.where(
-                torch.isfinite(calibrated_variance) & (calibrated_variance >= 0.0),
-                calibrated_variance,
-                torch.zeros_like(calibrated_variance),
+            source_weight = prepared_observation.source_weight
+            # Weight times variance first: the square of a weight can leave float32.
+            source_term = source_weight * (
+                source_weight
+                * torch.where(
+                    torch.isfinite(calibrated_variance) & (calibrated_variance >= 0.0),
+                    calibrated_variance,
+                    torch.zeros_like(calibrated_variance),
+                )
             )
             if value_semantics == "flux":
                 src_area = pixel_area_arcsec2_map(

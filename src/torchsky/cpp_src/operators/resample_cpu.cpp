@@ -26,6 +26,13 @@ constexpr double PI = 3.14159265358979323846264338327950288;
 
 // Weights of taps k = FIRST .. FIRST + TAPS - 1 at distance d = f - k, f in [0, 1).
 
+// The pixel that holds the sample, at coordinates counted from its lower edge.
+struct NearestKernel {
+    static constexpr int TAPS = 1;
+    static constexpr int FIRST = 0;
+    void operator()(double, double* w) const { w[0] = 1.0; }
+};
+
 struct BilinearKernel {
     static constexpr int TAPS = 2;
     static constexpr int FIRST = 0;
@@ -164,6 +171,7 @@ enum KernelCode : int64_t {
     KERNEL_BILINEAR = 0,
     KERNEL_CUBIC = 1,
     KERNEL_LANCZOS = 2,
+    KERNEL_NEAREST = 3,
 };
 
 template <typename T>
@@ -187,6 +195,8 @@ native::Tensor sample_dispatch(
         run(BilinearKernel{});
     } else if (kernel == KERNEL_CUBIC) {
         run(CubicKernel{b, c});
+    } else if (kernel == KERNEL_NEAREST) {
+        run(NearestKernel{});
     } else if (kernel == KERNEL_LANCZOS && b == 2.0) {
         run(LanczosKernel<2>{});
     } else if (kernel == KERNEL_LANCZOS && b == 3.0) {

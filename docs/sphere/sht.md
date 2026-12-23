@@ -222,7 +222,13 @@ Polarization \(Q \pm iU\) has spin \(\pm 2\); its transform yields gradient
 on the coordinate frame. `map2alm(iqu, pol=True)` returns `(3, nalm)`
 coefficients in `(T, E, B)` order.
 `map2alm_spin(qu, spin=2)` works on a `(2, npix)` Q/U pair and returns the
-(E, B) pair; `alm2map_spin` goes back. Spins must be non-negative integers.
+(E, B) pair; `alm2map_spin` goes back, and `alm2lonlat_spin` gives Q and U at any
+positions. Spins must be non-negative integers.
+
+These functions use the COSMO convention of HEALPix, in which Q and U refer to axes that
+point south and east. U has the opposite sign in the IAU convention, whose axes point
+north and east: change the sign of U in a map with `POLCCONV = 'IAU'`, or B comes out
+with the wrong sign. The geometries below take either, as `spin_convention`.
 
 <!-- docs: run -->
 ```python

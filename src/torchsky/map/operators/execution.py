@@ -24,6 +24,7 @@ from .geometry import (
 )
 from .geometry_conservative import conservative_polygon_project
 from .geometry_drizzle import exact_point_drizzle_project, exact_square_drizzle_project
+from .radiometry import float32_range_weight
 from ..sky.corrector import CrossExposureSkyCorrector
 from ...device import _as_tensor, _to
 
@@ -1648,7 +1649,7 @@ def prepare_image_observation_data(
             posinf=0.0,
             neginf=0.0,
         )
-        prepared_weight = source_weight.to(dtype=torch.float32)
+        prepared_weight = float32_range_weight(source_weight).to(dtype=torch.float32)
     spatial_bg = operator_bundle.background
     if isinstance(spatial_bg, SpatialSkyBackgroundOp) and spatial_bg.enabled:
         estimator = spatial_bg.background_estimator

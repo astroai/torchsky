@@ -387,7 +387,9 @@ def accumulate_image_on_spin_alm_adjoint(
     alpha_minus = (-0.5 * q_flat[valid] - 0.5j * u_flat[valid]).to(torch.complex128)
     neg_sign = -1.0 if (spin_i & 1) else 1.0
     pair = torch.stack([alpha_plus, alpha_minus]).conj()
-    g_plus, g_minus = project_points(pair, theta, phi, ll, mm, spin_i)
+    twice = _alm_m_array(ll, mm).to(dev) > 0
+    pair = project_points(pair, theta, phi, ll, mm, spin_i)
+    g_plus, g_minus = torch.where(twice, 2 * pair, pair)
     out_e = neg_sign * g_plus + g_minus
     out_b = 1j * (g_minus - neg_sign * g_plus)
 
