@@ -40,6 +40,7 @@ def test_coadd_image_plane_passes_resampling_kernel_to_grid_sample(
         return original(*args, **kwargs)
 
     monkeypatch.setattr(resampling_mod.F, "grid_sample", recorded)
+    monkeypatch.setattr(resampling_mod, "_cpp", None)
 
     result = coadd_image_plane(
         [ImageObservation(str(path_a)), ImageObservation(str(path_b))],

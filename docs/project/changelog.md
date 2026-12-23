@@ -422,6 +422,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Images are resampled by a native kernel on the CPU when no gradient is needed, 4 to 9
+  times as fast as before for images of 64 to 2,048 pixels on a side. A Lanczos-3 coadd of
+  four 2048 x 2048 images takes 3.2 s instead of 16 s, and a bilinear one 2.3 s instead
+  of 3.4 s.
 - Harmonic transforms of plate carrée maps and sums at single points run on the native
   kernels on the CPU, and sum all orders at once elsewhere. At `lmax` 500, `synthesize`
   goes from 11.7 s to 0.08 s, and `alm2lonlat` at 110 points and `lmax` 2,500 from 30 s to
@@ -505,6 +509,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Float32 images are sampled at the exact positions. Positions used to be rounded to
+  float32, up to 0.001 pixel in an image 20,000 pixels wide. This still holds for bilinear
+  and bicubic sampling with gradients or on a GPU, which use `grid_sample`.
 - The sky estimators (`MeshSkyEstimator`, `PolynomialSkyModel`, `CrossExposureSkyCorrector`,
   `fit_background_plane`) follow a gradient exactly, up to the edges of the image. Mesh
   cells divide the image evenly and their values sit at their true centres; the fits
