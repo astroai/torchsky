@@ -64,7 +64,7 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
-from ..device import _to
+from ..device import _as_tensor, _to
 from ..map.observation import Target
 from .record import (
     _CHUNK,
@@ -960,8 +960,8 @@ def cut(maps: Tensor, box: _Box, level: int = 0) -> Tensor:
 def part(record: Record, box: _Box) -> Record:
     """The record of a box."""
     header = dict(record.target.header)
-    header["CRPIX1"] -= box[1].start
-    header["CRPIX2"] -= box[0].start
+    for name, side in (("CRPIX1", box[1]), ("CRPIX2", box[0])):
+        header[name] = header.get(name, 0.0) - side.start
     return replace(
         record,
         target=Target(header, (box[0].stop - box[0].start, box[1].stop - box[1].start)),
@@ -985,7 +985,7 @@ def look(
     device, photon = unit.device, record._noise_or_zeros()[:, 1]
 
     def column(values: Sequence[float] | Tensor) -> Tensor:
-        values = torch.as_tensor(values, dtype=torch.float64, device=device)
+        values = _as_tensor(values, device=device, dtype=torch.float64)
         return _to(values[order][None], like.device, torch.float32)
 
     bands = Bands(
