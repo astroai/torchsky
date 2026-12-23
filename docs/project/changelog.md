@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The sky estimators (`MeshSkyModel`, `PolynomialSkyModel`, `PlanarSkyCorrector`,
+- The sky estimators (`MeshSkyEstimator`, `PolynomialSkyModel`, `CrossExposureSkyCorrector`,
   `fit_background_plane`) follow a gradient exactly, up to the edges of the image. Mesh
   cells divide the image evenly and their values sit at their true centres; the fits
   weigh pixels about the fitted surface instead of a constant. On a tilted sky with unit
@@ -29,6 +29,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   precision, and above 250 in single precision, where an `lmax` of 500 gave errors as large
   as half the map.
 - `rotate_alm` is exact at any `lmax`. Its error was 1e-6 at `lmax` 48 and grew from there.
+- Known sources are rendered exactly. Stars, templates and galaxies now sit at their true
+  position between pixel centres. `fit_forced_photometry` gave stars that are not centred
+  on a pixel 2 to 19 % too much flux for a Gaussian PSF of sigma 2.5 to 0.8 pixels, and
+  now agrees with a numerical integration to 2e-4 of the peak. The total flux of a Sérsic
+  profile that is small against the pixels was wrong by as much as a factor of 300, and is
+  now right to 1 %.
+  Sources just outside the image contribute the part of their light that falls inside, and
+  sources at a pole or across right ascension 0 are placed correctly.
+- `fit_forced_photometry` and the deblending fits work in any flux unit. With fluxes of
+  about 1e-17, as in erg/s/cm², non-negative fits returned zeros and separable sources
+  were reported as degenerate.
+- Neighbouring blends that are fitted apart no longer bias one another: they exchange
+  their light until the fluxes settle. In a crowded field, the scatter of the fluxes in
+  units of their errors goes from 1.06 to 1.18 down to 1.00.
+- The adequacy test of a deblending fit counts only the pixels that the model covers. An
+  image with a background was always reported as inadequate.
+- `HistogramRatio.from_values` makes bins for features in any unit. Values that spread over
+  less than 1e-9, as fluxes in erg/s/cm² do, all fell into the first bin.
 - `torchsky.sphere.compat` follows healpy's defaults: `map2alm` and `anafast` iterate three
   times, and `map2alm`, `alm2map` and `smoothalm` take three rows as `(T, Q, U)` or
   `(T, E, B)`. Pass `iter=0` and `pol=False` for what they did before.
@@ -528,6 +546,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   0.4 s. Spin transforms on a GPU no longer hold the basis in memory when it is large.
 - `rotate_alm` costs `lmax**3` instead of `lmax**4`: 0.1 s at `lmax` 300 and 2 s at 767
   for two fields on one core.
+- Forced photometry and deblending are faster. Forced photometry of 25, 100 and 400
+  isolated stars goes from 0.23, 2.2 and 6.0 s to 0.06, 0.2 and 0.6 s, and a parametric
+  deblending fit from 2.4 to 0.1 s. A blend of 583 stars in two bands takes 2.4 s and less
+  than 500 MB.
+- `fit_morphology_spectrum_deblending` runs up to 200 iterations and stops at a relative
+  change of 1e-5 (before: 50 and 1e-8). `step_size` is the size of the first step as a
+  fraction of the peak. `fit_forced_photometry` allows 1,000 iterations of the
+  non-negative solver, and its rank tolerances apply to the matrix scaled to a unit
+  diagonal. Its result has a new field, `modelled_pixels`.
 - The default sky mesh of a 4096 x 4096 image takes 1.1 s instead of 1.7 s, and 1.1 s
   instead of 3.0 s with a mask. A polynomial of degree 3 on 2048 x 2048 takes half the time.
 
@@ -570,6 +597,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The `index_nside` argument of `build_source_groups`, `fit_forced_photometry`,
+  `fit_parametric_deblending` and `fit_morphology_spectrum_deblending`. Blends are found
+  in pixel coordinates, without a sky index.
 - The aliases that 0.6 deprecated:
   - the modules `torchsky.map.field.native_response`,
     `torchsky.map.field.native_integrated_read`,
