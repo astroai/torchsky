@@ -309,11 +309,11 @@ One sky of SMACS 0723 from nine JWST exposures in three filters, judged by three
 Script: [`examples/jwst_learned_sky.py`](https://github.com/astroai/torchsky/blob/main/examples/jwst_learned_sky.py) · [site copy](../published-examples/jwst_learned_sky.py)
 
 ```text
-9 exposures on 540 x 540 cells of 0.03 arcsec: moved by 0.4 to 9.8 mas, 139 values left out
+9 exposures on 540 x 540 cells of 0.03 arcsec: moved by 0.2 to 9.9 mas, 128 values left out
 mean square of what is left in the exposure kept aside, over the noise:
-  F277W: learned sky 1.40, never negative, 640 steps 2.12
-  F356W: learned sky 1.36, never negative, 640 steps 1.83
-  F444W: learned sky 1.16, never negative, 640 steps 1.43
+  F277W: learned sky 1.40, never negative, 640 steps 2.13
+  F356W: learned sky 1.37, never negative, 640 steps 1.84
+  F444W: learned sky 1.16, never negative, 640 steps 1.44
 ```
 
 ## DSS photographic plates
