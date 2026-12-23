@@ -151,19 +151,21 @@ blur = Response(
 def open_exposure(path):
     data, flags, photons, reads = (torchfits.read(path, hdu=i) for i in (1, 3, 5, 6))
     keep = ((flags.long() & 1) == 0) & torch.isfinite(data) & torch.isfinite(photons) & (reads > 0)
-    # the read noise of each pixel, and the photon noise of a blank one
-    variance = reads.float() + photons.float()[keep].median()
+    level, light = data[keep].median(), photons[keep].median()  # of a blank pixel: value, photon noise
     header = dict(torchfits.read_header(path, 1))
-    return Exposure(data.float() - data[keep].median(), variance, header, blur, "F277W", keep)
+    return Exposure(
+        data.float() - level, reads.float() + light, header, blur, "F277W", keep, photon=light / level
+    )
 
 
 target = plan([open_exposure(f) for f in files], pixel_scale_arcsec=0.032)
 record = gather((open_exposure(f) for f in files), target)
 ```
 
-Take the light's share of the variance from a model or a smooth image, not from
-the values themselves. A value that happens to be low would otherwise get a small
-variance, and faint fluxes come out too low.
+The variance is that of a pixel without a source, and `photon` is what each unit of light
+adds to it. A prior that knows a sky, and `calibrate`, count this photon noise from the
+sky. Never take it from the value itself: one that happens to be low would get a small
+variance, and faint fluxes would come out too low.
 
 ## Recipes
 
@@ -173,19 +175,24 @@ A prior is any callable that takes a record and returns a mean and a variance.
 
 | Prior | Use it when |
 |---|---|
-| [`Positive`](../reference/experimental-record.md#torchsky.experimental.record.Positive) | You have nothing but the data. The sky is never negative; it has no variance. |
-| [`Around`](../reference/experimental-record.md#torchsky.experimental.record.Around) | You have a sky with a variance: a learned one, last year's, or a smooth guess. The data correct it where they know better. |
-| Your own | You have a network that turns the sums into a sky. |
+| [`Positive`](../reference/experimental-record.md#torchsky.experimental.record.Positive) | You want the data alone to speak. The sky is never negative; it has no variance. |
+| [`Around`](../reference/experimental-record.md#torchsky.experimental.record.Around) | You have a sky with a variance: a fitted model, last year's, or a smooth guess. The data correct it where they know better. |
+| Your own | You have a model or a network that turns the sums into a sky. |
+
+The steps that `Positive` needs grow with the light. Its default of 40 is for light up to
+about ten times the noise over one blur. Take `Positive(320)` up to a ratio of 50, and 640
+to 2,560 steps for brighter stars. More steps change nothing at faint light.
 
 A second pass removes most of what the first one approximated. Use it when
-sources are brighter than about a hundred times their noise.
+sources are brighter than about a hundred times their noise. The record knows the sky
+that it was gathered about, so the prior stays the same.
 
 ```python
 # fragment: `exposures` and `target` as above; `old` is a Sky with a variance
 from torchsky.experimental.record import Around, gather, infer
 
 new = infer(gather(exposures, target, sky=old), Around(old))
-new = infer(gather(exposures, target, sky=new), Around(old, start=new))
+new = infer(gather(exposures, target, sky=new), Around(old))
 ```
 
 ### Measure Fluxes Under a Model
@@ -199,6 +206,9 @@ on what this sky leaves, and the data correct its errors to first order.
 stars = record.measure("F277W", ra, dec, sky=model)
 print(stars.flux, stars.error)  # an infinite error: the data cannot tell this source apart
 ```
+
+The errors count the photon noise of the light that the record knows. Gather it about a sky
+that has your sources, `gather(exposures, target, sky=sky)`, so that their own light counts.
 
 ### Fix Pointing, Gain and Background
 

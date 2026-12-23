@@ -73,6 +73,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `torchsky.experimental.psf` (experimental): `measure_psf` measures the blur of a
+  detector from the stars on one or more of its exposures and returns it as a `Response`
+  for a record. The blur is finer than the pixels, may change over the detector, and comes
+  with its error at stars that were left out of the fit. Listed neighbours are fitted
+  along, and pairs, cosmic rays and dead pixels are left out. Guide:
+  [Measure a PSF](../models/measure-psf.md).
+
 - `torchsky.experimental.record` (experimental): a `Record` holds everything that
   a set of exposures says about the sky in a few maps per filter, so that fits,
   coadds, detections and fluxes no longer open the exposures and cost the same for
@@ -80,8 +87,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   weight, one at a time, and records add and subtract. `infer` turns a record and
   a prior (`Positive`, `Around` or any callable) into a `Sky`, `predict` turns a sky
   into the pixels of any exposure, and `calibrate` corrects the pointing, gain and
-  background of exposures against a sky. `Record.coadd`, `detect`, `measure`,
-  `residual` and `change` answer the everyday questions. Guide:
+  background of exposures against a sky. An exposure says how much noise each unit
+  of light adds, and every solve counts it from the sky. `Record.coadd`, `detect`,
+  `measure`, `residual` and `change` answer the everyday questions. Guide:
   [Records](../models/records.md).
 
 - `torchsky.map.exposure_fit.fit_sky(..., checkpoint=path)` saves the main

@@ -160,6 +160,7 @@
   ],
   "torchsky.experimental": [
     "exposure_fit",
+    "psf",
     "record",
     "render",
     "scene_fit"
