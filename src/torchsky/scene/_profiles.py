@@ -317,7 +317,7 @@ def sersic_b(index: Tensor) -> Tensor:
         return torch.special.gammainc(a, b)
 
     with torch.no_grad():
-        n = index.detach().to("cpu", torch.float64)
+        n = _to(index.detach(), "cpu", torch.float64)
         a = 2.0 * n
         b = a - 1.0 / 3.0 + 4.0 / (405.0 * n) + 46.0 / (25515.0 * n.square())
         for _ in range(6):

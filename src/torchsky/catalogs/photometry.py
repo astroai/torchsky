@@ -10,6 +10,7 @@ from typing import Literal
 import torch
 from torch import Tensor
 
+from ..device import _to
 from ..map.field.observation_ops import observation_support_mask
 from ..map.field.types import FieldObservation
 from ..scene.sources import SourceCatalogScene, _Projection
@@ -212,7 +213,7 @@ def _touches_valid_pixel(projection: _Projection, valid: Tensor) -> Tensor:
     """Whether a component's support, grown by the PSF, holds a usable pixel."""
     height, width = (int(value) for value in valid.shape)
     total = torch.zeros((height + 1, width + 1), dtype=torch.int64)
-    total[1:, 1:] = valid.to("cpu", torch.int32).cumsum(0).cumsum(1)
+    total[1:, 1:] = _to(valid, "cpu", torch.int32).cumsum(0).cumsum(1)
     seen = torch.tensor(
         [window is not None for window in projection.windows], dtype=torch.bool
     )

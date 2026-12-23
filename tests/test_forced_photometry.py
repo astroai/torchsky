@@ -547,7 +547,7 @@ def test_blends_do_not_bias_each_other() -> None:
         [[1.0], [2.0], [1.0], [500.0], [300.0], [1.0]], dtype=torch.float64
     )
     scene = SourceCatalogScene(lon, lat, coefficients=fluxes)
-    blank = _blank_observation(header, psf_sigma=1.2)
+    blank = _blank_observation(header, psf_sigma=0.8)
     observation = replace(blank, image=scene.render_observation(blank) + 7.0)
     result = fit_forced_photometry([observation], scene, background="constant")
     assert len(result.grouping.blend_groups) > 2

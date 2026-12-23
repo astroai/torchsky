@@ -16,7 +16,7 @@ from ..map.scenes import SceneRepresentation, target_to_field_observation
 from ..map.target import TargetRenderSpec
 from ..sphere.moc import MOC
 from ..wcs import WCS
-from ..device import _as_tensor
+from ..device import _as_tensor, _to
 from ._profiles import ExposurePSF, Window
 from .gaussians import _sky_from_pixel_arcsec
 
@@ -635,8 +635,8 @@ class SourceCatalogScene(SceneRepresentation):
                 geometry[extended].detach(), dim=-1
             ) * support[extended, None].detach().to(x.dtype)
         halo_y, halo_x = psf_support_radius(observation.psf_spec)
-        corner = centre.detach().to("cpu", torch.float64)
-        extent = reach.to("cpu", torch.float64) + torch.tensor(
+        corner = _to(centre.detach(), "cpu", torch.float64)
+        extent = _to(reach, "cpu", torch.float64) + torch.tensor(
             [float(halo_x), float(halo_y)], dtype=torch.float64
         )
         inside = finite.to("cpu") & torch.isfinite(extent).all(dim=-1)

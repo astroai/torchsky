@@ -17,9 +17,10 @@ dropped the aliases that 0.6 deprecated.
 
 Planned for a later release:
 
-- A Python 3.15 CI lane, once conda-forge and PyPI have PyTorch builds for it. The
-  integer roots on paths traced by `torch.compile(fullgraph=True)` no longer use
-  `math.isqrt`, which Dynamo rejects there.
+- A Python 3.15 CI lane. PyPI has PyTorch wheels for it, and the integer roots on paths
+  traced by `torch.compile(fullgraph=True)` no longer use `math.isqrt`, which Dynamo
+  rejects there. The lane needs conda-forge builds of PyTorch and of the comparison
+  packages.
 - SHT performance: the Triton backend and tuning of the native CPU transform.
 
 The goals below still define what a release ships.
