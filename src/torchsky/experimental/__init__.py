@@ -14,6 +14,8 @@ Modules (imported on first access):
 
 * :mod:`torchsky.experimental.exposure_fit`: experiments on the exposure fit of
   :mod:`torchsky.map.exposure_fit`.
+* :mod:`torchsky.experimental.learned`: a prior for the fits of a record that public
+  exposures have taught to two small networks. One line turns any record into a sky.
 * :mod:`torchsky.experimental.psf`: the blur of an instrument measured from the stars on
   its exposures, finer than the pixels and changing over the detector.
 * :mod:`torchsky.experimental.record`: everything that a set of exposures says about
@@ -32,7 +34,7 @@ from __future__ import annotations
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
-_MODULES = ("exposure_fit", "psf", "record", "render", "scene_fit")
+_MODULES = ("exposure_fit", "learned", "psf", "record", "render", "scene_fit")
 
 __all__ = list(_MODULES)
 
@@ -52,6 +54,7 @@ def __dir__() -> list[str]:
 if TYPE_CHECKING:
     from . import (
         exposure_fit as exposure_fit,
+        learned as learned,
         psf as psf,
         record as record,
         render as render,

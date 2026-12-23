@@ -27,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of light adds, and every solve counts it from the sky. `Record.coadd`, `detect`,
   `measure`, `residual` and `change` answer the everyday questions. Guide:
   [Records](../models/records.md).
+- `torchsky.experimental.learned` (experimental): `Learned` is a prior that public
+  exposures have taught. `infer(gather(exposures, target), Learned())` gives the
+  sky in all filters at once, with the variance of every cell, and predicts a
+  filter without exposures from the others. Its two small networks come with the
+  package and have the same weights for every place, scale, filter and telescope.
+  Guide: [The Learned Prior](../models/learned-prior.md). The new example
+  `jwst_learned_sky.py` uses it on nine JWST exposures of SMACS 0723.
 - `torchsky.map.exposure_fit.fit_sky(..., checkpoint=path)` saves the main
   fit's state every 30 minutes and at its end, and a new run with the same
   file resumes from it (registration skipped, main fit continued from the
