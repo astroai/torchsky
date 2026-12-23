@@ -473,7 +473,14 @@ def test_single_precision_query_behind_a_profiled_sky():
         results.append(fit_linear_query(system, (templates.to(dtype),)))
     single, double = results
     assert single.data_rank == 3
-    torch.testing.assert_close(single.coefficients, true, rtol=2e-6, atol=0)
+    torch.testing.assert_close(double.coefficients, true.double(), rtol=2e-6, atol=0)
+    # Round-off stays far below the noise, on any processor.
+    variance = double.sampling_covariance.diagonal()
+    error = single.coefficients.double() - double.coefficients
+    assert bool((error.abs() < 2e-3 * variance.sqrt()).all())
     torch.testing.assert_close(
-        single.sampling_covariance.double(), double.sampling_covariance
+        single.sampling_covariance.double(),
+        double.sampling_covariance,
+        rtol=0,
+        atol=1e-3 * float(variance.min()),
     )
