@@ -17,6 +17,7 @@ from . import healpix as _healpix
 from ._pixwin import LMAX_PER_NSIDE as _PIXWIN_LMAX_PER_NSIDE
 from ._pixwin import MAX_NSIDE as _PIXWIN_MAX_NSIDE
 from ._pixwin import computed_pixwin as _computed_pixwin
+from ._spectral_layout import _integer_sqrt
 
 
 def _spectral():
@@ -292,7 +293,7 @@ def _infer_field_count_from_ncls(n_cls: int) -> int:
     if n_cls <= 0:
         raise ValueError("number of spectra must be positive")
     disc = 1 + (8 * n_cls)
-    root = int(math.isqrt(disc))
+    root = _integer_sqrt(disc)
     if root * root != disc:
         raise ValueError("cannot infer number of fields from number of spectra")
     n = (root - 1) // 2
