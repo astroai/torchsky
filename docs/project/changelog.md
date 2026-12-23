@@ -759,6 +759,9 @@ The aliases that 0.6 deprecated are gone; see [Removed](#removed).
   `PV1_0`, which puts the origin of the plane there, in every projection. `SFL` ignored a
   reference latitude other than `CRVAL2`, `HPX` took the two values for its `H` and `K`, and
   `PV1_0` had no effect elsewhere.
+- Declinations next to a celestial pole keep their precision in float32, which is what
+  `WCS.pixel_to_world` uses on MPS. They were up to an arcminute off within an arcminute of
+  the pole. Precession and altitudes no longer lose digits at the pole and the zenith.
 - `Astrometry` rejects a covariance whose diagonal claims a proper motion,
   parallax or radial velocity block with a missing entry in that block; such
   rows used to propagate a NaN covariance. `Astrometry.validity` marks them
