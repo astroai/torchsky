@@ -59,6 +59,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pixel, here and in `plan_spectral_rebin`.
 - `Spectrum1D.error` is infinite where the inverse variance is zero, and right for inverse
   variances below 1e-30.
+- Gaussian PSFs reach 5 sigma instead of 3. The light beyond 3 sigma, 1 to 2 % of it, was
+  put back into the core, which made models of point sources that much too bright there.
+- `solve_linear_band_grid_cg` measures convergence against the data. With the first
+  estimate at zero and faint units, it returned an empty map. `solve_linear_band_grid_lsqr`
+  also stops, and reports convergence, when noisy data leave no smaller residual.
+- PSF kernels may have any positive sum. One below about 1e-8 was refused or not normalised.
+- `PipelineVarianceCalibration` adds no variance unless `variance_floor` is given. It added
+  1e-8 in the squared units of the data, more than the noise itself for images in
+  erg/s/cm²/Å.
+- `estimate_map_inverse_variance` returns the inverse variance of the product as it is, in
+  its precision. Values below 1e-6 were raised to 1e-6.
 - `torchsky.sphere.compat` follows healpy's defaults: `map2alm` and `anafast` iterate three
   times, and `map2alm`, `alm2map` and `smoothalm` take three rows as `(T, Q, U)` or
   `(T, E, B)`. Pass `iter=0` and `pol=False` for what they did before.
