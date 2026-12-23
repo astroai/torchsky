@@ -24,6 +24,7 @@ from torchsky.experimental.record import (
     gather,
     infer,
     predict,
+    whiten,
 )
 from torchsky.experimental.render import PSFModes
 from torchsky.map import Target, plan
@@ -89,11 +90,14 @@ def blurred(kernel, x, y, flux, target=GRID, band=BAND) -> Sky:
     return Sky(target, (band,), out[None], kernel=kernel[None])
 
 
-def observe(sky, kernel, n=5, noise=0.05, seed=1, size=150, band=BAND):
+def observe(
+    sky, kernel, n=5, noise=0.05, seed=1, size=150, band=BAND, step=1.0, turn=17.0
+):
     """Dithered exposures; with three modes the blur changes over each of them."""
     r, out = torch.Generator().manual_seed(seed), []
     for i in range(n):
-        wcs = header(RA + 2e-5 * i, DEC + 1e-5 * i, 0.063, (size, size), 17.0 * i)
+        ra, dec = RA + 2e-5 * step * i, DEC + 1e-5 * step * i
+        wcs = header(ra, dec, 0.063, (size, size), turn * i)
         a = torch.rand(2, generator=r) * 0.6 - 0.3
 
         def weights(u, v, a=a):
@@ -1207,6 +1211,159 @@ def test_plan_takes_exposures():
     used = float((record.weight * 1.0).sum())
     total = sum(float((1 / i.variance[i.keep]).sum()) for i in e)
     assert used == pytest.approx(total, rel=1e-3)  # every value is on the planned grid
+
+
+# ------------------------------------------------------------- noise that exposures share
+FAINT = {"seed": 6, "low": 0.5, "dex": 1.5}
+APART = {"step": 10.0, "turn": 0.0}  # neighbours look 6 pixels apart
+
+
+def shared(exposures, size: float = 0.05, seed: int = 9, told: bool = True):
+    """The same exposures with one pattern on their pixels, of standard deviation ``size``.
+    Their variance counts it if ``told``."""
+    r = torch.Generator().manual_seed(seed)
+    pattern = size * torch.randn(exposures[0].data.shape, generator=r)
+    return [
+        replace(e, data=e.data + pattern, variance=e.variance + told * size**2)
+        for e in exposures
+    ]
+
+
+def scatter(exposures, sky) -> tuple[float, float]:
+    """Mean square of what a sky leaves over the stated variance; mean stated variance."""
+    square, variance = [], []
+    for e in exposures:
+        left = e.data - predict(sky, e)
+        keep = e.keep & torch.isfinite(left)
+        square.append((left[keep] ** 2 / e.variance[keep]).mean())
+        variance.append(e.variance[keep].mean())
+    return float(torch.stack(square).mean()), float(torch.stack(variance).mean())
+
+
+@pytest.mark.parametrize("told", [True, False])
+def test_whiten_takes_out_what_exposures_share(told):
+    truth = blurred(ROUND, *sources(**FAINT))
+    plain = observe(truth, ROUND, n=6, **APART)
+    fixed, share = whiten(shared(plain, told=told), truth)
+    part = 0.05**2 / (0.05**2 + 0.05**2 / math.log(2))  # of the mean variance
+    assert torch.allclose(share, torch.tensor(part), atol=0.04)
+    seen, stated = scatter(fixed, truth)
+    assert seen == pytest.approx(1, abs=0.04)
+    # What is left of the pattern if five exposures tell it.
+    best = scatter(plain, truth)[1] + 0.05**2 / (1 + 5 * part / (1 - part))
+    assert stated == pytest.approx(best, rel=0.04)
+    assert stated < 0.75 * scatter(shared(plain), truth)[1]
+
+
+def test_whiten_tells_the_pattern_from_the_noise_of_photons():
+    """Light that more than doubles the noise does not change the share of the pattern in
+    the noise that the exposures state."""
+    faint, photon = blurred(ROUND, *sources(**FAINT)), 0.008
+    truth = replace(faint, mean=faint.mean + 1.0)
+    dark = shared(observe(truth, ROUND, n=6, **APART))
+    r = torch.Generator().manual_seed(4)
+    exposures, added = [], []
+    for e in dark:
+        added.append(photon * predict(truth, e).nan_to_num().clamp(min=0))
+        noise = added[-1].sqrt() * torch.randn(e.data.shape, generator=r)
+        exposures.append(replace(e, data=e.data + noise, photon=photon))
+    (_, plain), (fixed, share) = whiten(dark, truth), whiten(exposures, truth)
+    assert float(share.mean()) == pytest.approx(float(plain.mean()), abs=0.03)
+    for e, more in zip(fixed, added, strict=True):
+        left = (e.data - predict(truth, e))[e.keep]
+        own = left.square().mean() - more[e.keep].mean()
+        assert float(e.variance[e.keep].mean() / own) == pytest.approx(1, abs=0.1)
+
+
+def test_whiten_leaves_alone_what_is_not_shared():
+    """Three exposures of one detector, three of another, and two without a pattern."""
+    truth = blurred(ROUND, *sources(**FAINT))
+    plain = observe(truth, ROUND, n=8, **APART)
+    mixed = shared(plain[:3]) + shared(plain[3:6], seed=10) + plain[6:]
+    fixed, share = whiten(mixed, truth)
+    kind = torch.tensor([0, 0, 0, 1, 1, 1, 2, 3])
+    assert float(share[kind[:, None] != kind].abs().max()) < 0.04
+    for some in (slice(0, 3), slice(3, 6)):
+        (_, before), (seen, after) = (scatter(es[some], truth) for es in (mixed, fixed))
+        assert after < 0.85 * before and seen == pytest.approx(1, abs=0.05)
+    for a, b in zip(fixed[6:], plain[6:], strict=True):
+        change = (a.data - b.data)[b.keep] / b.variance[b.keep].sqrt()
+        assert float(change.std()) < 0.05
+        assert float((a.variance / b.variance).median()) == pytest.approx(1, abs=0.05)
+
+
+def test_whiten_joins_filters_of_different_units():
+    """Two exposures in each of two filters: together they tell the pattern better."""
+    one = blurred(ROUND, *sources(**FAINT))
+    kernel = ROUND[None].expand(2, 1, -1, -1)
+    both = Sky(GRID, (BAND, "RED"), one.mean.expand(2, 1, -1, -1), None, kernel)
+    e = shared(observe(one, ROUND, n=4, **APART))
+    red = [
+        replace(x, data=100 * x.data, variance=1e4 * x.variance, band="RED")
+        for x in e[2:]
+    ]
+    unit = torch.tensor([1.0, 100.0])[:, None, None, None]
+    sky = replace(both, mean=both.mean * unit)
+    alone, _ = whiten(e[:2], sky)
+    fixed, share = whiten([*e[:2], *red], sky)
+    assert float(share[0, 2]) == pytest.approx(float(share[0, 1]), abs=0.05)
+    assert scatter(fixed[:2], sky)[1] < 0.95 * scatter(alone, sky)[1]
+    assert scatter(fixed[2:], sky)[0] == pytest.approx(1, abs=0.05)
+
+
+@pytest.mark.parametrize("turn", [0.0, 17.0])
+def test_whiten_keeps_light_that_the_sky_lacks(turn):
+    """A star that the sky lacks, seen twice by the same pixels, or by all exposures close
+    to the point about which the telescope turns, is not a pattern of the detector. Nor is
+    a wide glow."""
+    star = blurred(ROUND, *(torch.tensor([v]) for v in (160.0, 160.0, 20.0)))
+    truth = replace(star, mean=star.mean + 0.03)
+    step = 1.0 if turn else 10.0
+    plain = observe(truth, ROUND, n=5, step=step, turn=turn)
+    twin = observe(truth, ROUND, n=1, seed=3)[0]
+    exposures = shared([twin, *plain])
+    fixed, share = whiten(exposures, replace(truth, mean=0 * truth.mean))
+    assert float(share.diagonal().min()) > 0.3
+    pure = [replace(e, data=predict(truth, e)) for e in exposures]
+    at = GRID.wcs.pixel_to_world(*torch.full((2, 1), 160.0).double())
+    for some in (slice(0, 2), slice(2, 6)):
+        found, right = (
+            gather(es[some], GRID).measure(BAND, *at) for es in (fixed, pure)
+        )
+        assert abs(float(found.flux - right.flux)) < 3 * float(found.error)
+        assert float(found.error) < 0.05 * float(found.flux)
+    for a, b in zip(fixed, exposures, strict=True):
+        assert abs(float((a.data - b.data)[b.keep].mean())) < 0.001
+
+
+def test_a_cosmic_ray_does_not_reach_the_other_exposures():
+    truth = blurred(ROUND, *sources(**FAINT))
+    exposures = shared(observe(truth, ROUND, n=4, **APART))
+    calm, _ = whiten(exposures, truth)
+    data = exposures[0].data.clone()
+    data[40:44, 70:75] += 30.0
+    struck, _ = whiten([replace(exposures[0], data=data), *exposures[1:]], truth)
+    for a, b in zip(struck[1:], calm[1:], strict=True):
+        assert float((a.data - b.data)[b.keep].abs().max()) < 0.05
+
+
+def test_whiten_refuses_what_it_cannot_compare():
+    truth = blurred(ROUND, *sources(5))
+    e = observe(truth, ROUND, n=1)[0]
+    with pytest.raises(ValueError, match="odd"):
+        whiten([e], truth, wide=32)
+    with pytest.raises(ValueError, match="clip"):
+        whiten([e], truth, clip=0.0)
+    with pytest.raises(ValueError, match="at least one"):
+        whiten([], truth)
+    other = replace(e, data=e.data[1:], variance=e.variance[1:], mask=e.mask[1:])
+    with pytest.raises(ValueError, match="one shape"):
+        whiten([e, other], truth)
+    away = replace(e, wcs=e.wcs | {"CRVAL2": DEC + 0.1})
+    with pytest.raises(ValueError, match="no values"):
+        whiten([e, away], truth)
+    alone, share = whiten([e], truth)
+    assert torch.equal(alone[0].data[e.keep], e.data[e.keep]) and float(share) == 0.0
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
