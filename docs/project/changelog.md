@@ -444,7 +444,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   have different masks: 0.05 s instead of 0.8 s for 500 spectra of 4,000 pixels.
 - `convolve_log_lambda` sizes its kernel from the width, unless `kernel_radius` is given.
 - Forced photometry and deblending are faster. Forced photometry of 25, 100 and 400
-  isolated stars goes from 0.23, 2.2 and 6.0 s to 0.06, 0.2 and 0.6 s, and a parametric
+  isolated stars goes from 0.23, 2.2 and 6.0 s to 0.02, 0.07 and 0.3 s, and a parametric
   deblending fit from 2.4 to 0.1 s. A blend of 583 stars in two bands takes 2.4 s and less
   than 500 MB.
 - `fit_morphology_spectrum_deblending` runs up to 200 iterations and stops at a relative
@@ -531,6 +531,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scales and pixel areas changed the image, its uncertainty or its outlier mask once the
   data were in small units: from about 1e-9 for noise, as for spectra or images in
   erg/s/cm²/Å.
+- Fits with an unknown sky keep their precision in float32 when the sky is bright. In an
+  image of 1000 x 1000 pixels with a sky 100 times brighter than the noise,
+  `ProfiledNuisancePrecision` was wrong by 12 % of the information of a template, and is
+  now right to 3e-7. The same holds for `CalibratedNuisancePrecision`,
+  `LowRankCovariance` and `profile_native_star`.
+- `ProfiledNuisancePrecision` profiles every mode, whatever its unit and the noise of the
+  exposure it belongs to. A tilt in small units next to a constant was dropped without
+  notice, which left its uncertainty out of the result. `fit_linear_query` and
+  `profile_native_star` no longer report parameters in very different units as
+  degenerate. An explicit rank tolerance works as before.
+- `fit_linear_query` works in float32 behind a profiled sky. It mostly failed there with
+  "not symmetric within floating-point roundoff".
+- `NestedKernelPSF` renders a crop of a detector like the whole when pixel centres are at
+  half-integers. The coarse levels moved by a pixel between crops, a change of up to 2 %
+  of the peak.
 - Pixel areas are right below 2 milliarcseconds, where a floor replaced them.
 - Surface-brightness weights of a coadd use the ratio of the pixel areas at the source
   pixel.
