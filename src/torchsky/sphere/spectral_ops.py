@@ -18,6 +18,7 @@ from ._pixwin import LMAX_PER_NSIDE as _PIXWIN_LMAX_PER_NSIDE
 from ._pixwin import MAX_NSIDE as _PIXWIN_MAX_NSIDE
 from ._pixwin import computed_pixwin as _computed_pixwin
 from ._spectral_layout import _integer_sqrt
+from ._spectral_weights import _unseen
 
 
 def _spectral():
@@ -642,8 +643,12 @@ def smoothmap(
     gal_cut: float = 0.0,
     datapath: str | os.PathLike[str] | None = None,
 ) -> Tensor:
-    """Smooth HEALPix map(s) with scalar or polarized beam."""
+    """Smooth HEALPix map(s) with scalar or polarized beam.
+
+    Pixels that hold ``UNSEEN`` count as zero and stay ``UNSEEN``, as in healpy.
+    """
     rows, single = _spectral()._map_to_rows(map_values)
+    gaps = _unseen(rows)
     npix = int(rows.shape[1])
     ns = _healpix.npix2nside(npix) if nside is None else int(nside)
     ll = int(3 * ns - 1 if lmax is None else lmax)
@@ -678,7 +683,7 @@ def smoothmap(
         alm_sm = smoothalm(
             alm, lmax=ll, mmax=mm, fwhm_rad=fwhm_use, beam=beam_use, pol=True
         )
-        return _spectral().alm2map(
+        sm = _spectral().alm2map(
             alm_sm,
             nside=ns,
             lmax=ll,
@@ -687,6 +692,7 @@ def smoothmap(
             pol=True,
             pixwin=False,
         )
+        return torch.where(gaps, _healpix.UNSEEN, sm)
 
     alm = _spectral().map2alm(
         rows,
@@ -713,4 +719,5 @@ def smoothmap(
         pol=False,
         pixwin=False,
     )
+    sm = torch.where(gaps, _healpix.UNSEEN, sm)
     return sm[0] if single else sm

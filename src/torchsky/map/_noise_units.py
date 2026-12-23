@@ -20,7 +20,7 @@ from torchfits import write
 
 from .observation import Observation
 from .operators.radiometry import WeightRangeError
-from ..device import resolve_device
+from ..device import _to, resolve_device
 from ..sphere.sparse import SparseHealpixMap
 
 CoaddFunction = TypeVar("CoaddFunction", bound=Callable[..., Any])
@@ -72,13 +72,20 @@ def in_noise_units(
     return decorate
 
 
+def _host(item: Tensor) -> torch.device:
+    return torch.device("cpu") if item.device.type == "mps" else item.device
+
+
 def _restore_maps(maps: Sequence[Any], factors: Sequence[float]) -> list[Any]:
-    """Multiply maps by ``factors``, in float64 if one of them needs its range."""
+    """Multiply maps by ``factors``, in float64 if one of them needs its range.
+
+    MPS has no float64, so such maps stay on the CPU.
+    """
     values = [
         item.values if isinstance(item, SparseHealpixMap) else item for item in maps
     ]
     wide = [
-        None if item is None else item.to(dtype=torch.float64) * factor
+        None if item is None else _to(item, _host(item), torch.float64) * factor
         for item, factor in zip(values, factors, strict=True)
     ]
     limits = torch.finfo(torch.float32)
@@ -94,10 +101,11 @@ def _restore_maps(maps: Sequence[Any], factors: Sequence[float]) -> list[Any]:
     restored: list[Any] = []
     for item, source, scaled in zip(maps, values, wide, strict=True):
         if scaled is not None and fits:
-            scaled = scaled.to(dtype=source.dtype)
+            scaled = _to(scaled, source.device, source.dtype)
         if isinstance(item, SparseHealpixMap):
+            assert scaled is not None
             scaled = SparseHealpixMap.from_pixels(
-                item.pixels,
+                item.pixels.to(scaled.device),
                 scaled,
                 nside_sparse=item.nside,
                 nest=item.nest,

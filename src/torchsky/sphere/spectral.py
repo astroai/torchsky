@@ -71,6 +71,7 @@ from ._spectral_weights import (  # noqa: F401
     _healpix_full_pixel_weight_corrections,
     _healpix_full_weight_path,
     _healpix_ring_quadrature_weights,
+    _measured,
     _read_healpix_full_weight_vector,
     _resolve_healpix_datapath,
 )
@@ -295,8 +296,8 @@ def map2alm(
     from ``datapath`` or ``TORCHSKY_HEALPIX_DATAPATH``
     (``full_weights/healpix_full_weights_nside_NNNN.fits``) and multiplies by
     ``1 + w``. Missing files raise; nothing is downloaded.
-    ``gal_cut`` zeros pixels whose RING-scheme latitude is below ``gal_cut``
-    degrees (healpy convention).
+    Pixels that hold ``UNSEEN``, and those with a latitude below ``gal_cut`` degrees,
+    count as zero, as in healpy.
     CPU uses fused Ishioka/Wigner C++. CUDA/MPS keep maps on device (ATen
     ring FFT); they are not host-copied.
     """
@@ -316,10 +317,10 @@ def map2alm(
         rows = _reorder_nest_to_ring_rows(rows, ns)
         nest = False
 
+    rows = torch.where(_measured(rows, ns, gal_cut), rows, 0.0)
     analysis_rows = _apply_map2alm_weights(
         rows,
         nside=ns,
-        gal_cut=gal_cut,
         use_weights=use_weights,
         use_pixel_weights=use_pixel_weights,
         datapath=datapath,
@@ -335,7 +336,6 @@ def map2alm(
         analysis_res = _apply_map2alm_weights(
             res,
             nside=ns,
-            gal_cut=gal_cut,
             use_weights=use_weights,
             use_pixel_weights=use_pixel_weights,
             datapath=datapath,
@@ -504,7 +504,11 @@ def map2alm_lsq(
     datapath: str | os.PathLike[str] | None = None,
 ) -> tuple[Tensor, float, int]:
     """
-    Iterative least-squares map analysis up to (lmax, mmax).
+    Least-squares map analysis up to (lmax, mmax), by conjugate gradients.
+
+    The fit starts from the quadrature of ``map2alm`` and ends when its gradient, or the
+    residual, is below ``tol`` of where it began. Pixels that hold ``UNSEEN`` or lie
+    inside ``gal_cut`` have no part in it, so the coefficients describe the others alone.
 
     Returns `(alm, rel_res, n_iter)` where `rel_res` is the residual L2 norm
     divided by the input map L2 norm.
@@ -527,58 +531,58 @@ def map2alm_lsq(
         )
     pol_eff = pol_req and rows.shape[0] == 3
 
-    alm0 = map2alm(
-        rows,
-        nside=ns,
-        lmax=ll,
-        mmax=mm,
-        nest=nest,
-        iter=0,
-        pol=pol_eff,
-        use_pixel_weights=use_pixel_weights,
-        gal_cut=gal_cut,
-        datapath=datapath,
-    )
-    alm_rows, _ = _alm_to_rows(alm0)
-    map_norm = float(torch.linalg.norm(rows).item())
-    n_iter = 0
-    rel_res = float("inf")
+    if nest:
+        rows = _reorder_nest_to_ring_rows(rows, ns)
+    seen = _measured(rows, ns, gal_cut)
+    rows = torch.where(seen, rows, 0.0)
 
-    while True:
-        rec = alm2map(
-            alm_rows,
+    def analyse(values: Tensor) -> Tensor:
+        alm = map2alm(
+            values,
             nside=ns,
             lmax=ll,
             mmax=mm,
-            nest=nest,
-            pol=pol_eff,
-            pixwin=False,
-        )
-        rec_rows, _ = _map_to_rows(rec)
-        residual = rows - rec_rows
-        res_norm = float(torch.linalg.norm(residual).item())
-        if map_norm > 0.0:
-            rel_res = res_norm / map_norm
-        else:
-            rel_res = 0.0
-
-        if n_iter >= int(maxiter) or rel_res <= float(tol):
-            break
-
-        delta = map2alm(
-            residual,
-            nside=ns,
-            lmax=ll,
-            mmax=mm,
-            nest=nest,
-            iter=0,
             pol=pol_eff,
             use_pixel_weights=use_pixel_weights,
-            gal_cut=gal_cut,
             datapath=datapath,
         )
-        delta_rows, _ = _alm_to_rows(delta)
-        alm_rows = alm_rows + delta_rows
+        return _alm_to_rows(alm)[0]
+
+    def fitted(alm: Tensor) -> Tensor:
+        values = alm2map(alm, nside=ns, lmax=ll, mmax=mm, pol=pol_eff)
+        return torch.where(seen, _map_to_rows(values)[0], 0.0)
+
+    twice = _alm_m_array(ll, mm).to(rows.device) > 0
+
+    def inner(left: Tensor, right: Tensor) -> Tensor:
+        """The product of the fields, for each fit that is independent of the others."""
+        product = (left.conj() * right).real
+        product = torch.where(twice, 2 * product, product).sum(-1, keepdim=True)
+        return product.sum(0, keepdim=True) if pol_eff else product
+
+    def ratio(part: Tensor, whole: Tensor) -> Tensor:
+        return torch.where(whole > 0, part / torch.where(whole > 0, whole, 1.0), 0.0)
+
+    alm_rows = analyse(rows)
+    start = inner(alm_rows, alm_rows)
+    map_norm = float(torch.linalg.norm(rows))
+    residual = rows - fitted(alm_rows)
+    gradient = analyse(residual)
+    direction, size = gradient, inner(gradient, gradient)
+    n_iter = 0
+    while True:
+        rel_res = float(torch.linalg.norm(residual)) / map_norm if map_norm else 0.0
+        settled = bool((size <= float(tol) ** 2 * start).all())
+        if n_iter >= int(maxiter) or rel_res <= float(tol) or settled:
+            break
+        change = fitted(direction)
+        curvature = analyse(change)
+        step = ratio(size, inner(direction, curvature))
+        alm_rows = alm_rows + step * direction
+        residual = residual - step * change
+        gradient = gradient - step * curvature
+        previous, size = size, inner(gradient, gradient)
+        direction = gradient + ratio(size, previous) * direction
         n_iter += 1
 
     if single and not pol_eff:
@@ -1057,10 +1061,10 @@ def map2alm_spin(
         maps_t = torch.stack([m0, m1], dim=0)
         nest = False
 
+    maps_t = torch.where(_measured(maps_t, ns, gal_cut), maps_t, 0.0)
     analysis_maps = _apply_map2alm_weights(
         maps_t,
         nside=ns,
-        gal_cut=gal_cut,
         use_weights=use_weights,
         use_pixel_weights=use_pixel_weights,
         datapath=datapath,
@@ -1077,7 +1081,6 @@ def map2alm_spin(
         analysis_res = _apply_map2alm_weights(
             torch.stack([res0, res1], dim=0),
             nside=ns,
-            gal_cut=gal_cut,
             use_weights=use_weights,
             use_pixel_weights=use_pixel_weights,
             datapath=datapath,

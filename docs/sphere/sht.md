@@ -50,7 +50,11 @@ Legendre recurrence: cost \(O(N_\mathrm{side}^3)\) instead of
   torchfits from `datapath` or `TORCHSKY_HEALPIX_DATAPATH`) improve the
   quadrature instead; missing weight files raise.
   [`map2alm_lsq`](../reference/sphere.md#torchsky.sphere.map2alm_lsq) iterates
-  to a residual tolerance and returns `(alm, rel_res, n_iter)` as a diagnostic.
+  to the least-squares solution by conjugate gradients and returns
+  `(alm, rel_res, n_iter)`.
+- **Gaps.** Pixels that hold `UNSEEN`, and those inside `gal_cut`, count as zero, as in
+  healpy, and `smoothmap` leaves `UNSEEN` where it was. `map2alm_lsq` leaves them out of
+  the fit instead.
 - **Ordering.** Coefficients use the healpy layout: complex, \(m \ge 0\) only,
   in blocks of constant \(m\); `alm_index(ell, m, lmax)` and `alm_size(lmax)`
   are the contract for indexing them. Real maps imply

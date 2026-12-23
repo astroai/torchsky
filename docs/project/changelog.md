@@ -598,6 +598,24 @@ The aliases that 0.6 deprecated are gone; see [Removed](#removed).
 - Plate carrée transforms of spin 1 and 3 are right for orders above zero. They mixed the
   two components, and `analyze` did not invert `synthesize`.
 - Spin transforms with `lmax` below the spin return zeros instead of raising.
+- Pixels that hold `UNSEEN` count as zero in `map2alm`, `map2alm_spin`, `anafast` and the
+  smoothing functions, and stay `UNSEEN` in a smoothed map, as in healpy. Their value of
+  -1.6e30 went into the sums. `gal_cut` agrees with healpy too when `iter` is above zero,
+  and keeps a ring that lies on the cut.
+- `map2alm_lsq` returns the least-squares solution and stops when it has it. It always ran
+  to `maxiter` for a map with structure beyond `lmax`, and after 20 iterations was 2 % away
+  from the solution at `lmax = 3 * nside - 1`. A fit that took 20 iterations takes 3 to 10
+  up to `lmax = 2.5 * nside`.
+- `lmax` is inferred from `mmax` and the number of coefficients. `almxfl` refused every
+  `mmax` above 0.
+- `compat.Rotator` has the angles of healpy, `(longitude, latitude, psi)`. It read `rot` as
+  zyz Euler angles, so code from healpy got another rotation: `eulertype="Y"` is the
+  nearest to that, with the first and third angles reversed in sign. It takes `coord`,
+  `inv` and `eulertype`, rotates directions when called, and rotates I, Q and U.
+- `compat.Alm.getlm` takes `(lmax, i)` in this order and gives all pairs without `i`, as in
+  healpy. `getsize` and `getlmax` are new, and `getidx` takes tensors.
+- `compat.smoothalm` takes `fwhm`, `sigma` and `beam_window`, and `compat.alm2map` takes
+  `fwhm` and `sigma`, like those of healpy.
 - `rotate_alm` is exact at any `lmax`. Its error was 1e-6 at `lmax` 48 and grew from there.
 - Known sources are rendered exactly. Stars, templates and galaxies now sit at their true
   position between pixel centres. `fit_forced_photometry` gave stars that are not centred
