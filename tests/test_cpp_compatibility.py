@@ -137,6 +137,71 @@ assert not _ops.has_spectral_dispatcher()
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+_BROKEN_EXTENSION = """
+import importlib.abc
+import importlib.machinery
+import sys
+import warnings
+
+
+class _Broken(importlib.abc.Loader):
+    def create_module(self, spec):
+        raise ImportError("/lib64/libm.so.6: version `GLIBC_2.35' not found")
+
+    def exec_module(self, module):
+        pass
+
+
+class _Finder(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path=None, target=None):
+        if name == "torchsky._cpp_ext":
+            return importlib.machinery.ModuleSpec(name, _Broken())
+        return None
+
+
+{setup}
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    import torchsky._native as native
+assert native.cpp is None
+messages = [str(w.message) for w in caught if w.category is RuntimeWarning]
+print("WARNINGS", len(messages))
+print("ERROR", native.load_error)
+for message in messages:
+    print("MESSAGE", message)
+"""
+
+
+def _load_with(setup: str, **env: str) -> str:
+    environ = {k: v for k, v in os.environ.items() if k != "TORCHSKY_DISABLE_CPP"}
+    result = subprocess.run(
+        [sys.executable, "-c", _BROKEN_EXTENSION.format(setup=setup)],
+        cwd=PACKAGE_ROOT.parents[1],
+        env={**environ, **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout
+
+
+def test_installed_extension_that_fails_to_load_warns() -> None:
+    out = _load_with("sys.meta_path.insert(0, _Finder())")
+    assert "WARNINGS 1" in out
+    assert "ERROR /lib64/libm.so.6: version `GLIBC_2.35' not found" in out
+    assert "TORCHSKY_DISABLE_CPP=1" in out
+
+
+def test_missing_or_disabled_extension_falls_back_silently() -> None:
+    # A source tree without a native build: the extension cannot be found.
+    out = _load_with('sys.modules["torchsky._cpp_ext"] = None')
+    assert "WARNINGS 0" in out and "ERROR None" in out
+    # Disabled on purpose, even with a broken extension installed.
+    out = _load_with("sys.meta_path.insert(0, _Finder())", TORCHSKY_DISABLE_CPP="1")
+    assert "WARNINGS 0" in out and "ERROR None" in out
+
+
 def test_production_python_has_no_removed_cpp_calls() -> None:
     offenders: list[str] = []
     for path in PACKAGE_ROOT.rglob("*.py"):

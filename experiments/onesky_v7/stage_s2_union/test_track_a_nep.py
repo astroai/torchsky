@@ -1,0 +1,234 @@
+"""The NEP track A runner (track_a_nep.py): frame list, held-out split, and the three stages end to end on
+synthetic frames (one wavelength each, as SPHEREx sees a source) through the `load_frame` seam."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+_HERE = Path(__file__).resolve().parent
+for _d in ("", "../protocol_v2", "../test1_f6", "../test2_solver", "../test3_spectra"):
+    _p = str((_HERE / _d).resolve())
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import spherex_units as su  # noqa: E402
+import track_a_nep as T  # noqa: E402
+from catalog_scene import Scene  # noqa: E402
+from specz_xmatch import tangent_to_radec  # noqa: E402
+from test_spherex_units import _AffineWCS, _zones  # noqa: E402
+
+UJY = 23.5045  # uJy per MJy/sr arcsec^2
+PIX = 6.15  # arcsec per pixel
+H = W = 60
+RA0, DEC0 = 270.0, 66.56
+
+
+def _name(k: int, v: int = 20) -> str:
+    return f"level2_2026W20_2A_{k:04d}_1D1_spx_l2b-v{v}.fits"
+
+
+def test_frame_list_keeps_the_newest_processing_of_each_exposure(tmp_path):
+    for k in range(6):
+        (tmp_path / _name(k, 20)).touch()
+    (tmp_path / _name(2, 21)).touch()  # a reprocessing supersedes v20
+    got = [Path(p).name for p in T.frame_list(str(tmp_path))]
+    assert got == [_name(k, 21 if k == 2 else 20) for k in range(6)]
+    sub = [Path(p).name for p in T.frame_list(str(tmp_path), limit=3)]
+    assert sub == [got[0], got[2], got[5]]  # evenly spaced, both ends kept
+
+
+def test_heldout_split_is_a_fixed_share_by_name():
+    names = [_name(k) for k in range(4000)]
+    held = np.array([T.is_heldout(n, 0.1) for n in names])
+    assert 0.08 < held.mean() < 0.12
+    assert all(
+        T.is_heldout("/a/b/" + n, 0.1) == h for n, h in zip(names[:50], held)
+    )  # basename only
+    assert not any(T.is_heldout(n, 0.0) for n in names) and all(
+        T.is_heldout(n, 1.0) for n in names
+    )
+
+
+def test_detector_and_cell_scales():
+    assert T.detector("/x/level2_2025W51_2A_0204_1D4_spx_l2b-v27-2026-211.npz") == "D4"
+    assert T.detector("frame.fits") == ""
+    rng = np.random.default_rng(0)
+    dof = np.full(3000, 70.0)
+    chi2 = rng.chisquare(70, 3000) * 1.2
+    chi2[7] = 70 * 400.0  # a cell spoilt by a star's wings
+    stats = [(chi2[:1000], dof[:1000]), (chi2[1000:], dof[1000:])]
+    sc, prior = T.unit_scales(stats)
+    assert [x.size for x in sc] == [1000, 2000]
+    assert sc[0][7] > 100 and 1.0 <= np.median(np.concatenate(sc)) < 1.4
+    ho, _ = T.unit_scales(
+        [(np.array([70.0 * 1.2, 70.0 * 50]), np.array([70.0, 70.0]))], prior=prior
+    )
+    assert (
+        ho[0][0] < 2 and 10 < ho[0][1] < 50
+    )  # held-out cells shrink toward the training prior
+
+
+def _truth():
+    """The frozen templates on the runner's grids: synthetic sources drawn from them, so the frozen arm's model
+    holds the truth."""
+    import math
+
+    import torch
+    from smacs_templates import make_smacs_four_latent_spectral_model
+    from spherex_joint_operator import make_shared_ln_lambda_grid
+
+    f64 = torch.float64
+    ln_lam, d_ln = make_shared_ln_lambda_grid(
+        lam_min_um=0.72, lam_max_um=11.5, n_grid=1024, dtype=f64
+    )
+    ref = torch.linspace(math.log(0.72) - math.log(3.6), math.log(11.5), 64, dtype=f64)
+    model = make_smacs_four_latent_spectral_model(dtype=f64)
+
+    def flux(z, w, lam_um, fwhm_um):
+        """(n,) sum_k w_nk S_nk of source n through a Gaussian LVF at (lam_um[n], fwhm_um[n])."""
+        import spectral_fit as sf
+        from pair_system import pair_responses
+
+        n = z.size
+        s = sf.spectra(model, torch.as_tensor(z, dtype=f64), torch.zeros(n, dtype=f64), ln_lam=ln_lam,
+                       d_ln_lam=d_ln, ref_rest=ref)  # fmt: skip
+        lam = torch.as_tensor(lam_um, dtype=f64)
+        sig = torch.as_tensor(fwhm_um, dtype=f64) / lam / 2.354820045
+        S = pair_responses(s, ln_lam, d_ln, torch.arange(n), torch.log(lam), sig)
+        return (S * torch.as_tensor(w, dtype=f64)).sum(-1).detach().numpy()
+
+    return flux
+
+
+def _scene(flux, seed=0, n=36):
+    rng = np.random.default_rng(seed)
+    r = 110.0 * np.sqrt(rng.uniform(size=n))
+    th = rng.uniform(0, 2 * np.pi, n)
+    xy = np.stack([r * np.cos(th), r * np.sin(th)], 1)
+    ra, dec = tangent_to_radec(xy, RA0, DEC0)
+    z = rng.uniform(0.2, 1.4, n)
+    w = rng.dirichlet(np.full(4, 0.7), n)
+    f0 = (
+        np.exp(rng.uniform(np.log(80.0), np.log(3000.0), n)) / UJY
+    )  # at 1.6 um, fit flux units
+    w *= (f0 / flux(z, w, np.full(n, 1.6), np.full(n, 0.4)))[:, None]
+    lam = np.array([0.7, 1.0, 1.25, 1.6, 2.2, 3.6, 4.5])
+    true = UJY * np.stack(
+        [flux(z, w, np.full(n, b), np.full(n, 0.25 * b)) for b in lam], 1
+    )
+    sig = 0.03 * true + 1.0
+    scene = Scene(ra0=RA0, dec0=DEC0, ra=ra, dec=dec, source_id=np.arange(n), xy_arcsec=xy,
+                  cov_arcsec2=np.zeros((n, 2, 2)), is_point=np.ones(n, bool), is_star=np.zeros(n, bool),
+                  flux_ujy=true + rng.normal(size=true.shape) * sig, sigma_ujy=sig, bands=[f"b{x}" for x in lam],
+                  lam_um=lam, band_source=["synthetic"] * lam.size, meta={})  # fmt: skip
+    return scene, z, w
+
+
+def _frames(names, scene, flux, z, w, noise=0.02, seed=1):
+    """One synthetic frame per name: the scene's sources seen at one wavelength per frame, through an LVF
+    whose centre drifts slowly across the detector."""
+    rng = np.random.default_rng(seed)
+    zones = _zones(size=(H, W))
+    rend = su.StampRenderer(zones, max_sigma_pix=2.0)
+    J = np.eye(2) / PIX
+    wcs = _AffineWCS([W / 2, H / 2], J)
+    px = scene.xy_arcsec @ J.T + np.array([W / 2, H / 2])
+    n = scene.n
+    stamps = rend.render(zones.nearest(px[:, 0], px[:, 1]), px[:, 0], px[:, 1], np.zeros((n, 2, 2)),
+                         np.zeros(n, int), np.zeros(n, int), max(H, W)).numpy()[:, :H, :W]  # fmt: skip
+    out = {}
+    for nm, lk in zip(names, np.geomspace(0.8, 4.8, len(names))):
+
+        def lam_um(x, y, lk=lk):
+            x = np.asarray(x, float)
+            return lk * (1.0 + 1e-3 * (x - W / 2)), lk / 40.0 + 0.0 * np.asarray(
+                y, float
+            )
+
+        lam, bw = lam_um(px[:, 0], px[:, 1])
+        f = flux(z, w, lam, bw)  # MJy/sr arcsec^2
+        img = (
+            0.5
+            + np.einsum("n,nyx->yx", f / PIX**2, stamps)
+            + rng.normal(0, noise, (H, W))
+        )
+        out[nm] = su.FrameData(name=nm, y=img, mask=np.ones((H, W), bool), var0=noise**2, wcs=wcs,
+                               lam_um=lam_um, zones=zones)  # fmt: skip
+    return out
+
+
+def test_select_units_fit_end_to_end(tmp_path, monkeypatch):
+    flux = _truth()
+    scene, z, w = _scene(flux)
+    scene_path = tmp_path / "scene.npz"
+    scene.save(str(scene_path))
+    fdir = tmp_path / "frames"
+    fdir.mkdir()
+    names = [_name(k) for k in range(20)]
+    for nm in names:
+        (fdir / nm).touch()
+    frames = _frames(names, scene, flux, z, w)
+    monkeypatch.setattr(T, "load_frame", lambda p, ra0, dec0: frames[Path(p).name])
+    out = tmp_path / "out"
+    base = ["--scene", str(scene_path), "--out", str(out), "--device", "cpu"]
+
+    T.main(["select", *base, "--frames-dir", str(fdir), "--heldout-frac", "0.25", "--region-deg", "0.04",
+            "--n-eff", "1", "--snr-min", "5", "--promote-frames", "3"])  # fmt: skip
+    sel = T._selection(out)
+    held = sel["heldout"]
+    assert 0 < held.sum() < held.size
+    assert 4 <= sel["kept"].size < scene.n  # the faint ones stay neighbours
+    assert np.array_equal(held, [T.is_heldout(n, 0.25) for n in names])
+
+    for w in ("0/2", "1/2"):
+        T.main(["units", *base, "--worker", w, "--threads", "1"])
+    files = sorted((out / "units").glob("*.npz"))
+    assert [f.stem for f in files] == sorted(T.frame_stem(n) for n in names)
+    name, units, st = su.load_units(str(files[0]))
+    assert name == T.frame_stem(names[0]) and units and st["n_pix"] > 0
+    assert {a for u in units for a in u["atoms"]} <= set(range(sel["kept"].size))
+    stamp = files[0].stat().st_mtime_ns
+    T.main(["units", *base, "--worker", "0/1"])  # a rerun resumes: nothing is redone
+    assert files[0].stat().st_mtime_ns == stamp
+    assert json.loads((out / "units_worker0of1.json").read_text())["done"] == 0
+
+    T.main(
+        ["fit", *base, "--arms", "frozen", "learned", "--rounds", "1", "--steps", "2"]
+    )
+    rec = json.loads((out / "scoreboard.json").read_text())
+    assert rec["n_train"] + rec["n_heldout"] == len(names)
+    assert rec["n_heldout"] == int(held.sum())
+    for arm in ("frozen", "learned"):
+        s = rec["arms"][arm]["heldout"]
+        assert s["rows"] > 0 and np.isfinite(s["chi2_per_row"])
+        assert (
+            s["chi2_per_row"] < 0.05 * s["null_per_row"]
+        )  # the fits carry the held-out frames' light
+        fit = np.load(out / f"fit_{arm}.npz")
+        assert fit["z"].shape == (sel["kept"].size,)
+    cal = rec["calibration"]["all"]
+    assert (
+        cal["n"] > 50 and abs(cal["median_ratio"] - 1.0) < 0.05
+    )  # SPHEREx agrees with the catalogue here
+    assert (
+        1.0 <= rec["var_scales"]["quantiles_10_50_90_99"][1] < 1.5
+    )  # clean cells keep the pixel variance
+    ho = [rec["arms"][arm]["heldout"]["chi2_total"] for arm in ("frozen", "learned")]
+    assert ho[0] != ho[1]  # each arm is scored on its own spectra
+    T.main(
+        ["calibrate", *base, "--cal-snr", "20"]
+    )  # the check alone, on the same units
+    cj = json.loads((out / "calibration.json").read_text())
+    assert (
+        cj["all"] == rec["calibration"]["all"]
+        and cj["by_class_ab"]["star"]["0-15"]["n"] == 0
+    )
+    assert sum(v["n"] for v in cj["by_class_ab"]["galaxy"].values()) == cj["all"]["n"]
+    t = np.load(out / "templates.npz")
+    assert (
+        t["frozen"].shape == t["learned"].shape and t["frozen"].shape[-1] == t["u"].size
+    )

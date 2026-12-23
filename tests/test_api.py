@@ -13,9 +13,17 @@ def test_top_level_namespaces_expose_science_modules() -> None:
         "wcs",
         "sphere",
         "spectral",
+        "spectral_batch",
+        "spectral_fit",
+        "spectral_measure",
+        "spectral_response",
+        "spectral_survey",
         "spectrophotometry",
         "redshift",
         "log_lambda",
+        "spectral_operator",
+        "spectral_hermite",
+        "redshift_scan",
         "extinction",
         "cosmology",
         "map",
@@ -26,6 +34,9 @@ def test_top_level_namespaces_expose_science_modules() -> None:
         "catalogs",
         "coords",
         "quality",
+        "psf",
+        "guide",
+        "experimental",
     }
     assert hasattr(torchsky.transforms, "Normalize")
     assert torchsky.wcs.WCS is torchsky.WCS

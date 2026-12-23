@@ -18,6 +18,7 @@ from torchsky.scene.gaussians import (
     _patch_half_sizes,
     _rasterize_gaussians,
     _sky_from_pixel_arcsec,
+    render_gaussian_items,
 )
 from torchsky.wcs import WCS
 
@@ -1063,3 +1064,130 @@ def test_scene_rejects_bad_parameters_and_grids() -> None:
         scene.render_coefficients(WCS(_tan_header((10, 10))))
     with pytest.raises(ValueError, match="NAXIS"):
         scene.render_coefficients({"CTYPE1": "RA---TAN", "CTYPE2": "DEC--TAN"})
+
+
+def test_quadrature_pixel_integration_accuracy_vs_exact_erf_and_rotated_ellipse() -> (
+    None
+):
+    """4x4 Gauss-Legendre pixel_integration='quadrature' reduces undersampled box-integral
+    error by >100x vs the 1/12 variance approximation and works on rotated ellipses."""
+    from torchsky.map.operators.epsf import GaussianPixelResponse
+
+    shape = (25, 25)
+    yy, xx = torch.meshgrid(
+        torch.arange(shape[0], dtype=F64),
+        torch.arange(shape[1], dtype=F64),
+        indexing="ij",
+    )
+    for sig, tol in ((0.35, 2e-4), (0.50, 2e-5), (0.95, 1e-6)):
+        for cx, cy in ((12.0, 12.0), (12.27, 12.41), (12.5, 12.5)):
+            pos = torch.tensor([[cx, cy]], dtype=F64)
+            shp = torch.tensor([[sig, sig, 0.0]], dtype=F64)
+            flux = torch.tensor([[3.5]], dtype=F64)
+            ref = 3.5 * GaussianPixelResponse(torch.tensor(sig, dtype=F64))(
+                torch.stack([xx - cx, yy - cy], dim=-1)
+            )
+            for mode in ("direct", "pyramid"):
+                got = render_gaussian_items(
+                    pos, shp, flux, shape, mode=mode, pixel_integration="quadrature"
+                )[0]
+                rel_err = float((got - ref).abs().max() / ref.max())
+                assert rel_err < tol, (
+                    f"quadrature mismatch (sig={sig}, c=({cx},{cy}), {mode}): {rel_err:.2e}"
+                )
+                assert abs(float(got.sum()) - 3.5) < 1e-12
+
+    # Rotated strongly anisotropic narrow ellipse vs high-order 32x32 reference box integral
+    cx, cy = 12.31, 11.78
+    maj, min_w, ang = 0.85, 0.38, 0.65
+    pos = torch.tensor([[cx, cy]], dtype=F64)
+    shp = torch.tensor([[maj, min_w, ang]], dtype=F64)
+    flux = torch.tensor([[2.0]], dtype=F64)
+    got_ell = render_gaussian_items(
+        pos, shp, flux, shape, mode="direct", pixel_integration="quadrature"
+    )[0]
+    c_a, s_a = math.cos(ang), math.sin(ang)
+    cov = torch.tensor(
+        [
+            [
+                c_a * c_a * maj * maj + s_a * s_a * min_w * min_w,
+                c_a * s_a * (maj * maj - min_w * min_w),
+            ],
+            [
+                c_a * s_a * (maj * maj - min_w * min_w),
+                s_a * s_a * maj * maj + c_a * c_a * min_w * min_w,
+            ],
+        ],
+        dtype=F64,
+    )
+    inv_cov = torch.linalg.inv(cov)
+    det_cov = float(torch.linalg.det(cov))
+    # 32x32 midpoint quadrature reference over each unit pixel [-0.5, 0.5]^2
+    sub = (torch.arange(32, dtype=F64) + 0.5) / 32.0 - 0.5
+    sy, sx = torch.meshgrid(sub, sub, indexing="ij")
+    sx_f, sy_f = sx.reshape(-1), sy.reshape(-1)
+    dx = (xx - cx)[..., None] + sx_f
+    dy = (yy - cy)[..., None] + sy_f
+    quad = (
+        inv_cov[0, 0] * dx * dx
+        + 2.0 * inv_cov[0, 1] * dx * dy
+        + inv_cov[1, 1] * dy * dy
+    )
+    ref_ell = (
+        2.0 * torch.exp(-0.5 * quad).mean(dim=-1) / (2.0 * math.pi * math.sqrt(det_cov))
+    )
+    rel_ell = float((got_ell - ref_ell).abs().max() / ref_ell.max())
+    assert rel_ell < 2e-4, f"rotated ellipse quadrature err: {rel_ell:.2e}"
+
+
+def test_quadrature_pixel_integration_gradients_and_scene_contract() -> None:
+    """First-order autograd VJP through pixel_integration='quadrature' matches finite differences."""
+    shape = (21, 21)
+    weights = torch.rand(
+        2, *shape, generator=torch.Generator().manual_seed(19), dtype=F64
+    )
+    pos0 = torch.tensor([[9.35, 10.62], [11.2, 8.7]], dtype=F64, requires_grad=True)
+    # Mix one narrow item (level 0 quadrature) + one wider item (pyramid level >= 1)
+    shp0 = torch.tensor(
+        [[0.65, 0.42, 0.4], [3.5, 3.0, 0.2]], dtype=F64, requires_grad=True
+    )
+    flux0 = torch.tensor([[4.0, 1.5], [2.5, 3.0]], dtype=F64, requires_grad=True)
+
+    def _fn(p: torch.Tensor, s: torch.Tensor, f: torch.Tensor) -> torch.Tensor:
+        out = render_gaussian_items(
+            p, s, f, shape, mode="pyramid", pixel_integration="quadrature"
+        )
+        return (out * weights).sum()
+
+    assert torch.autograd.gradcheck(
+        _fn, (pos0, shp0, flux0), eps=1e-6, atol=1e-5, rtol=1e-4
+    )
+
+    # GaussianItemScene accepts pixel_integration='quadrature' and rejects unknown strings
+    header = _tan_header((24, 24))
+    lon, lat = _sky_items(header, [(11.3, 12.6)])
+    scene = GaussianItemScene(
+        lon,
+        lat,
+        torch.tensor([[0.04, 0.025, 30.0]], dtype=F64),
+        torch.tensor([[5.0]], dtype=F64),
+        pixel_integration="quadrature",
+    )
+    planes = scene.render_coefficients(header)
+    assert planes.shape == (1, 24, 24) and torch.isfinite(planes).all()
+    assert abs(float(planes.detach().sum()) - 5.0) < 1e-6
+    planes.sum().backward()
+    assert scene.lon.grad is not None and torch.isfinite(scene.lon.grad).all()
+
+    with pytest.raises(ValueError, match="pixel_integration"):
+        render_gaussian_items(
+            pos0.detach(), shp0.detach(), flux0.detach(), shape, pixel_integration="bad"
+        )
+    with pytest.raises(ValueError, match="pixel_integration"):
+        GaussianItemScene(
+            lon,
+            lat,
+            torch.tensor([[0.1, 0.1, 0.0]], dtype=F64),
+            torch.ones(1, 1, dtype=F64),
+            pixel_integration="bad",
+        )

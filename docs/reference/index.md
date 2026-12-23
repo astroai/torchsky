@@ -24,6 +24,7 @@ reference pages carry the contracts.
 | FLRW distances and AP scaling | [`torchsky.cosmology.comoving_distance`](cosmology.md#torchsky.cosmology.comoving_distance) | [cosmology](../spectra/cosmology.md) |
 | Display and training transforms | [`torchsky.transforms.Compose`](transforms.md#torchsky.transforms.Compose) | [encoders](../models/encoders.md) |
 | Quality and inverse-variance contracts | [`torchsky.quality.build_weight_product`](quality.md#torchsky.quality.build_weight_product) | [coadds](../maps/coadds.md) |
+| Fit one star's flux and centroid | [`torchsky.psf.fit_star`](psf.md#torchsky.psf.fit_star) | [psf-conventions](../models/psf-conventions.md) |
 | Pixel likelihood and forced photometry | [`torchsky.map.likelihood.GaussianLikelihoodFactor`](map-likelihood.md#torchsky.map.likelihood.GaussianLikelihoodFactor) | [likelihoods](../models/likelihoods.md) |
 | Browser viewer | [`torchsky.viz.serve`](viz.md#torchsky.viz.serve) | [viz](../introduction/viz.md) |
 
@@ -31,40 +32,57 @@ reference pages carry the contracts.
 
 | Namespace | Tier | Names | Reference |
 |---|---|---|---|
-| `torchsky` | core | 18 | [reference](torchsky.md) |
-| `torchsky.catalogs` | core | 50 | [reference](catalogs.md) |
+| `torchsky` | core | 29 | [reference](torchsky.md) |
+| `torchsky.catalogs` | core | 75 | [reference](catalogs.md) |
 | `torchsky.coords` | core | 16 | [reference](coords.md) |
 | `torchsky.cosmology` | core | 21 | [reference](cosmology.md) |
-| `torchsky.extinction` | core | 18 | [reference](extinction.md) |
+| `torchsky.extinction` | core | 19 | [reference](extinction.md) |
+| `torchsky.guide` | core | 2 | [reference](guide.md) |
 | `torchsky.log_lambda` | core | 3 | [reference](log-lambda.md) |
 | `torchsky.map` | core | 41 | [reference](map.md) |
 | `torchsky.quality` | core | 10 | [reference](quality.md) |
 | `torchsky.redshift` | core | 28 | [reference](redshift.md) |
+| `torchsky.redshift_scan` | core | 7 | [reference](redshift-scan.md) |
 | `torchsky.spectral` | core | 14 | [reference](spectral.md) |
+| `torchsky.spectral_batch` | core | 3 | [reference](spectral-batch.md) |
+| `torchsky.spectral_fit` | core | 11 | [reference](spectral-fit.md) |
+| `torchsky.spectral_hermite` | core | 5 | [reference](spectral-hermite.md) |
+| `torchsky.spectral_measure` | core | 9 | [reference](spectral-measure.md) |
+| `torchsky.spectral_operator` | core | 16 | [reference](spectral-operator.md) |
+| `torchsky.spectral_response` | core | 6 | [reference](spectral-response.md) |
+| `torchsky.spectral_survey` | core | 12 | [reference](spectral-survey.md) |
 | `torchsky.spectrophotometry` | core | 13 | [reference](spectrophotometry.md) |
 | `torchsky.sphere` | core | 134 | [reference](sphere.md) |
 | `torchsky.transforms` | core | 20 | [reference](transforms.md) |
 | `torchsky.wcs` | core | 147 | [reference](wcs.md) |
 | `torchsky.encoders` | experimental | 8 | [reference](encoders.md) |
+| `torchsky.experimental` | experimental | 4 | [reference](experimental.md) |
 | `torchsky.field` | experimental | 53 | [reference](field.md) |
 | `torchsky.filter_profiles` | experimental | 6 | [reference](filter-profiles.md) |
 | `torchsky.instrument` | experimental | 11 | [reference](instrument.md) |
 | `torchsky.map.evidence` | experimental | 1 | [reference](map-evidence.md) |
-| `torchsky.map.exposure_fit` | experimental | 9 | [reference](map-exposure-fit.md) |
+| `torchsky.map.exposure_fit` | experimental | 11 | [reference](map-exposure-fit.md) |
 | `torchsky.map.field.chromatic` | experimental | 4 | [reference](map-field-chromatic.md) |
 | `torchsky.map.field.gaussian` | experimental | 1 | [reference](map-field-gaussian.md) |
 | `torchsky.map.field.shared_nuisance_likelihood` | experimental | 1 | [reference](map-field-shared-nuisance-likelihood.md) |
 | `torchsky.map.field.source_quadrature` | experimental | 3 | [reference](map-field-source-quadrature.md) |
 | `torchsky.map.field.source_quadrature_read` | experimental | 2 | [reference](map-field-source-quadrature-read.md) |
 | `torchsky.map.likelihood` | experimental | 4 | [reference](map-likelihood.md) |
-| `torchsky.map.operators.continuous_response` | experimental | 3 | [reference](map-operators-continuous-response.md) |
-| `torchsky.map.operators.detector_response` | experimental | 4 | [reference](map-operators-detector-response.md) |
-| `torchsky.map.operators.epsf` | experimental | 6 | [reference](map-operators-epsf.md) |
+| `torchsky.map.operators.affine_psf` | experimental | 3 | [reference](map-operators-affine-psf.md) |
+| `torchsky.map.operators.brighter_fatter` | experimental | 3 | [reference](map-operators-brighter-fatter.md) |
+| `torchsky.map.operators.charge_transfer` | experimental | 3 | [reference](map-operators-charge-transfer.md) |
+| `torchsky.map.operators.continuous_response` | experimental | 4 | [reference](map-operators-continuous-response.md) |
+| `torchsky.map.operators.detector_response` | experimental | 5 | [reference](map-operators-detector-response.md) |
+| `torchsky.map.operators.empirical_psf` | experimental | 1 | [reference](map-operators-empirical-psf.md) |
+| `torchsky.map.operators.epsf` | experimental | 11 | [reference](map-operators-epsf.md) |
 | `torchsky.map.operators.lensing` | experimental | 5 | [reference](map-operators-lensing.md) |
-| `torchsky.map.operators.nuisance` | experimental | 2 | [reference](map-operators-nuisance.md) |
+| `torchsky.map.operators.nuisance` | experimental | 4 | [reference](map-operators-nuisance.md) |
 | `torchsky.map.operators.pixel_calibration` | experimental | 1 | [reference](map-operators-pixel-calibration.md) |
+| `torchsky.map.operators.psf_optical` | experimental | 2 | [reference](map-operators-psf-optical.md) |
+| `torchsky.map.operators.waveoptics` | experimental | 3 | [reference](map-operators-waveoptics.md) |
 | `torchsky.map.query` | experimental | 2 | [reference](map-query.md) |
 | `torchsky.map.solvers` | experimental | 18 | [reference](map-solvers.md) |
+| `torchsky.psf` | experimental | 8 | [reference](psf.md) |
 | `torchsky.scene` | experimental | 38 | [reference](scene.md) |
 | `torchsky.viz` | experimental | 10 | [reference](viz.md) |
 
@@ -74,7 +92,13 @@ reference pages carry the contracts.
 |---|---|---|
 | `torchsky.sphere.compat` | compatibility | [reference](sphere-compat.md) |
 | `torchsky.sphere.healpix` | core | [reference](sphere-healpix.md) |
+| `torchsky.map.operators.background` | experimental | [reference](map-operators-background.md) |
+| `torchsky.map.operators.stellar_photometry` | experimental | [reference](map-operators-stellar-photometry.md) |
 | `torchsky.map.operators.noise` | experimental | [reference](map-operators-noise.md) |
+| `torchsky.experimental.exposure_fit` | experimental | [reference](experimental-exposure-fit.md) |
+| `torchsky.experimental.record` | experimental | [reference](experimental-record.md) |
+| `torchsky.experimental.render` | experimental | [reference](experimental-render.md) |
+| `torchsky.experimental.scene_fit` | experimental | [reference](experimental-scene-fit.md) |
 
 Every public name in these namespaces is listed exactly once. The
 `api-manifest.json` artifact is the frozen name-level contract checked in CI.

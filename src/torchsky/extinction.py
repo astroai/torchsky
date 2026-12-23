@@ -18,7 +18,7 @@ extrapolating.
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, overload
 
 import torch
 from torch import Tensor
@@ -192,35 +192,50 @@ def _f99_kknots(r_v: Tensor) -> Tensor:
     return torch.cat([k0, k1, k2, k3, k4, k5, k6, _f99_uv_k(x_uv, rv)], dim=-1)
 
 
-@lru_cache(maxsize=8)
-def _f99_spline_matrix(device: torch.device, dtype: torch.dtype) -> Tensor:
-    """7×7 natural-cubic system for the F99 knots (``m0 = m8 = 0``).
-
-    Cached because the knot abscissae are constants; callers solve against it
-    instead of forming an explicit inverse.
-    """
-    with torch.inference_mode(False):
-        return _f99_spline_matrix_build(device, dtype)
-
-
-def _f99_spline_matrix_build(device: torch.device, dtype: torch.dtype) -> Tensor:
-    xk = torch.tensor(_F99_XKNOTS, device=device, dtype=dtype)
-    h = xk[1:] - xk[:-1]
-    matrix = torch.zeros((7, 7), device=device, dtype=dtype)
+def _f99_spline_rows() -> tuple[tuple[float, ...], ...]:
+    """Rows of the 7×7 natural-cubic system for the F99 knots (``m0 = m8 = 0``)."""
+    xk = [float(x) for x in _F99_XKNOTS]
+    h = [b - a for a, b in zip(xk[:-1], xk[1:])]
+    rows = [[0.0] * 7 for _ in range(7)]
     for row, i in enumerate(range(1, 8)):
-        matrix[row, row] = (h[i - 1] + h[i]) / 3.0
+        rows[row][row] = (h[i - 1] + h[i]) / 3.0
         if row > 0:
-            matrix[row, row - 1] = h[i - 1] / 6.0
+            rows[row][row - 1] = h[i - 1] / 6.0
         if row < 6:
-            matrix[row, row + 1] = h[i] / 6.0
-    return matrix
+            rows[row][row + 1] = h[i] / 6.0
+    return tuple(tuple(r) for r in rows)
 
 
-def _natural_cubic_eval(x: Tensor, y_knots: Tensor) -> Tensor:
-    """Evaluate the F99 natural cubic spline at inverse-micron ``x``."""
+#: The F99 spline system as Python floats. Callers make a tensor per call, as for
+#: the knots: a tensor cached from a first call inside a ``torch.func`` transform
+#: would belong to that transform's level and fail every later call.
+_F99_SPLINE_ROWS = _f99_spline_rows()
+
+
+@overload
+def _natural_cubic_eval(
+    x: Tensor, y_knots: Tensor, derivatives: Literal[False] = False
+) -> Tensor: ...
+
+
+@overload
+def _natural_cubic_eval(
+    x: Tensor, y_knots: Tensor, derivatives: Literal[True]
+) -> tuple[Tensor, Tensor, Tensor]: ...
+
+
+def _natural_cubic_eval(
+    x: Tensor, y_knots: Tensor, derivatives: bool = False
+) -> Tensor | tuple[Tensor, Tensor, Tensor]:
+    """Evaluate the F99 natural cubic spline at inverse-micron ``x`` ``[N]``.
+
+    ``y_knots`` is ``[N, 9]``, one curve per point, or ``[1, 9]``, one curve
+    for every point (one ``R_V``), whose knot system is solved once. With
+    ``derivatives``, the spline and its first two derivatives in ``x``.
+    """
     xk = torch.tensor(_F99_XKNOTS, device=x.device, dtype=x.dtype)
     h = xk[1:] - xk[:-1]
-    matrix = _f99_spline_matrix(x.device, x.dtype)
+    matrix = torch.tensor(_F99_SPLINE_ROWS, device=x.device, dtype=x.dtype)
     rhs = (y_knots[..., 2:] - y_knots[..., 1:-1]) / h[1:] - (
         y_knots[..., 1:-1] - y_knots[..., :-2]
     ) / h[:-1]
@@ -229,50 +244,128 @@ def _natural_cubic_eval(x: Tensor, y_knots: Tensor) -> Tensor:
     m = torch.cat([zeros, m_int, zeros], dim=-1)
     idx = torch.searchsorted(xk, x, right=True).clamp(1, 8)
     i = idx - 1
-    batch_idx = torch.arange(x.shape[0], device=x.device)
+    if y_knots.shape[0] == 1:
+        batch_idx = torch.zeros_like(i)
+    else:
+        batch_idx = torch.arange(x.shape[0], device=x.device)
     hi = h[i]
     t = x - xk[i]
     yi = y_knots[batch_idx, i]
     yip = y_knots[batch_idx, i + 1]
     mi = m[batch_idx, i]
     mip = m[batch_idx, i + 1]
-    return (
-        mi * (hi - t).pow(3) / (6.0 * hi)
-        + mip * t.pow(3) / (6.0 * hi)
-        + (yi / hi - mi * hi / 6.0) * (hi - t)
-        + (yip / hi - mip * hi / 6.0) * t
-    )
+    a = yi / hi - mi * hi / 6.0
+    b = yip / hi - mip * hi / 6.0
+    value = mi * (hi - t).pow(3) / (6.0 * hi) + mip * t.pow(3) / (6.0 * hi)
+    value = value + a * (hi - t) + b * t
+    if not derivatives:
+        return value
+    first = (mip * t.square() - mi * (hi - t).square()) / (2.0 * hi) + b - a
+    second = (mi * (hi - t) + mip * t) / hi
+    return value, first, second
 
 
-def _f99_uv_k(x: Tensor, r_v: Tensor) -> Tensor:
+@overload
+def _f99_uv_k(
+    x: Tensor, r_v: Tensor, derivatives: Literal[False] = False
+) -> Tensor: ...
+
+
+@overload
+def _f99_uv_k(
+    x: Tensor, r_v: Tensor, derivatives: Literal[True]
+) -> tuple[Tensor, Tensor, Tensor]: ...
+
+
+def _f99_uv_k(
+    x: Tensor, r_v: Tensor, derivatives: bool = False
+) -> Tensor | tuple[Tensor, Tensor, Tensor]:
+    """F99's ultraviolet ``E(λ−V)/E(B−V)`` (FM90 with F99's ``c₁``, ``c₂``)
+    at inverse-micron ``x``; with ``derivatives``, also its first two
+    derivatives in ``x``."""
     c2 = -0.824 + 4.717 / r_v
     c1 = 2.030 - 3.007 * c2
     x2 = x * x
     y = x2 - (_F99_X0 * _F99_X0)
-    d = x2 / (y * y + x2 * (_F99_GAMMA * _F99_GAMMA))
+    q = y * y + x2 * (_F99_GAMMA * _F99_GAMMA)
+    d = x2 / q
     k = c1 + c2 * x + _F99_C3 * d
+    far = x >= _F99_C5
     y_fuv = x - _F99_C5
     k = k + torch.where(
-        x >= _F99_C5,
+        far,
         _F99_C4 * (0.5392 * y_fuv.pow(2) + 0.05644 * y_fuv.pow(3)),
         torch.zeros_like(x),
     )
-    return k
+    if not derivatives:
+        return k
+    # The Drude term x²/q: q′ = 4xy + 2xγ², q″ = 12x² − 4x₀² + 2γ².
+    q1 = 4.0 * x * y + 2.0 * x * (_F99_GAMMA * _F99_GAMMA)
+    q2 = 12.0 * x2 - 4.0 * (_F99_X0 * _F99_X0) + 2.0 * (_F99_GAMMA * _F99_GAMMA)
+    d1 = (2.0 * x - d * q1) / q
+    d2 = (2.0 - 2.0 * d1 * q1 - d * q2) / q
+    k1 = c2 + _F99_C3 * d1
+    k2 = _F99_C3 * d2
+    k1 = k1 + torch.where(
+        far,
+        _F99_C4 * (2.0 * 0.5392 * y_fuv + 3.0 * 0.05644 * y_fuv.square()),
+        torch.zeros_like(x),
+    )
+    k2 = k2 + torch.where(
+        far, _F99_C4 * (2.0 * 0.5392 + 6.0 * 0.05644 * y_fuv), torch.zeros_like(x)
+    )
+    return k, k1, k2
 
 
 def f99_a_lambda(wave_angstrom: Tensor, a_v: Tensor, r_v: Tensor) -> Tensor:
-    """Fitzpatrick (1999) ``A(λ)``; wavelengths in Angstrom."""
+    """Fitzpatrick (1999) ``A(λ)``; wavelengths in Angstrom.
+
+    A single ``R_V`` (``r_v.numel() == 1``) gives one curve, whose knots and
+    spline system are formed once for every wavelength.
+    """
     x = 10000.0 / wave_angstrom.clamp_min(1e-6)
     x_b, a_b, r_b = torch.broadcast_tensors(x, a_v, r_v)
     x_flat = x_b.reshape(-1)
     a_flat = a_b.reshape(-1)
     r_flat = r_b.reshape(-1)
+    if r_v.numel() == 1 and r_flat.numel() > 1:
+        r_flat = r_v.reshape(1)
     k_knots = _f99_kknots(r_flat)
     k_opt = _natural_cubic_eval(x_flat, k_knots)
     a_opt = (a_flat / r_flat) * (k_opt + r_flat)
     a_uv = a_flat * (1.0 + _f99_uv_k(x_flat, r_flat) / r_flat)
     out = torch.where(x_flat < _F99_UV_JOIN, a_opt, a_uv)
     return out.reshape(x_b.shape)
+
+
+def f99_k_derivatives(
+    wave_angstrom: Tensor, r_v: Tensor
+) -> tuple[Tensor, Tensor, Tensor]:
+    """Fitzpatrick (1999) ``k(λ) = A(λ)/E(B−V)`` and its first two
+    derivatives in ``ln λ``; wavelengths in Angstrom.
+
+    ``A(λ) = E(B−V) k(λ)``, as :func:`f99_a_lambda` with ``A_V = R_V E``. The
+    derivatives are exact within each piece of the curve (the optical
+    spline's intervals, the ultraviolet's two forms), which is what a shift
+    of a spectrum in ``ln λ`` (a redshift) needs at second order without
+    differentiating through the evaluation. A single ``R_V`` gives one
+    curve, whose knots and spline system are formed once.
+    """
+    x = 10000.0 / wave_angstrom.clamp_min(1e-6)
+    x_b, r_b = torch.broadcast_tensors(x, r_v)
+    x_flat = x_b.reshape(-1)
+    r_flat = r_b.reshape(-1)
+    if r_v.numel() == 1 and r_flat.numel() > 1:
+        r_flat = r_v.reshape(1)
+    opt = _natural_cubic_eval(x_flat, _f99_kknots(r_flat), derivatives=True)
+    uv = _f99_uv_k(x_flat, r_flat, derivatives=True)
+    optical = x_flat < _F99_UV_JOIN
+    k, kx, kxx = (torch.where(optical, a, b) for a, b in zip(opt, uv, strict=True))
+    # x = 10⁴/λ: d/d ln λ = −x d/dx.
+    first = -x_flat * kx
+    second = x_flat * kx + x_flat.square() * kxx
+    shape = x_b.shape
+    return (k + r_flat).reshape(shape), first.reshape(shape), second.reshape(shape)
 
 
 def _check_range(
@@ -1052,6 +1145,7 @@ __all__ = [
     "ccm89_ab",
     "f19_a_lambda",
     "f99_a_lambda",
+    "f99_k_derivatives",
     "fitzpatrick99",
     "g23_a_lambda",
     "gcc09_a_lambda",

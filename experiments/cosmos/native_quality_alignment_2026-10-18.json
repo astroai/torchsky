@@ -1,0 +1,3546 @@
+{
+  "recorded_at_utc": "2026-10-18T15:51:51.740336+00:00",
+  "session_id": "mo2vh35z",
+  "session_state_verified": "Completed",
+  "completion_marker_verified": true,
+  "completion_utc": "2026-10-18T15:48:47Z",
+  "submission": {
+    "created_at_utc": "2026-10-18T15:48:06.524133+00:00",
+    "purpose": "Pixelwise SCI/ERR/VAR nonfinite and invalid-value versus source-width DQ contingencies; no fit or training-readiness claim.",
+    "run_name": "cosmos-quality-alignment-20261018154806",
+    "output_directory": "/arc/projects/ots/torchsky-runs/cosmos-quality-alignment-20261018154806",
+    "resources": {
+      "cpu": 2,
+      "memory_gb": 8,
+      "gpu": 0
+    },
+    "image": "images.canfar.net/astroai/base:latest",
+    "registry_image_id_observed": "60019005feea",
+    "argv": [
+      "/Users/fabbros/cadcenv/bin/canfar",
+      "create",
+      "headless",
+      "images.canfar.net/astroai/base:latest",
+      "--name",
+      "cosmos-quality-alignment-20261018154806",
+      "--cpu",
+      "2",
+      "--memory",
+      "8",
+      "--env",
+      "PYTHONNOUSERSITE=1",
+      "--",
+      "/bin/bash",
+      "/arc/projects/ots/torchsky-runs/cosmos-quality-alignment-20261018/run_quality_alignment.sh",
+      "/arc/projects/ots/torchsky-runs/cosmos-quality-alignment-20261018154806"
+    ],
+    "frozen_files": {
+      "alignment-input.tgz": "9bee5eb6f90962c5046d9407682fc76d74168ac66ce5cfdabc14fec819ad1c2b",
+      "run_quality_alignment.sh": "7fac600b6de33fc7847a0ebafc542579bf343ef5e4779b8005d3cdfa10d42a32",
+      "quality_alignment.py": "7fe82bc2f50aa5663c096d1e9fe6f35f75945229e8a56ffd22f80b090ba844f1",
+      "pixi.toml": "43bae0db0b17c52a1bcf28e79d6f558078115083ac24704f9a65cba1c6a81874",
+      "pixi.lock": "de52b57d961887a2818115a4db96ec19b67d7c84be0da1f6dda826447bce9a87",
+      "native_transfer_manifest.json": "233bbf4c40f0f31b0ebd40699f56cc77799919c76acc04c6264551de8cdf80c0"
+    },
+    "training_ready": false,
+    "returncode": 0,
+    "stdout": "@canfar\nSuccessfully created session 'cosmos-quality-alignment-20261018154806' (ID: mo2vh35z)\n",
+    "stderr": ""
+  },
+  "total_science_pixel_locations": 20971520,
+  "summary": [
+    {
+      "name": "jdxf52o3q_flc.fits",
+      "extver": 1,
+      "pixels": 8388608,
+      "nonzero_dq": 867252,
+      "condition_counts": {
+        "err_nonfinite": 0,
+        "err_nonpositive_finite": 0,
+        "sci_nonfinite": 0
+      }
+    },
+    {
+      "name": "jdxf52o3q_flc.fits",
+      "extver": 2,
+      "pixels": 8388608,
+      "nonzero_dq": 858487,
+      "condition_counts": {
+        "err_nonfinite": 0,
+        "err_nonpositive_finite": 0,
+        "sci_nonfinite": 0
+      }
+    },
+    {
+      "name": "jw02514159001_03201_00002_nrcb1_cal.fits",
+      "extver": 1,
+      "pixels": 4194304,
+      "nonzero_dq": 303419,
+      "condition_counts": {
+        "err_nonfinite": 44347,
+        "err_nonpositive_finite": 0,
+        "sci_nonfinite": 44347,
+        "var_flat_negative_finite": 0,
+        "var_flat_nonfinite": 44347,
+        "var_poisson_negative_finite": 0,
+        "var_poisson_nonfinite": 44347,
+        "var_rnoise_negative_finite": 0,
+        "var_rnoise_nonfinite": 44347
+      }
+    }
+  ],
+  "audit": {
+    "audit_kind": "streaming pixelwise detector quality-mask and DQ alignment inventory",
+    "complete": true,
+    "environment": {
+      "bootstrap_sha256": "7fac600b6de33fc7847a0ebafc542579bf343ef5e4779b8005d3cdfa10d42a32",
+      "canfar_image_digest": null,
+      "cuda_available": false,
+      "input_bundle_sha256": "9bee5eb6f90962c5046d9407682fc76d74168ac66ce5cfdabc14fec819ad1c2b",
+      "pixi_prefix": "/scratch/src/cosmos-quality-alignment-20261018/.pixi/envs/default",
+      "pixi_version": "pixi 0.81.0",
+      "platform": "Linux-5.14.0-611.54.3.el9_7.x86_64-x86_64-with-glibc2.41",
+      "python": "3.13.14 | packaged by conda-forge | (main, Jun 12 2026, 09:50:25) [GCC 14.3.0]",
+      "python_executable": "/scratch/src/cosmos-quality-alignment-20261018/.pixi/envs/default/bin/python",
+      "torch_cuda_version": null,
+      "torch_version": "2.13.0",
+      "torchfits_import_path": "/scratch/src/cosmos-quality-alignment-20261018/.pixi/envs/default/lib/python3.13/site-packages/torchfits/__init__.py",
+      "torchfits_version": "1.0.0"
+    },
+    "files": [
+      {
+        "bytes": 168217920,
+        "expected_sha256": "5626479a26b03af878e939c511e07953fd3519c94cf52eabb8b92b32f8484311",
+        "groups": [
+          {
+            "complete": true,
+            "dq_flags": {
+              "bit_width": 16,
+              "compared_flags": [
+                "any_nonzero",
+                "bit_0",
+                "bit_1",
+                "bit_2",
+                "bit_3",
+                "bit_4",
+                "bit_5",
+                "bit_6",
+                "bit_7",
+                "bit_8",
+                "bit_9",
+                "bit_10",
+                "bit_11",
+                "bit_12",
+                "bit_13",
+                "bit_14",
+                "bit_15"
+              ],
+              "condition_contingencies": {
+                "err_nonfinite": {
+                  "any_nonzero": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 867252,
+                    "neither": 7521356,
+                    "xor": 867252
+                  },
+                  "bit_0": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_1": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_10": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 142256,
+                    "neither": 8246352,
+                    "xor": 142256
+                  },
+                  "bit_11": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_12": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 355698,
+                    "neither": 8032910,
+                    "xor": 355698
+                  },
+                  "bit_13": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_14": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_15": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_2": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 525,
+                    "neither": 8388083,
+                    "xor": 525
+                  },
+                  "bit_3": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_4": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 158992,
+                    "neither": 8229616,
+                    "xor": 158992
+                  },
+                  "bit_5": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 18899,
+                    "neither": 8369709,
+                    "xor": 18899
+                  },
+                  "bit_6": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 204307,
+                    "neither": 8184301,
+                    "xor": 204307
+                  },
+                  "bit_7": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 104541,
+                    "neither": 8284067,
+                    "xor": 104541
+                  },
+                  "bit_8": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 304,
+                    "neither": 8388304,
+                    "xor": 304
+                  },
+                  "bit_9": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 4212,
+                    "neither": 8384396,
+                    "xor": 4212
+                  }
+                },
+                "err_nonpositive_finite": {
+                  "any_nonzero": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 867252,
+                    "neither": 7521356,
+                    "xor": 867252
+                  },
+                  "bit_0": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_1": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_10": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 142256,
+                    "neither": 8246352,
+                    "xor": 142256
+                  },
+                  "bit_11": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_12": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 355698,
+                    "neither": 8032910,
+                    "xor": 355698
+                  },
+                  "bit_13": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_14": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_15": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_2": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 525,
+                    "neither": 8388083,
+                    "xor": 525
+                  },
+                  "bit_3": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_4": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 158992,
+                    "neither": 8229616,
+                    "xor": 158992
+                  },
+                  "bit_5": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 18899,
+                    "neither": 8369709,
+                    "xor": 18899
+                  },
+                  "bit_6": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 204307,
+                    "neither": 8184301,
+                    "xor": 204307
+                  },
+                  "bit_7": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 104541,
+                    "neither": 8284067,
+                    "xor": 104541
+                  },
+                  "bit_8": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 304,
+                    "neither": 8388304,
+                    "xor": 304
+                  },
+                  "bit_9": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 4212,
+                    "neither": 8384396,
+                    "xor": 4212
+                  }
+                },
+                "sci_nonfinite": {
+                  "any_nonzero": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 867252,
+                    "neither": 7521356,
+                    "xor": 867252
+                  },
+                  "bit_0": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_1": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_10": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 142256,
+                    "neither": 8246352,
+                    "xor": 142256
+                  },
+                  "bit_11": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_12": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 355698,
+                    "neither": 8032910,
+                    "xor": 355698
+                  },
+                  "bit_13": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_14": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_15": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_2": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 525,
+                    "neither": 8388083,
+                    "xor": 525
+                  },
+                  "bit_3": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_4": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 158992,
+                    "neither": 8229616,
+                    "xor": 158992
+                  },
+                  "bit_5": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 18899,
+                    "neither": 8369709,
+                    "xor": 18899
+                  },
+                  "bit_6": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 204307,
+                    "neither": 8184301,
+                    "xor": 204307
+                  },
+                  "bit_7": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 104541,
+                    "neither": 8284067,
+                    "xor": 104541
+                  },
+                  "bit_8": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 304,
+                    "neither": 8388304,
+                    "xor": 304
+                  },
+                  "bit_9": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 4212,
+                    "neither": 8384396,
+                    "xor": 4212
+                  }
+                }
+              },
+              "count": 8388608,
+              "flag_domain": "Torchfits-decoded integer pixels masked to source BITPIX width",
+              "nonzero": 867252,
+              "set_bit_counts": {
+                "0": 0,
+                "1": 0,
+                "10": 142256,
+                "11": 0,
+                "12": 355698,
+                "13": 0,
+                "14": 0,
+                "15": 0,
+                "2": 525,
+                "3": 0,
+                "4": 158992,
+                "5": 18899,
+                "6": 204307,
+                "7": 104541,
+                "8": 304,
+                "9": 4212
+              },
+              "source_bitpix": 16,
+              "zero": 7521356
+            },
+            "joint_quality_mask_counts": {
+              "condition_order": [
+                "sci_nonfinite",
+                "err_nonfinite",
+                "err_nonpositive_finite"
+              ],
+              "patterns": [
+                {
+                  "conditions_present": [],
+                  "count": 8388608
+                }
+              ]
+            },
+            "planes": {
+              "DQ": {
+                "bscale": 1.0,
+                "bunit": "UNITLESS",
+                "bzero": 0.0,
+                "extname": "DQ",
+                "extver": 1,
+                "hdu": 3,
+                "reader_dtype": "torch.int16",
+                "shape_yx": [
+                  2048,
+                  4096
+                ],
+                "source_bitpix": 16
+              },
+              "ERR": {
+                "bscale": 1.0,
+                "bunit": "ELECTRONS",
+                "bzero": 0.0,
+                "extname": "ERR",
+                "extver": 1,
+                "hdu": 2,
+                "reader_dtype": "torch.float32",
+                "shape_yx": [
+                  2048,
+                  4096
+                ],
+                "source_bitpix": -32,
+                "value_stats": {
+                  "count": 8388608,
+                  "finite": 8388608,
+                  "maximum_finite": 18992.70703125,
+                  "minimum_finite": 4.605942249298096,
+                  "nan": 0,
+                  "negative_finite": 0,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              },
+              "SCI": {
+                "bscale": 1.0,
+                "bunit": "ELECTRONS",
+                "bzero": 0.0,
+                "extname": "SCI",
+                "extver": 1,
+                "hdu": 1,
+                "reader_dtype": "torch.float32",
+                "shape_yx": [
+                  2048,
+                  4096
+                ],
+                "source_bitpix": -32,
+                "value_stats": {
+                  "count": 8388608,
+                  "finite": 8388608,
+                  "maximum_finite": 92673.8984375,
+                  "minimum_finite": -18282.78125,
+                  "nan": 0,
+                  "negative_finite": 148984,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              }
+            },
+            "quality_condition_counts": {
+              "err_nonfinite": 0,
+              "err_nonpositive_finite": 0,
+              "sci_nonfinite": 0
+            },
+            "rows_scanned": 2048,
+            "rows_total": 2048,
+            "sci_extver": 1,
+            "shape_yx": [
+              2048,
+              4096
+            ]
+          },
+          {
+            "complete": true,
+            "dq_flags": {
+              "bit_width": 16,
+              "compared_flags": [
+                "any_nonzero",
+                "bit_0",
+                "bit_1",
+                "bit_2",
+                "bit_3",
+                "bit_4",
+                "bit_5",
+                "bit_6",
+                "bit_7",
+                "bit_8",
+                "bit_9",
+                "bit_10",
+                "bit_11",
+                "bit_12",
+                "bit_13",
+                "bit_14",
+                "bit_15"
+              ],
+              "condition_contingencies": {
+                "err_nonfinite": {
+                  "any_nonzero": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 858487,
+                    "neither": 7530121,
+                    "xor": 858487
+                  },
+                  "bit_0": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_1": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_10": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 136325,
+                    "neither": 8252283,
+                    "xor": 136325
+                  },
+                  "bit_11": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_12": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 348763,
+                    "neither": 8039845,
+                    "xor": 348763
+                  },
+                  "bit_13": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_14": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_15": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_2": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 5149,
+                    "neither": 8383459,
+                    "xor": 5149
+                  },
+                  "bit_3": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_4": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 158534,
+                    "neither": 8230074,
+                    "xor": 158534
+                  },
+                  "bit_5": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 19975,
+                    "neither": 8368633,
+                    "xor": 19975
+                  },
+                  "bit_6": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 206238,
+                    "neither": 8182370,
+                    "xor": 206238
+                  },
+                  "bit_7": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 103821,
+                    "neither": 8284787,
+                    "xor": 103821
+                  },
+                  "bit_8": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 139,
+                    "neither": 8388469,
+                    "xor": 139
+                  },
+                  "bit_9": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 4178,
+                    "neither": 8384430,
+                    "xor": 4178
+                  }
+                },
+                "err_nonpositive_finite": {
+                  "any_nonzero": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 858487,
+                    "neither": 7530121,
+                    "xor": 858487
+                  },
+                  "bit_0": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_1": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_10": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 136325,
+                    "neither": 8252283,
+                    "xor": 136325
+                  },
+                  "bit_11": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_12": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 348763,
+                    "neither": 8039845,
+                    "xor": 348763
+                  },
+                  "bit_13": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_14": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_15": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_2": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 5149,
+                    "neither": 8383459,
+                    "xor": 5149
+                  },
+                  "bit_3": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_4": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 158534,
+                    "neither": 8230074,
+                    "xor": 158534
+                  },
+                  "bit_5": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 19975,
+                    "neither": 8368633,
+                    "xor": 19975
+                  },
+                  "bit_6": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 206238,
+                    "neither": 8182370,
+                    "xor": 206238
+                  },
+                  "bit_7": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 103821,
+                    "neither": 8284787,
+                    "xor": 103821
+                  },
+                  "bit_8": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 139,
+                    "neither": 8388469,
+                    "xor": 139
+                  },
+                  "bit_9": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 4178,
+                    "neither": 8384430,
+                    "xor": 4178
+                  }
+                },
+                "sci_nonfinite": {
+                  "any_nonzero": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 858487,
+                    "neither": 7530121,
+                    "xor": 858487
+                  },
+                  "bit_0": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_1": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_10": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 136325,
+                    "neither": 8252283,
+                    "xor": 136325
+                  },
+                  "bit_11": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_12": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 348763,
+                    "neither": 8039845,
+                    "xor": 348763
+                  },
+                  "bit_13": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_14": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_15": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_2": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 5149,
+                    "neither": 8383459,
+                    "xor": 5149
+                  },
+                  "bit_3": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 8388608,
+                    "xor": 0
+                  },
+                  "bit_4": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 158534,
+                    "neither": 8230074,
+                    "xor": 158534
+                  },
+                  "bit_5": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 19975,
+                    "neither": 8368633,
+                    "xor": 19975
+                  },
+                  "bit_6": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 206238,
+                    "neither": 8182370,
+                    "xor": 206238
+                  },
+                  "bit_7": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 103821,
+                    "neither": 8284787,
+                    "xor": 103821
+                  },
+                  "bit_8": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 139,
+                    "neither": 8388469,
+                    "xor": 139
+                  },
+                  "bit_9": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 4178,
+                    "neither": 8384430,
+                    "xor": 4178
+                  }
+                }
+              },
+              "count": 8388608,
+              "flag_domain": "Torchfits-decoded integer pixels masked to source BITPIX width",
+              "nonzero": 858487,
+              "set_bit_counts": {
+                "0": 0,
+                "1": 0,
+                "10": 136325,
+                "11": 0,
+                "12": 348763,
+                "13": 0,
+                "14": 0,
+                "15": 0,
+                "2": 5149,
+                "3": 0,
+                "4": 158534,
+                "5": 19975,
+                "6": 206238,
+                "7": 103821,
+                "8": 139,
+                "9": 4178
+              },
+              "source_bitpix": 16,
+              "zero": 7530121
+            },
+            "joint_quality_mask_counts": {
+              "condition_order": [
+                "sci_nonfinite",
+                "err_nonfinite",
+                "err_nonpositive_finite"
+              ],
+              "patterns": [
+                {
+                  "conditions_present": [],
+                  "count": 8388608
+                }
+              ]
+            },
+            "planes": {
+              "DQ": {
+                "bscale": 1.0,
+                "bunit": "UNITLESS",
+                "bzero": 0.0,
+                "extname": "DQ",
+                "extver": 2,
+                "hdu": 6,
+                "reader_dtype": "torch.int16",
+                "shape_yx": [
+                  2048,
+                  4096
+                ],
+                "source_bitpix": 16
+              },
+              "ERR": {
+                "bscale": 1.0,
+                "bunit": "ELECTRONS",
+                "bzero": 0.0,
+                "extname": "ERR",
+                "extver": 2,
+                "hdu": 5,
+                "reader_dtype": "torch.float32",
+                "shape_yx": [
+                  2048,
+                  4096
+                ],
+                "source_bitpix": -32,
+                "value_stats": {
+                  "count": 8388608,
+                  "finite": 8388608,
+                  "maximum_finite": 17464.361328125,
+                  "minimum_finite": 4.1340861320495605,
+                  "nan": 0,
+                  "negative_finite": 0,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              },
+              "SCI": {
+                "bscale": 1.0,
+                "bunit": "ELECTRONS",
+                "bzero": 0.0,
+                "extname": "SCI",
+                "extver": 2,
+                "hdu": 4,
+                "reader_dtype": "torch.float32",
+                "shape_yx": [
+                  2048,
+                  4096
+                ],
+                "source_bitpix": -32,
+                "value_stats": {
+                  "count": 8388608,
+                  "finite": 8388608,
+                  "maximum_finite": 86829.75,
+                  "minimum_finite": -17980.4140625,
+                  "nan": 0,
+                  "negative_finite": 148585,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              }
+            },
+            "quality_condition_counts": {
+              "err_nonfinite": 0,
+              "err_nonpositive_finite": 0,
+              "sci_nonfinite": 0
+            },
+            "rows_scanned": 2048,
+            "rows_total": 2048,
+            "sci_extver": 2,
+            "shape_yx": [
+              2048,
+              4096
+            ]
+          }
+        ],
+        "name": "jdxf52o3q_flc.fits",
+        "path": "/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jdxf52o3q_flc.fits",
+        "sha256": "5626479a26b03af878e939c511e07953fd3519c94cf52eabb8b92b32f8484311"
+      },
+      {
+        "bytes": 117576000,
+        "expected_sha256": "22c44845cd6d9e837e5b15907571663fe8a031da5e33e1461a9d4a25be8075f4",
+        "groups": [
+          {
+            "complete": true,
+            "dq_flags": {
+              "bit_width": 32,
+              "compared_flags": [
+                "any_nonzero",
+                "bit_0",
+                "bit_1",
+                "bit_2",
+                "bit_3",
+                "bit_4",
+                "bit_5",
+                "bit_6",
+                "bit_7",
+                "bit_8",
+                "bit_9",
+                "bit_10",
+                "bit_11",
+                "bit_12",
+                "bit_13",
+                "bit_14",
+                "bit_15",
+                "bit_16",
+                "bit_17",
+                "bit_18",
+                "bit_19",
+                "bit_20",
+                "bit_21",
+                "bit_22",
+                "bit_23",
+                "bit_24",
+                "bit_25",
+                "bit_26",
+                "bit_27",
+                "bit_28",
+                "bit_29",
+                "bit_30",
+                "bit_31"
+              ],
+              "condition_contingencies": {
+                "err_nonfinite": {
+                  "any_nonzero": {
+                    "both": 44347,
+                    "condition_only": 0,
+                    "flag_only": 259072,
+                    "neither": 3890885,
+                    "xor": 259072
+                  },
+                  "bit_0": {
+                    "both": 44347,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 0
+                  },
+                  "bit_1": {
+                    "both": 457,
+                    "condition_only": 43890,
+                    "flag_only": 1035,
+                    "neither": 4148922,
+                    "xor": 44925
+                  },
+                  "bit_10": {
+                    "both": 2828,
+                    "condition_only": 41519,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 41519
+                  },
+                  "bit_11": {
+                    "both": 3146,
+                    "condition_only": 41201,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 41201
+                  },
+                  "bit_12": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_13": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_14": {
+                    "both": 4284,
+                    "condition_only": 40063,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 40063
+                  },
+                  "bit_15": {
+                    "both": 2949,
+                    "condition_only": 41398,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 41398
+                  },
+                  "bit_16": {
+                    "both": 21,
+                    "condition_only": 44326,
+                    "flag_only": 77,
+                    "neither": 4149880,
+                    "xor": 44403
+                  },
+                  "bit_17": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_18": {
+                    "both": 3673,
+                    "condition_only": 40674,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 40674
+                  },
+                  "bit_19": {
+                    "both": 32704,
+                    "condition_only": 11643,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 11643
+                  },
+                  "bit_2": {
+                    "both": 445,
+                    "condition_only": 43902,
+                    "flag_only": 257207,
+                    "neither": 3892750,
+                    "xor": 301109
+                  },
+                  "bit_20": {
+                    "both": 36392,
+                    "condition_only": 7955,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 7955
+                  },
+                  "bit_21": {
+                    "both": 32704,
+                    "condition_only": 11643,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 11643
+                  },
+                  "bit_22": {
+                    "both": 1268,
+                    "condition_only": 43079,
+                    "flag_only": 909,
+                    "neither": 4149048,
+                    "xor": 43988
+                  },
+                  "bit_23": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_24": {
+                    "both": 291,
+                    "condition_only": 44056,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44056
+                  },
+                  "bit_25": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_26": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_27": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_28": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_29": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_3": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_30": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_31": {
+                    "both": 32704,
+                    "condition_only": 11643,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 11643
+                  },
+                  "bit_4": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_5": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_6": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_7": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_8": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_9": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  }
+                },
+                "err_nonpositive_finite": {
+                  "any_nonzero": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 303419,
+                    "neither": 3890885,
+                    "xor": 303419
+                  },
+                  "bit_0": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 44347,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_1": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 1492,
+                    "neither": 4192812,
+                    "xor": 1492
+                  },
+                  "bit_10": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 2828,
+                    "neither": 4191476,
+                    "xor": 2828
+                  },
+                  "bit_11": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 3146,
+                    "neither": 4191158,
+                    "xor": 3146
+                  },
+                  "bit_12": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_13": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_14": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 4284,
+                    "neither": 4190020,
+                    "xor": 4284
+                  },
+                  "bit_15": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 2949,
+                    "neither": 4191355,
+                    "xor": 2949
+                  },
+                  "bit_16": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 98,
+                    "neither": 4194206,
+                    "xor": 98
+                  },
+                  "bit_17": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_18": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 3673,
+                    "neither": 4190631,
+                    "xor": 3673
+                  },
+                  "bit_19": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 32704,
+                    "neither": 4161600,
+                    "xor": 32704
+                  },
+                  "bit_2": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 257652,
+                    "neither": 3936652,
+                    "xor": 257652
+                  },
+                  "bit_20": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 36392,
+                    "neither": 4157912,
+                    "xor": 36392
+                  },
+                  "bit_21": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 32704,
+                    "neither": 4161600,
+                    "xor": 32704
+                  },
+                  "bit_22": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 2177,
+                    "neither": 4192127,
+                    "xor": 2177
+                  },
+                  "bit_23": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_24": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 291,
+                    "neither": 4194013,
+                    "xor": 291
+                  },
+                  "bit_25": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_26": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_27": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_28": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_29": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_3": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_30": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_31": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 32704,
+                    "neither": 4161600,
+                    "xor": 32704
+                  },
+                  "bit_4": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_5": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_6": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_7": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_8": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_9": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  }
+                },
+                "sci_nonfinite": {
+                  "any_nonzero": {
+                    "both": 44347,
+                    "condition_only": 0,
+                    "flag_only": 259072,
+                    "neither": 3890885,
+                    "xor": 259072
+                  },
+                  "bit_0": {
+                    "both": 44347,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 0
+                  },
+                  "bit_1": {
+                    "both": 457,
+                    "condition_only": 43890,
+                    "flag_only": 1035,
+                    "neither": 4148922,
+                    "xor": 44925
+                  },
+                  "bit_10": {
+                    "both": 2828,
+                    "condition_only": 41519,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 41519
+                  },
+                  "bit_11": {
+                    "both": 3146,
+                    "condition_only": 41201,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 41201
+                  },
+                  "bit_12": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_13": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_14": {
+                    "both": 4284,
+                    "condition_only": 40063,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 40063
+                  },
+                  "bit_15": {
+                    "both": 2949,
+                    "condition_only": 41398,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 41398
+                  },
+                  "bit_16": {
+                    "both": 21,
+                    "condition_only": 44326,
+                    "flag_only": 77,
+                    "neither": 4149880,
+                    "xor": 44403
+                  },
+                  "bit_17": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_18": {
+                    "both": 3673,
+                    "condition_only": 40674,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 40674
+                  },
+                  "bit_19": {
+                    "both": 32704,
+                    "condition_only": 11643,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 11643
+                  },
+                  "bit_2": {
+                    "both": 445,
+                    "condition_only": 43902,
+                    "flag_only": 257207,
+                    "neither": 3892750,
+                    "xor": 301109
+                  },
+                  "bit_20": {
+                    "both": 36392,
+                    "condition_only": 7955,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 7955
+                  },
+                  "bit_21": {
+                    "both": 32704,
+                    "condition_only": 11643,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 11643
+                  },
+                  "bit_22": {
+                    "both": 1268,
+                    "condition_only": 43079,
+                    "flag_only": 909,
+                    "neither": 4149048,
+                    "xor": 43988
+                  },
+                  "bit_23": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_24": {
+                    "both": 291,
+                    "condition_only": 44056,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44056
+                  },
+                  "bit_25": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_26": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_27": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_28": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_29": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_3": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_30": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_31": {
+                    "both": 32704,
+                    "condition_only": 11643,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 11643
+                  },
+                  "bit_4": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_5": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_6": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_7": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_8": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_9": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  }
+                },
+                "var_flat_negative_finite": {
+                  "any_nonzero": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 303419,
+                    "neither": 3890885,
+                    "xor": 303419
+                  },
+                  "bit_0": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 44347,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_1": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 1492,
+                    "neither": 4192812,
+                    "xor": 1492
+                  },
+                  "bit_10": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 2828,
+                    "neither": 4191476,
+                    "xor": 2828
+                  },
+                  "bit_11": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 3146,
+                    "neither": 4191158,
+                    "xor": 3146
+                  },
+                  "bit_12": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_13": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_14": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 4284,
+                    "neither": 4190020,
+                    "xor": 4284
+                  },
+                  "bit_15": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 2949,
+                    "neither": 4191355,
+                    "xor": 2949
+                  },
+                  "bit_16": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 98,
+                    "neither": 4194206,
+                    "xor": 98
+                  },
+                  "bit_17": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_18": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 3673,
+                    "neither": 4190631,
+                    "xor": 3673
+                  },
+                  "bit_19": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 32704,
+                    "neither": 4161600,
+                    "xor": 32704
+                  },
+                  "bit_2": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 257652,
+                    "neither": 3936652,
+                    "xor": 257652
+                  },
+                  "bit_20": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 36392,
+                    "neither": 4157912,
+                    "xor": 36392
+                  },
+                  "bit_21": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 32704,
+                    "neither": 4161600,
+                    "xor": 32704
+                  },
+                  "bit_22": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 2177,
+                    "neither": 4192127,
+                    "xor": 2177
+                  },
+                  "bit_23": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_24": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 291,
+                    "neither": 4194013,
+                    "xor": 291
+                  },
+                  "bit_25": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_26": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_27": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_28": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_29": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_3": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_30": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_31": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 32704,
+                    "neither": 4161600,
+                    "xor": 32704
+                  },
+                  "bit_4": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_5": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_6": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_7": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_8": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_9": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  }
+                },
+                "var_flat_nonfinite": {
+                  "any_nonzero": {
+                    "both": 44347,
+                    "condition_only": 0,
+                    "flag_only": 259072,
+                    "neither": 3890885,
+                    "xor": 259072
+                  },
+                  "bit_0": {
+                    "both": 44347,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 0
+                  },
+                  "bit_1": {
+                    "both": 457,
+                    "condition_only": 43890,
+                    "flag_only": 1035,
+                    "neither": 4148922,
+                    "xor": 44925
+                  },
+                  "bit_10": {
+                    "both": 2828,
+                    "condition_only": 41519,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 41519
+                  },
+                  "bit_11": {
+                    "both": 3146,
+                    "condition_only": 41201,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 41201
+                  },
+                  "bit_12": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_13": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_14": {
+                    "both": 4284,
+                    "condition_only": 40063,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 40063
+                  },
+                  "bit_15": {
+                    "both": 2949,
+                    "condition_only": 41398,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 41398
+                  },
+                  "bit_16": {
+                    "both": 21,
+                    "condition_only": 44326,
+                    "flag_only": 77,
+                    "neither": 4149880,
+                    "xor": 44403
+                  },
+                  "bit_17": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_18": {
+                    "both": 3673,
+                    "condition_only": 40674,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 40674
+                  },
+                  "bit_19": {
+                    "both": 32704,
+                    "condition_only": 11643,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 11643
+                  },
+                  "bit_2": {
+                    "both": 445,
+                    "condition_only": 43902,
+                    "flag_only": 257207,
+                    "neither": 3892750,
+                    "xor": 301109
+                  },
+                  "bit_20": {
+                    "both": 36392,
+                    "condition_only": 7955,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 7955
+                  },
+                  "bit_21": {
+                    "both": 32704,
+                    "condition_only": 11643,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 11643
+                  },
+                  "bit_22": {
+                    "both": 1268,
+                    "condition_only": 43079,
+                    "flag_only": 909,
+                    "neither": 4149048,
+                    "xor": 43988
+                  },
+                  "bit_23": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_24": {
+                    "both": 291,
+                    "condition_only": 44056,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44056
+                  },
+                  "bit_25": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_26": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_27": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_28": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_29": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_3": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_30": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_31": {
+                    "both": 32704,
+                    "condition_only": 11643,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 11643
+                  },
+                  "bit_4": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_5": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_6": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_7": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_8": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_9": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  }
+                },
+                "var_poisson_negative_finite": {
+                  "any_nonzero": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 303419,
+                    "neither": 3890885,
+                    "xor": 303419
+                  },
+                  "bit_0": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 44347,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_1": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 1492,
+                    "neither": 4192812,
+                    "xor": 1492
+                  },
+                  "bit_10": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 2828,
+                    "neither": 4191476,
+                    "xor": 2828
+                  },
+                  "bit_11": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 3146,
+                    "neither": 4191158,
+                    "xor": 3146
+                  },
+                  "bit_12": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_13": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_14": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 4284,
+                    "neither": 4190020,
+                    "xor": 4284
+                  },
+                  "bit_15": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 2949,
+                    "neither": 4191355,
+                    "xor": 2949
+                  },
+                  "bit_16": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 98,
+                    "neither": 4194206,
+                    "xor": 98
+                  },
+                  "bit_17": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_18": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 3673,
+                    "neither": 4190631,
+                    "xor": 3673
+                  },
+                  "bit_19": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 32704,
+                    "neither": 4161600,
+                    "xor": 32704
+                  },
+                  "bit_2": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 257652,
+                    "neither": 3936652,
+                    "xor": 257652
+                  },
+                  "bit_20": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 36392,
+                    "neither": 4157912,
+                    "xor": 36392
+                  },
+                  "bit_21": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 32704,
+                    "neither": 4161600,
+                    "xor": 32704
+                  },
+                  "bit_22": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 2177,
+                    "neither": 4192127,
+                    "xor": 2177
+                  },
+                  "bit_23": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_24": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 291,
+                    "neither": 4194013,
+                    "xor": 291
+                  },
+                  "bit_25": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_26": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_27": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_28": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_29": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_3": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_30": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_31": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 32704,
+                    "neither": 4161600,
+                    "xor": 32704
+                  },
+                  "bit_4": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_5": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_6": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_7": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_8": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_9": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  }
+                },
+                "var_poisson_nonfinite": {
+                  "any_nonzero": {
+                    "both": 44347,
+                    "condition_only": 0,
+                    "flag_only": 259072,
+                    "neither": 3890885,
+                    "xor": 259072
+                  },
+                  "bit_0": {
+                    "both": 44347,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 0
+                  },
+                  "bit_1": {
+                    "both": 457,
+                    "condition_only": 43890,
+                    "flag_only": 1035,
+                    "neither": 4148922,
+                    "xor": 44925
+                  },
+                  "bit_10": {
+                    "both": 2828,
+                    "condition_only": 41519,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 41519
+                  },
+                  "bit_11": {
+                    "both": 3146,
+                    "condition_only": 41201,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 41201
+                  },
+                  "bit_12": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_13": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_14": {
+                    "both": 4284,
+                    "condition_only": 40063,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 40063
+                  },
+                  "bit_15": {
+                    "both": 2949,
+                    "condition_only": 41398,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 41398
+                  },
+                  "bit_16": {
+                    "both": 21,
+                    "condition_only": 44326,
+                    "flag_only": 77,
+                    "neither": 4149880,
+                    "xor": 44403
+                  },
+                  "bit_17": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_18": {
+                    "both": 3673,
+                    "condition_only": 40674,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 40674
+                  },
+                  "bit_19": {
+                    "both": 32704,
+                    "condition_only": 11643,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 11643
+                  },
+                  "bit_2": {
+                    "both": 445,
+                    "condition_only": 43902,
+                    "flag_only": 257207,
+                    "neither": 3892750,
+                    "xor": 301109
+                  },
+                  "bit_20": {
+                    "both": 36392,
+                    "condition_only": 7955,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 7955
+                  },
+                  "bit_21": {
+                    "both": 32704,
+                    "condition_only": 11643,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 11643
+                  },
+                  "bit_22": {
+                    "both": 1268,
+                    "condition_only": 43079,
+                    "flag_only": 909,
+                    "neither": 4149048,
+                    "xor": 43988
+                  },
+                  "bit_23": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_24": {
+                    "both": 291,
+                    "condition_only": 44056,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44056
+                  },
+                  "bit_25": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_26": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_27": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_28": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_29": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_3": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_30": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_31": {
+                    "both": 32704,
+                    "condition_only": 11643,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 11643
+                  },
+                  "bit_4": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_5": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_6": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_7": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_8": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_9": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  }
+                },
+                "var_rnoise_negative_finite": {
+                  "any_nonzero": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 303419,
+                    "neither": 3890885,
+                    "xor": 303419
+                  },
+                  "bit_0": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 44347,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_1": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 1492,
+                    "neither": 4192812,
+                    "xor": 1492
+                  },
+                  "bit_10": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 2828,
+                    "neither": 4191476,
+                    "xor": 2828
+                  },
+                  "bit_11": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 3146,
+                    "neither": 4191158,
+                    "xor": 3146
+                  },
+                  "bit_12": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_13": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_14": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 4284,
+                    "neither": 4190020,
+                    "xor": 4284
+                  },
+                  "bit_15": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 2949,
+                    "neither": 4191355,
+                    "xor": 2949
+                  },
+                  "bit_16": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 98,
+                    "neither": 4194206,
+                    "xor": 98
+                  },
+                  "bit_17": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_18": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 3673,
+                    "neither": 4190631,
+                    "xor": 3673
+                  },
+                  "bit_19": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 32704,
+                    "neither": 4161600,
+                    "xor": 32704
+                  },
+                  "bit_2": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 257652,
+                    "neither": 3936652,
+                    "xor": 257652
+                  },
+                  "bit_20": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 36392,
+                    "neither": 4157912,
+                    "xor": 36392
+                  },
+                  "bit_21": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 32704,
+                    "neither": 4161600,
+                    "xor": 32704
+                  },
+                  "bit_22": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 2177,
+                    "neither": 4192127,
+                    "xor": 2177
+                  },
+                  "bit_23": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_24": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 291,
+                    "neither": 4194013,
+                    "xor": 291
+                  },
+                  "bit_25": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_26": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_27": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_28": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_29": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_3": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_30": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_31": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 32704,
+                    "neither": 4161600,
+                    "xor": 32704
+                  },
+                  "bit_4": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_5": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_6": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_7": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_8": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  },
+                  "bit_9": {
+                    "both": 0,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4194304,
+                    "xor": 0
+                  }
+                },
+                "var_rnoise_nonfinite": {
+                  "any_nonzero": {
+                    "both": 44347,
+                    "condition_only": 0,
+                    "flag_only": 259072,
+                    "neither": 3890885,
+                    "xor": 259072
+                  },
+                  "bit_0": {
+                    "both": 44347,
+                    "condition_only": 0,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 0
+                  },
+                  "bit_1": {
+                    "both": 457,
+                    "condition_only": 43890,
+                    "flag_only": 1035,
+                    "neither": 4148922,
+                    "xor": 44925
+                  },
+                  "bit_10": {
+                    "both": 2828,
+                    "condition_only": 41519,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 41519
+                  },
+                  "bit_11": {
+                    "both": 3146,
+                    "condition_only": 41201,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 41201
+                  },
+                  "bit_12": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_13": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_14": {
+                    "both": 4284,
+                    "condition_only": 40063,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 40063
+                  },
+                  "bit_15": {
+                    "both": 2949,
+                    "condition_only": 41398,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 41398
+                  },
+                  "bit_16": {
+                    "both": 21,
+                    "condition_only": 44326,
+                    "flag_only": 77,
+                    "neither": 4149880,
+                    "xor": 44403
+                  },
+                  "bit_17": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_18": {
+                    "both": 3673,
+                    "condition_only": 40674,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 40674
+                  },
+                  "bit_19": {
+                    "both": 32704,
+                    "condition_only": 11643,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 11643
+                  },
+                  "bit_2": {
+                    "both": 445,
+                    "condition_only": 43902,
+                    "flag_only": 257207,
+                    "neither": 3892750,
+                    "xor": 301109
+                  },
+                  "bit_20": {
+                    "both": 36392,
+                    "condition_only": 7955,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 7955
+                  },
+                  "bit_21": {
+                    "both": 32704,
+                    "condition_only": 11643,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 11643
+                  },
+                  "bit_22": {
+                    "both": 1268,
+                    "condition_only": 43079,
+                    "flag_only": 909,
+                    "neither": 4149048,
+                    "xor": 43988
+                  },
+                  "bit_23": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_24": {
+                    "both": 291,
+                    "condition_only": 44056,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44056
+                  },
+                  "bit_25": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_26": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_27": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_28": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_29": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_3": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_30": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_31": {
+                    "both": 32704,
+                    "condition_only": 11643,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 11643
+                  },
+                  "bit_4": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_5": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_6": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_7": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_8": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  },
+                  "bit_9": {
+                    "both": 0,
+                    "condition_only": 44347,
+                    "flag_only": 0,
+                    "neither": 4149957,
+                    "xor": 44347
+                  }
+                }
+              },
+              "count": 4194304,
+              "flag_domain": "Torchfits-decoded integer pixels masked to source BITPIX width",
+              "nonzero": 303419,
+              "set_bit_counts": {
+                "0": 44347,
+                "1": 1492,
+                "10": 2828,
+                "11": 3146,
+                "12": 0,
+                "13": 0,
+                "14": 4284,
+                "15": 2949,
+                "16": 98,
+                "17": 0,
+                "18": 3673,
+                "19": 32704,
+                "2": 257652,
+                "20": 36392,
+                "21": 32704,
+                "22": 2177,
+                "23": 0,
+                "24": 291,
+                "25": 0,
+                "26": 0,
+                "27": 0,
+                "28": 0,
+                "29": 0,
+                "3": 0,
+                "30": 0,
+                "31": 32704,
+                "4": 0,
+                "5": 0,
+                "6": 0,
+                "7": 0,
+                "8": 0,
+                "9": 0
+              },
+              "source_bitpix": 32,
+              "zero": 3890885
+            },
+            "joint_quality_mask_counts": {
+              "condition_order": [
+                "sci_nonfinite",
+                "err_nonfinite",
+                "err_nonpositive_finite",
+                "var_poisson_nonfinite",
+                "var_poisson_negative_finite",
+                "var_rnoise_nonfinite",
+                "var_rnoise_negative_finite",
+                "var_flat_nonfinite",
+                "var_flat_negative_finite"
+              ],
+              "patterns": [
+                {
+                  "conditions_present": [],
+                  "count": 4149957
+                },
+                {
+                  "conditions_present": [
+                    "sci_nonfinite",
+                    "err_nonfinite",
+                    "var_poisson_nonfinite",
+                    "var_rnoise_nonfinite",
+                    "var_flat_nonfinite"
+                  ],
+                  "count": 44347
+                }
+              ]
+            },
+            "planes": {
+              "DQ": {
+                "bscale": 1.0,
+                "bunit": null,
+                "bzero": 2147483648.0,
+                "extname": "DQ",
+                "extver": 1,
+                "hdu": 3,
+                "reader_dtype": "torch.uint32",
+                "shape_yx": [
+                  2048,
+                  2048
+                ],
+                "source_bitpix": 32
+              },
+              "ERR": {
+                "bscale": 1.0,
+                "bunit": "MJy/sr",
+                "bzero": 0.0,
+                "extname": "ERR",
+                "extver": 1,
+                "hdu": 2,
+                "reader_dtype": "torch.float32",
+                "shape_yx": [
+                  2048,
+                  2048
+                ],
+                "source_bitpix": -32,
+                "value_stats": {
+                  "count": 4194304,
+                  "finite": 4149957,
+                  "maximum_finite": 29.418745040893555,
+                  "minimum_finite": 0.01828818768262863,
+                  "nan": 44347,
+                  "negative_finite": 0,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              },
+              "SCI": {
+                "bscale": 1.0,
+                "bunit": "MJy/sr",
+                "bzero": 0.0,
+                "extname": "SCI",
+                "extver": 1,
+                "hdu": 1,
+                "reader_dtype": "torch.float32",
+                "shape_yx": [
+                  2048,
+                  2048
+                ],
+                "source_bitpix": -32,
+                "value_stats": {
+                  "count": 4194304,
+                  "finite": 4149957,
+                  "maximum_finite": 3207.601806640625,
+                  "minimum_finite": -30.685800552368164,
+                  "nan": 44347,
+                  "negative_finite": 236,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              },
+              "VAR_FLAT": {
+                "bscale": 1.0,
+                "bunit": null,
+                "bzero": 0.0,
+                "extname": "VAR_FLAT",
+                "extver": 1,
+                "hdu": 7,
+                "reader_dtype": "torch.float32",
+                "shape_yx": [
+                  2048,
+                  2048
+                ],
+                "source_bitpix": -32,
+                "value_stats": {
+                  "count": 4194304,
+                  "finite": 4149957,
+                  "maximum_finite": 545.5359497070312,
+                  "minimum_finite": 1.0969569697039105e-10,
+                  "nan": 44347,
+                  "negative_finite": 0,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              },
+              "VAR_POISSON": {
+                "bscale": 1.0,
+                "bunit": null,
+                "bzero": 0.0,
+                "extname": "VAR_POISSON",
+                "extver": 1,
+                "hdu": 5,
+                "reader_dtype": "torch.float32",
+                "shape_yx": [
+                  2048,
+                  2048
+                ],
+                "source_bitpix": -32,
+                "value_stats": {
+                  "count": 4194304,
+                  "finite": 4149957,
+                  "maximum_finite": 318.2820129394531,
+                  "minimum_finite": 0.0,
+                  "nan": 44347,
+                  "negative_finite": 0,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 377
+                }
+              },
+              "VAR_RNOISE": {
+                "bscale": 1.0,
+                "bunit": null,
+                "bzero": 0.0,
+                "extname": "VAR_RNOISE",
+                "extver": 1,
+                "hdu": 6,
+                "reader_dtype": "torch.float32",
+                "shape_yx": [
+                  2048,
+                  2048
+                ],
+                "source_bitpix": -32,
+                "value_stats": {
+                  "count": 4194304,
+                  "finite": 4149957,
+                  "maximum_finite": 3.323021173477173,
+                  "minimum_finite": 0.00019573124882299453,
+                  "nan": 44347,
+                  "negative_finite": 0,
+                  "neginf": 0,
+                  "posinf": 0,
+                  "zero": 0
+                }
+              }
+            },
+            "quality_condition_counts": {
+              "err_nonfinite": 44347,
+              "err_nonpositive_finite": 0,
+              "sci_nonfinite": 44347,
+              "var_flat_negative_finite": 0,
+              "var_flat_nonfinite": 44347,
+              "var_poisson_negative_finite": 0,
+              "var_poisson_nonfinite": 44347,
+              "var_rnoise_negative_finite": 0,
+              "var_rnoise_nonfinite": 44347
+            },
+            "rows_scanned": 2048,
+            "rows_total": 2048,
+            "sci_extver": 1,
+            "shape_yx": [
+              2048,
+              2048
+            ]
+          }
+        ],
+        "name": "jw02514159001_03201_00002_nrcb1_cal.fits",
+        "path": "/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jw02514159001_03201_00002_nrcb1_cal.fits",
+        "sha256": "22c44845cd6d9e837e5b15907571663fe8a031da5e33e1461a9d4a25be8075f4"
+      }
+    ],
+    "identity": {
+      "pixi_lock_sha256": "de52b57d961887a2818115a4db96ec19b67d7c84be0da1f6dda826447bce9a87",
+      "pixi_manifest_sha256": "43bae0db0b17c52a1bcf28e79d6f558078115083ac24704f9a65cba1c6a81874",
+      "source_transfer": {
+        "image_tag": "images.canfar.net/astroai/base:latest",
+        "immutable_image_digest": null,
+        "output_directory": "/arc/projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743",
+        "run_id": "cosmos-native-transfer-20261013182743",
+        "session_id": "njmey13p"
+      },
+      "transfer_manifest_sha256": "233bbf4c40f0f31b0ebd40699f56cc77799919c76acc04c6264551de8cdf80c0"
+    },
+    "inputs_verified_against_frozen_transfer_manifest": true,
+    "mask_policy_claim": false,
+    "noise_fit_performed": false,
+    "prefix_rows_limit": null,
+    "psf_claim": false,
+    "runner_sha256": "7fe82bc2f50aa5663c096d1e9fe6f35f75945229e8a56ffd22f80b090ba844f1",
+    "schema_version": 1,
+    "science_fit_run": false,
+    "tile_rows": 64,
+    "training_ready": false
+  },
+  "copied_remote_artifact_sha256": {
+    "alignment.json": "175f3625ee74eca0316133bc580e0a392eb0847ba3f0224fd949332dde36e343",
+    "native_transfer_manifest.json": "233bbf4c40f0f31b0ebd40699f56cc77799919c76acc04c6264551de8cdf80c0",
+    "pixi.lock": "de52b57d961887a2818115a4db96ec19b67d7c84be0da1f6dda826447bce9a87",
+    "pixi.toml": "43bae0db0b17c52a1bcf28e79d6f558078115083ac24704f9a65cba1c6a81874",
+    "quality_alignment.py": "7fe82bc2f50aa5663c096d1e9fe6f35f75945229e8a56ffd22f80b090ba844f1",
+    "run.log": "14d185c7ba0b272a4c27b83da2ccc3e0c8735705938fc6db70386f82c9db843e",
+    "run_quality_alignment.sh": "7fac600b6de33fc7847a0ebafc542579bf343ef5e4779b8005d3cdfa10d42a32"
+  },
+  "training_ready": false,
+  "limits": [
+    "Descriptive alignment only; no accepted science mask, covariance, selection or calibrated uncertainty claim.",
+    "DQ bit 0 is the numeric source-width bit position; no unverified semantic flag mapping inferred.",
+    "DQ nonzero is not equivalent to nonfinite: NIRCam has 259072 finite locations with other flags.",
+    "Actual DARK parameters, PSF/background/photometry and covariance remain unverified; MegaCam is not scanned by this audit.",
+    "Processed FLC/CAL files do not validate the raw integrated-read likelihood.",
+    "Mutable image tag only; immutable digest and CPU model unavailable, no performance claim."
+  ]
+}

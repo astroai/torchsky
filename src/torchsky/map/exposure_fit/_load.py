@@ -244,6 +244,8 @@ def load_exposures(
                     "DETECTOR": det,
                 }
             )
+            if "TSMJD" not in hdr and "MJD" in res.metadata:
+                hdr["TSMJD"] = float(res.metadata["MJD"])  # mid-exposure time [MJD]
             nx, ny = _full_shape(path, hdu)
             hdr["TSDETNX"], hdr["TSDETNY"] = nx, ny
             curve = _curve(desc, obs.band_name or "")

@@ -7,6 +7,9 @@ import torch
 
 from torchsky.redshift import (
     C_KM_S,
+    V_KIND_BETA,
+    V_KIND_KMS,
+    V_KIND_REDSHIFT,
     apply_redshift,
     apply_redshift_f_lambda,
     compose_rapidities,
@@ -15,6 +18,8 @@ from torchsky.redshift import (
     dimming_tolman_sb,
     los_barycentric_beta,
     one_plus_z_from_beta,
+    one_plus_z_from_codes,
+    one_plus_z_from_kind,
     one_plus_z_from_velocity_kms,
     one_plus_z_from_zeta,
     _require_one_plus_z,
@@ -47,6 +52,20 @@ def test_z_v_beta_round_trip() -> None:
         convert_velocity_kind(beta, "beta", "redshift"), z, atol=1e-6, rtol=1e-5
     )
     torch.testing.assert_close(beta * C_KM_S, v, atol=1e-4, rtol=1e-5)
+
+
+def test_codes_convert_a_mixed_batch_row_by_row() -> None:
+    value = torch.tensor([30.0, 0.5, 0.01, 2.0], dtype=torch.float64)
+    codes = torch.tensor([V_KIND_KMS, V_KIND_REDSHIFT, V_KIND_BETA, 99])
+    expected = torch.stack(
+        [
+            one_plus_z_from_kind(value[0], "km/s"),
+            one_plus_z_from_kind(value[1], "redshift"),
+            one_plus_z_from_kind(value[2], "beta"),
+            one_plus_z_from_kind(value[3], "km/s"),
+        ]
+    )
+    torch.testing.assert_close(one_plus_z_from_codes(value, codes), expected)
 
 
 def test_f_lambda_times_lambda_invariant() -> None:
@@ -168,3 +187,38 @@ def test_air_vac_then_rapidity_does_not_mix_frames() -> None:
     zeta = zeta_from_redshift(one_plus_z - 1.0)
     shifted = torch.exp(shift_ln_wavelength(torch.log(vac_obs), -zeta))
     torch.testing.assert_close(shifted, rest_after_vac)
+
+
+def test_one_plus_z_from_codes_validates_beta_only_on_beta_rows():
+    """Mixed kinds: km/s and redshift rows must not be read as beta."""
+    import torch
+
+    from torchsky.redshift import (
+        V_KIND_BETA,
+        V_KIND_KMS,
+        V_KIND_REDSHIFT,
+        one_plus_z_from_beta,
+        one_plus_z_from_codes,
+        one_plus_z_from_redshift,
+        one_plus_z_from_velocity_kms,
+    )
+
+    value = torch.tensor([30.0, 2.5, 0.1, -250.0], dtype=torch.float64)
+    codes = torch.tensor([V_KIND_KMS, V_KIND_REDSHIFT, V_KIND_BETA, V_KIND_KMS])
+    got = one_plus_z_from_codes(value, codes)
+    expected = torch.stack(
+        [
+            one_plus_z_from_velocity_kms(value[0]),
+            one_plus_z_from_redshift(value[1]),
+            one_plus_z_from_beta(value[2]),
+            one_plus_z_from_velocity_kms(value[3]),
+        ]
+    )
+    torch.testing.assert_close(got, expected)
+
+    import pytest
+
+    with pytest.raises(ValueError, match="beta"):
+        one_plus_z_from_codes(
+            torch.tensor([1.5], dtype=torch.float64), torch.tensor([V_KIND_BETA])
+        )

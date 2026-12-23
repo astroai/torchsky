@@ -154,7 +154,11 @@ inline void for_each_pair(const Index& z, double ra_in, double dec, const double
                 if constexpr (kChord) {
                     if (chord2 <= s * s) fn(j, chord2);
                 } else {
-                    if (!(chord2 <= s * s * (1.0 + 64.0 * kEps) + 1e-300)) continue;
+                    // Padded by a few ulp of 1 as well as relatively, as in the torch
+                    // path: the atan2 separation can imply a chord a few tenths of an
+                    // ulp of 1 shorter than |q - r|, more than a relative pad covers.
+                    const double sp = s * (1.0 + 32.0 * kEps) + 16.0 * kEps;
+                    if (!(chord2 <= sp * sp)) continue;
                     const double cx = q[1] * r[2] - q[2] * r[1];
                     const double cy = q[2] * r[0] - q[0] * r[2];
                     const double cz = q[0] * r[1] - q[1] * r[0];

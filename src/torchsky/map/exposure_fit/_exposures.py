@@ -11,14 +11,18 @@ the learned geometry acts on top of them.  Exposures are never resampled or pre-
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import torch
 
 from ...instrument import instrument_description as _description
 from ._bandpass import Filter
+
+if TYPE_CHECKING:
+    from ...wcs import WCS
 
 # telescope diameter [m] by instrument name (from torchsky.instrument); a name that is not a known instrument gets 6.5 m in `build_meta`
 INST_DIAM = {n: _description(n).diameter_m for n in ("NIRCAM", "WFC3_IR", "ACS_WFC")}
@@ -62,8 +66,18 @@ class Exposure:
     inst_name: str = ""
     det_name: str = ""
     chan_name: str = ""
+    detector_wcs: tuple[WCS, WCS] | None = None  # cut WCS and tangent-plane WCS
 
     DATA = ("d", "sig", "valid", "X", "Y")
+
+    def wcs_on(self, device: torch.device) -> tuple[WCS, WCS] | None:
+        """Move projection metadata without mutating the supplied exposure."""
+        if self.detector_wcs is None:
+            return None
+        native, tangent = self.detector_wcs
+        if native.device == device and tangent.device == device:
+            return native, tangent
+        return deepcopy(native).to(device), deepcopy(tangent).to(device)
 
     @property
     def shape(self):
@@ -135,6 +149,9 @@ class Exposure:
             y1 + self.cut0[0],
         )
         out["c0"] = self.c0
+        if self.detector_wcs is not None:
+            out["detector_wcs"] = self.detector_wcs
+            out["cut0"] = self.cut0
         if only_valid:
             v = out["valid"]
             out = {
@@ -218,6 +235,12 @@ def build_meta(exps, dets, chans, insts, cuts_by_eid=None):
         "shift0": [list(e.shift0) for e in exps],
         "stripes": [e.stripes for e in exps],
         "bkg0": [e.bkg0 for e in exps],
+        "mjd": [
+            float(e.extra.get("mjd", 0.0)) for e in exps
+        ],  # time of the exposure [day]; 0 when the card TSMJD is absent
+        "kappa": [
+            float(e.extra.get("kappa", 0.0)) for e in exps
+        ],  # photon-noise variance per unit signal; 0 = none (card TSKAPPA)
         "n_det": len(dets),
         "n_inst": len(insts),
         "n_chan": len(chans),

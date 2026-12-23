@@ -9,6 +9,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Crowded-field discovery now checks the refitted fluxes of existing
+  stars before limiting trial seeds. An infeasible blend can no longer
+  displace another candidate just because its residual score is higher.
+
+- `WCS` built from the stored header of a tile-compressed image HDU (a
+  binary table with `ZIMAGE = T`, as `torchfits.read_header` returns it) takes
+  its image axes from `ZNAXIS`/`ZNAXISi`. It used the table's `NAXISi`, so
+  `pixel_shape`, `array_shape`, `footprint`, `in_image` and `slice` saw a
+  wrong image size (an HSC-SSP PDR3 calexp read as 32 x 4200 pixels instead
+  of 4100 x 4100). World coordinates were not affected.
+- `WCS.pixel_to_world` is correct for headers that list latitude first
+  (`CTYPE1 = 'DEC--CAR'`, `CTYPE2 = 'RA---CAR'`) in the cylindrical,
+  pseudo-cylindrical and all-sky projections (CAR, MER, CEA, SFL, PAR, MOL,
+  AIT, ...) with a reference latitude other than zero. The rotation read
+  `CRVAL1` as the longitude whatever the axis order, so positions were wrong
+  by up to tens of degrees without a warning. Zenithal projections such as TAN
+  were not affected.
+- `WCS` with both a SIP polynomial and `cpdis1`/`cpdis2` lookup tables reads the
+  tables at the same pixel as the polynomial, as astropy and the HST pipelines
+  do. It read them at the pixel that the polynomial had already moved, which
+  put positions in an ACS/WFC exposure off by up to 1 milliarcsecond.
+- N-way association uses bounded hypothesis counts and log-domain residual
+  bounds in crowded fields, preserves the no-counterpart hypothesis for a
+  survey with zero completeness, and returns completeness in input order.
+- `one_plus_z_from_codes` validates each row only as its own velocity kind,
+  so a batch mixing km/s, redshift and beta rows no longer raises.
+- `torchsky.map.exposure_fit`: the EM update of the random-effect scales
+  rescales the Adam moments of the kernel codes and gains with the effects,
+  so the steps after an update no longer mix moments of two scales. The item
+  sky's raster cache key no longer reads two checksums per parameter back to
+  the host, which made every cached render wait for the device; the sky
+  optimiser marks the sky modified after each step instead, fused Adam
+  included.
+- `torchsky.map.exposure_fit.fit_sky`: two fits with the same seed that end
+  at `steps` are equal on the CPU however fast the machine is. The learning
+  rate of the first step depended on the time since the fit had started.
+- A native extension that is installed but fails to load now raises a
+  `RuntimeWarning` naming the import error, and `torchsky._native.load_error`
+  keeps it. Torchsky used to fall back to its torch paths silently, so a
+  broken build (for example one linked by a host compiler against a newer
+  glibc than a conda or Pixi Python runs on: `GLIBC_2.35 not found`) went
+  unnoticed and ran slower. A tree without a native build and
+  `TORCHSKY_DISABLE_CPP=1` stay silent.
 - Posteriors of `associate` and `associate_many` with `exclusive=True` (the
   default), and of `blends="pairs"`, are exact where rows compete for the same
   counterparts. They came from belief propagation, which is exact only when the
@@ -30,6 +73,412 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `torchsky.experimental.record` (experimental): a `Record` holds everything that
+  a set of exposures says about the sky in a few maps per filter, so that fits,
+  coadds, detections and fluxes no longer open the exposures and cost the same for
+  any number of them. `gather` sums exposures of any dither, roll, blur, mask and
+  weight, one at a time, and records add and subtract. `infer` turns a record and
+  a prior (`Positive`, `Around` or any callable) into a `Sky`, `predict` turns a sky
+  into the pixels of any exposure, and `calibrate` corrects the pointing, gain and
+  background of exposures against a sky. `Record.coadd`, `detect`, `measure`,
+  `residual` and `change` answer the everyday questions. Guide:
+  [Records](../models/records.md).
+
+- `torchsky.map.exposure_fit.fit_sky(..., checkpoint=path)` saves the main
+  fit's state every 30 minutes and at its end, and a new run with the same
+  file resumes from it (registration skipped, main fit continued from the
+  saved step, or straight to the held-out stage). A checkpoint of other
+  observations, pixel values, settings or kernel starts is refused; the file
+  loads with `torch.load(weights_only=True)`. Also on
+  `torchsky.experimental.exposure_fit.fit_sky_with_kernel_start`.
+- `torchsky.map.exposure_fit.fit_sky` fits observations cut for several sky
+  boxes: one item sky per box under one response, with one set of
+  per-exposure terms shared by an exposure's cuts (the prototype's tiles).
+  `SkyFit.skies` and `SkyFit.boxes` list them, `save` and `load` keep them
+  all, and `predict_exposure` reads the sky of the observation's box. The sky
+  product of a fit of several boxes is not available yet.
+- `torchsky.map.exposure_fit` (private setting `sky_groups`, off by
+  default): with `sky_groups: instrument` every instrument but the reference
+  (`gauge_ref_inst`) sees the shared items through its own departures, a
+  displacement and a log-flux offset per item, each under a Cauchy prior
+  (`group_pos_scale`, `group_flux_scale`). A joint fit can then follow an
+  instrument where it disagrees with the others (a star that moved between
+  epochs, a changed flux, a calibration one instrument gets wrong) instead
+  of forcing a compromise into the shared sky. The report and the end-of-fit
+  log give the departures per group; saved fits keep them.
+- `torchsky.map.exposure_fit` (private setting `sky_motion`, off by
+  default): with `sky_motion: on` every item may move linearly in time, by a
+  motion per item under a Cauchy prior (`motion_scale`), counted from the mean
+  time of the reference exposures. Exposures within `motion_epoch_days` of
+  the first of their epoch are rendered at the epoch's mean time. Two numbers
+  per item, however many epochs the data hold; one departure per instrument
+  cannot follow a star across an instrument's own epochs. Groups and motion
+  combine. The report and the end-of-fit log give the motions; saved fits
+  keep them. The uncertainty stage still reads the shared sky.
+- `field_observation_from_exposure_file(..., with_extras=True)` returns the
+  mid-exposure time in `metadata["MJD"]` (from `EXPMID`, or `EXPSTART` and
+  `EXPEND`), and `load_exposures` writes it to the `TSMJD` card when the
+  card is not already set.
+- `torchsky.experimental.scene_fit` (experimental): one sky of points and
+  Gaussians with proper motions and per-band fluxes fitted jointly to
+  exposures that each bring their own projection (`AffineProjection`,
+  `WCSProjection`), renderer and `NoiseModel`. `fit_fluxes` fits
+  non-negative fluxes with profiled pedestals, and `flux_fisher` gives the
+  exact sparse Fisher matrix by graph-coloured probing. `refine_geometry`
+  slides positions, motions and shapes, and `fit_kernel` learns the PSF.
+  `detect` and `prune` add and remove atoms by likelihood ratio, `collapse`
+  turns an extended atom into a point when its shape does not earn the same
+  threshold, and `fit_scene` runs the catalogue-free rounds to a stopping
+  criterion. Rebuilt from the One Sky v7 Stage One solver, and matched to it on
+  its simulated fields (same sources, positions, fluxes and final chi-square).
+  `Renderer.support_radius` gives the distance beyond which an item leaves no
+  light.
+- `torchsky.experimental.render` (experimental): `PSFModes`, `Renderer` and
+  `TiledRenderer` render Gaussian and point items through a tabulated PSF with
+  zero-flux shape modes onto detector pixels, one FFT per mode whatever the
+  number of items. The flux is independent of sub-pixel position to rounding,
+  items outside the image leave no periodic ghost, the adjoint is exact, and
+  autograd gives closed-form centre and covariance gradients. Rebuilt from the
+  One Sky v7 free-form renderer.
+- `torchsky.spectral_hermite`: the band operator of a Gauss–Hermite LSF with
+  a Gaussian wing over each pixel's response box
+  (`hermite_operator`, with `ζ` and response derivatives in
+  `RESPONSE_DERIVATIVES` order), its profile's integrals (`hermite_cdf`,
+  `hermite_integrals`, `hermite_repeated_integrals`) and the boxes of
+  dithered pixels (`pixel_bounds`). Each entry is a closed sum over the
+  B-spline's knot jumps of the profile's repeated integrals. With
+  `TORCHSKY_NATIVE=1` the run-time C kernel `hermite` fills the rows on
+  the CPU when no gradient is needed (to `1e-11` of the torch rows); the
+  torch rows build the core on its own reach and take the wing from
+  `native_operator`.
+- `f99_k_derivatives(wave, r_v)` returns F99's `k(λ) = A(λ)/E(B−V)` with its
+  first and second derivatives in `ln λ`, in closed form within each piece of
+  the curve. A redshift fit's second-order terms in a dust screen then cost
+  one evaluation instead of nested forward-mode passes through
+  `f99_a_lambda` (each of whose operations on a constant goes through a
+  Python meta kernel under `torch.func.jvp`); they agree with those passes
+  to `1e-13`.
+- `profile_scan(..., return_variances=True)` returns the diagonal of `A⁻¹`
+  at every lag (`ScanResult.variances`, `[B, L, K, M]`): each coefficient's
+  variance at unit-weighted `χ²`. With it a sign constraint on one
+  coefficient is exact: where its estimate `â` violates it, the constrained
+  `χ²` is `χ² + â²/(A⁻¹)`. It costs one triangular inverse per lag.
+- `native_operator(..., layout="band", response_derivatives=True)` also
+  returns the first and second derivatives of every entry along `ζ`, the
+  stretch of each pixel's response about its centre and the LSF's log width
+  (`BandOperator.response_values`, in `RESPONSE_DERIVATIVES` order;
+  `BandOperator.apply_response_derivatives`). They come from the same kernel
+  moments, at about twice the cost of a build with the `ζ` derivative, and
+  need a spline whose `S''` is continuous (degree 3 or more, no interior
+  knot repeated more than `degree - 2` times).
+- `TORCHSKY_COMPILE=1` compiles the band operator's elementwise kernels (the
+  kernel moments, each piece's entry coefficients and their contraction with
+  the power basis) with `torch.compile` on first use. A band build with
+  response derivatives then takes about half the time on CPU; values agree
+  with the eager build to `1e-11` of each matrix's scale. The kernels stay
+  eager by default, when a gradient is needed, under a `torch.func` transform
+  or an enclosing compilation, and after a compilation failure (reported once
+  with a `RuntimeWarning`, for example when inductor finds no C++ compiler).
+- `TORCHSKY_NATIVE=1` builds `native_operator`'s rows on CPU with a C kernel
+  compiled at run time by the system compiler (`CC`, `cc`, `gcc` or
+  `clang`), cached in `TORCHSKY_NATIVE_CACHE` (default: a per-user directory
+  under the temporary directory) and called through `ctypes` on
+  `torch.get_num_threads()` threads, for installs without the compiled
+  extension. One pass a row forms its pieces, kernel moments, entries and
+  band, with the tails and the kernel at each piece boundary shared by its
+  two pieces, and writes the band layout directly. A band build with response
+  derivatives of 16 BOSS-size spectra on 4 threads takes 0.25–0.38 s against
+  1.5 s for the torch build (0.98 s on one thread). Values agree with the
+  torch build to `1e-11` of each matrix's scale at degree 3 (`3e-10` at
+  degree 4, where the C kernel is the one that matches dense quadrature).
+  `BandOperator.apply` (and its `ζ` and response-derivative applies) then
+  runs on the same library for float64 on CPU: it reads the coefficients
+  through their strides and writes the result in its own layout, with the
+  torch apply's sums in the same order, so its padding, grouping and
+  per-slot passes go. With both, the refinement of 8 BOSS-size spectra in
+  `uspm` takes 81–87 s instead of 116 s, with identical iterations and
+  results. The torch code still runs by
+  default, on other devices, when a gradient is needed, under `torch.func`
+  transforms and after a build failure (reported once with a
+  `RuntimeWarning`).
+- `torchsky.experimental`: a namespace for work under test, outside the
+  stable API. `import torchsky` does not load it, nothing stable re-exports
+  from it, and its names may change without a deprecation period. Its first
+  module is `torchsky.experimental.exposure_fit`, the exposure-fit
+  experiments developed in the private lab repository, which now lives here.
+
+- `fit_crowded_companions` compares an independently fitted primary with
+  fixed-position companion trials on native confirmation pixels. Failed
+  companion fits preserve the primary and other viable trials.
+
+- `split_background_gain` estimates how much of a sky residual repeats
+  between two measurements and adjusts the gain for their mean.
+
+- `fit_shared_response` jointly calibrates PSF modes, stellar fluxes
+  and local sky templates across patches and visits. It reports linearized
+  uncertainty in the calibration and each fitted scene.
+
+- `profile_crowded_field` can fit visit-dependent flux modes jointly with
+  constant neighbours, sky templates and correlated noise. The optional
+  covariance includes both baseline fluxes and variability coefficients.
+  `fit_crowded_field` optionally searches for stars with a common temporal
+  basis and fits each star's variability during centroid refinement.
+  Discovery rejects negative predicted flux at observed visits by default.
+
+- Neural ePSFs can fit detector-specific trends in selected conditioning
+  variables and integrate rectangular pixel grids with separate axis
+  contractions. Both features retain the common core and wing flux scale.
+
+- Crowded-field discovery and fixed-position photometry can account for
+  the same unresolved stellar light across dithered exposures, including
+  additional correlations learned from calibration residuals. Fixed
+  profiles can return the conditional flux covariance after sky fitting.
+- Iterative stellar fits can update neighbours while holding sky fixed
+  between chosen passes, estimate sky on robustly weighted residuals and
+  return star-subtracted pixels for background learning.
+- Learn shared background templates from batches of calibration patches
+  with optional matched-filter removal of bright stars. The modes feed
+  the native crowded-field fitter directly.
+- Crowded-field detection and photometry can profile structured background
+  templates across native exposures together with per-visit offsets and
+  blended stellar fluxes.
+
+- Joint scene and background profiling fits overlapping sources and
+  shared sky terms from the same pixels. It propagates common background
+  uncertainty into correlations between the fitted sources.
+- Batched stellar flux fits propagate the covariance of an independently
+  measured sky plane. Optional profile modes fit local shifts and shape
+  errors while preserving stamp flux. Huber weighting can reduce the
+  influence of unusually large pixel residuals.
+- Batched local sky planes for masked calibration-star cutouts, with
+  inverse-variance weighting, outlier clipping, and coefficient covariance.
+- Empirical neural PSFs can start from a calibration mass grid and learn
+  scaled corrections to the core and faint wings with `reference_mass_yx`.
+- A pixel-integrated Cauchy response for extended power-law PSF wings,
+  including finite-aperture flux loss and gradients in scale and position.
+- Native-pixel surface-brightness fluctuation likelihood for small patches
+  with shared unresolved stars across masked dithers, exposure-specific
+  PSFs and gradients in the PSF and fluctuation flux.
+- Exposure and wavelength quadrature for source-conditioned native PSFs,
+  with field dependence evaluated along each source trajectory.
+- Response ensembles for crowded-field discovery and photometry using a
+  shared scene and mean profiled pixel loss across plausible native PSFs.
+- Native pixel integration for rotated elliptical Gaussians and shared
+  Gaussian mixture templates with continuous source-position deformation.
+- Data-only neural ePSFs with exact spline-pixel integration, detector
+  coordinates and optional external conditioning. An optional coarse wing
+  grid learns a wider response alongside the finely sampled core. Mosaic
+  fits can share focal-plane shape modes with shrinkable detector offsets
+  and start from a calibrated Gaussian core width.
+- Opt-in split, merge and removal proposals for native-pixel crowding,
+  including the discovery passes of joint spline calibration.
+
+- Bilinear detector-position spline ePSFs for native-pixel crowded-field
+  calibration and rendering, and interpolation between monochromatic native
+  response calibrations before wavelength integration.
+- Stationary initialization and optional corner-mass regularization for
+  crowded-field bilinear spline ePSF calibration.
+- Exposure-level ePSF adaptation from disjoint native calibration stamps,
+  with shared pointing correction, profiled flux scale and optional shape fit.
+- Conservative integration of sampled optical PSFs into physical pixels,
+  with a throughput-preserving hybrid shape correction.
+- Differentiable conditional CCD charge transfer with trap occupancy,
+  overscan and charge accounting, and finite source responses evaluated
+  against a complete scene.
+- Differentiable, conservative brighter-fatter reference for time-resolved
+  CCD collection and an opt-in preceding-frame context for learned detector
+  residuals.
+
+- Native-pixel crowded-field discovery and shared spline ePSF calibration
+  across dithered exposures, with continuous centroid refinement. The PSF
+  operators include explicit wavelength and shutter quadrature and local
+  Gaussian diagnostics for flux and other science measurements.
+- Experimental node-resolved chromatic PSFs in `fit_sky`, with optional
+  source-position weighting of detector-corner kernels and monochromatic
+  kernel readouts.
+- Differentiable monochromatic pupil propagation with optical path errors,
+  off-axis sources, complex focal-plane masks, and Lyot stops.
+- Differentiable angular-spectrum propagation with exact scalar Helmholtz
+  phase at each sampled spatial frequency and evanescent decay.
+
+- `torchsky.catalogs` clustering: `angular_pair_counts` (exact weighted pair
+  counts in angular annuli from the zone index, per region pair, differentiable
+  in the weights), `angular_cross_correlation` (Davis-Peebles, randoms of the
+  second sample), `angular_auto_correlation` (Landy-Szalay), exact
+  leave-one-region-out jackknife, and `clustering_redshift`
+  (`w_ur / sqrt(dz w_rr)` on reference slices; angular scales only, so no
+  fiducial cosmology). Sample labels split the counts in one pass over the
+  pairs, so `clustering_redshift(unknown_label=...)` measures tomographic bins
+  that share randoms and references, with a joint jackknife covariance.
+  Guide: `docs/catalogs/clustering.md`.
+- `torchsky.spectral_operator`: the exact operator from a B-spline spectrum
+  in `u = ln λ` to observed pixels at any rapidity, integrating the Gaussian
+  line-spread function and the pixel boxcar in closed form, with its
+  rapidity derivative, sparse and banded layouts, and their adjoints.
+  Guide: `docs/spectra/spectral-axes.md`.
+- `torchsky.redshift_scan`: float64 FFT profile-likelihood scan of a linear
+  template model over integer shifts, with its brute-force oracle and
+  sub-lag minima. Guide: `docs/spectra/kinematics.md`.
+- `python -m torchsky.guide` prints a one-page guide that matches the
+  installed version. Its WCS, catalogue matching, HEALPix and PSF examples
+  run in the test suite against astropy WCS, brute-force matching and
+  injected stars. Existing imports, defaults and units are unchanged.
+- `torchsky.psf.fit_star` fits flux, background, centroid and optionally
+  the width of one star with the existing pixel-integrated Gaussian
+  response, and returns marginal uncertainties from the inverse Fisher
+  matrix. `torchsky.psf` also re-exports the native-pixel stamp and
+  profile API from `torchsky.map.operators.epsf`.
+- Torch-native spectral response plans for conservative rebinning, point
+  interpolation, and banded line-spread functions, with adjoints, support,
+  flags, and matrix-free covariance. Spectrum and cube methods use these
+  plans to preserve coverage and uncertainty through physical regridding.
+- Spectral window measurements, radio moments and brightness conversion,
+  Stokes and restoring-beam metadata, detector extraction and weighted
+  spectral fitting, and byte-bounded dense and ragged survey batches.
+- Chunked native template search and bounded Gaussian line and tied multiplet
+  refinement with response folding and TorchRegress objectives.
+- TorchFITS-backed SPHEREx exposure and Gaia spectral adapters. The Gaia
+  coefficient adapter uses release-specific TorchGaiaXP calibrations. Robust
+  fitting is available through the TorchRegress fitting extra.
+- Sparse SPHEREx point-source observation operators combine a calibrated
+  spectral response with native ePSF sampling and use the same quadrature
+  operator as continuous sky models.
+- Spectral WCS discovery preserves FITS velocity conventions, alternate
+  axes, declared rest coordinates and reference frames. Calibrated channel
+  edges use the pixel boundary transform, including tabular grids.
+- `torchsky.map.exposure_fit` (experimental): `ProductSolver`, passed as
+  `SkyFit.product(..., solver=)`, selects how the normal equations of the sky
+  product are solved. `ProductSolver.for_real_data()` holds the settings that
+  converged on real multi-filter fields: a Fourier preconditioner per filter,
+  double-precision solver vectors and background blocks, an orthonormal
+  background basis, optional restriction of the solve to band images on a
+  coarser grid, operator checks, and a convergence test. `SkyProduct` gains
+  `converged` and `change_sigma`; a Gauss-Newton step that does not converge
+  is no longer applied when the solver has an acceptance tolerance. The
+  default solver and its numbers are unchanged.
+- `split_halves` divides the training exposures into two halves with equal
+  numbers per filter for the half test, and `half_difference` now also
+  reports the pulls in empty sky and on sources and fits what two fits
+  disagree on in common (flux scale, shift, width), with the calibration term
+  that the source-to-source spread implies.
+- `torchsky.map.exposure_fit`: the coarse registration can take one visit as
+  its reference (private setting `coarse_reg_reference="visit"`), for a field
+  of one instrument observed in several visits whose header positions differ.
+  Two optional header cards are read: `TSVISIT` (exposures that share a
+  pointing error) and `TSSHIFTX`, `TSSHIFTY` (a known correction in arcsec
+  added to the header positions before anything is fitted).
+- `torchsky.experimental.exposure_fit` (experimental, not re-exported
+  and without a deprecation period): `fit_response_to_sky`,
+  `fit_sky_with_kernel_start`, `compress_items`, `response_summary` and
+  `internal_settings`, for the cross-instrument test, a kernel started from
+  point-source images, and a compression of the item description, all under
+  test on real data. The public names of the package are unchanged.
+- `torchsky.spectral_operator` (experimental): a native per-pixel spectral
+  operator on a B-spline in `u = ln(λ/Å)`. `knot_vector` builds a clamped
+  knot vector from wavelength windows with target spacings in km/s, with
+  neighbouring intervals bounded by `max_ratio`. `bspline_basis` and
+  `evaluate_spline` give the sparse local basis and its exact derivatives,
+  differentiable in the coefficients and in `u`; NaN coordinates raise under
+  every out-of-domain policy. `pixel_response` describes a Gaussian LSF
+  convolved with the pixel boxcar, truncated at `n_sigma = 6` and
+  renormalised, with an optional pixel mask for ragged batches.
+  `native_operator` returns the sparse operator `W` (`m = W c`, with `apply`
+  and `adjoint`) for a spline shifted by the rapidity: closed-form on spans
+  at least σ/4 long and six-node Gauss–Legendre on shorter ones, accurate
+  to about 1e-11 for any σ ≥ 0 and knots finer than the pixels, one entry per
+  pixel and basis function under the support. Its `covered` flag marks pixels
+  whose support lies inside the knot domain under `outside="zero"`.
+  `native_model` builds and applies it, differentiably in the coefficients,
+  the rapidity and σ. `kernel_quadrature` and `apply_response` integrate other
+  inputs that are smooth on σ-wide panels. `sigma_u_from_wdisp` converts SDSS
+  `WDISP`. Coordinates must be float64, so MPS is not supported.
+- `torchsky.redshift_scan` (experimental): `profile_scan` computes the profile
+  `χ²` of a linear model `Σ a_km G_m(u) T_k(u − l Δu)` at every integer lag
+  on a uniform `ln λ` grid. The normal equations come from zero-padded real
+  FFT correlations for all lags at once, in float64, and `χ²` is evaluated
+  about a reference fit (`"best-constant"`, `"per-lag"` or given
+  coefficients) with batched Cholesky. Every lag scores the same pixels
+  (`outside="raise"` or `"drop"`). A normal matrix that is not positive
+  definite beyond its FFT round-off bound is refused unless `ridge > 0`, with
+  `NotPositiveDefiniteError` (a `ValueError` carrying the failing lags).
+  `direct_chi2` is the brute-force oracle; `local_minima` and
+  `parabolic_minimum` find and refine minima. Only the `M·K` distinct
+  correlations are computed, and the normal matrices are assembled, certified
+  and factored in lag blocks (about 64 MiB each), so memory no longer grows
+  as `lags × P²`. Forward substitution gives `χ²`; back-substitution runs only
+  where coefficients are needed. A 16-template, 31k-lag scan takes about
+  1.2 GB instead of 6.7 GB, with `χ²` equal to round-off.
+- `native_operator(..., return_derivative=True)` also returns `∂m/∂ζ` from the
+  same kernel moments (`NativeOperator.zeta_derivative`,
+  `apply_zeta_derivative`), so a refinement step needs one build, not two.
+- `native_operator(..., layout="band", max_width=None)` returns a
+  `BandOperator`: the same values as the default COO layout (bitwise in
+  float64; the default is unchanged), stored as `values [R, w]` with an int32
+  `start` and `width` per row, `w` being the widest row of the call. Pure
+  torch, so it runs under `TORCHSKY_DISABLE_CPP=1`. `apply` and
+  `apply_zeta_derivative` gather each row's window; `adjoint(y, per_group=False,
+  method="auto")` runs on the band without a transpose: a per-column
+  `index_add_` (order-free where a spectrum's starts strictly increase, the
+  build-time `strictly_increasing` flag), an output-stationary gather over each
+  column's row range (deterministic everywhere, also where starts step back),
+  or a flat `scatter` reference. Both are differentiable in their input and in
+  the values, including through the checkpointed build. `to_csr()` returns the
+  CSR of the COO layout (bitwise-equal products on CPU), `to_csr(padded=True)`
+  a `w`-per-row view, and `keep_rows` drops unmodelled pixels. `max_width`
+  refuses wider rows instead of clipping the LSF, `N_c ≥ 2³¹` is refused, and
+  `band_width_bound(knots, response, *, zeta_total=None, degree=3)` counts each
+  row's entries before building: exactly at a given `ζ`, and without `ζ` as a
+  bound for every `ζ` (`⌊(Δ + 2nσ)/h⌋ + p + 2` for simple knots, plus the
+  multiplicity of repeated interior knots), attained at WDISP 1.6–2.1 px.
+  Non-finite inputs differ from the COO layout in one place: `apply` multiplies
+  each row's padding slots (zero values) by the coefficients there, so a
+  non-finite coefficient inside a row's window but outside its entries
+  propagates; `adjoint` ignores pixels without entries (masked rows), as COO
+  does.
+  On 8 / 32 / 128 real BOSS coadds (47k coefficients, 4 CPU threads on a
+  loaded host) `w` was 66 / 73 / 87, equal to the bound; a float32 band takes
+  1.26–1.65 MB per coadd (`4w + 8` bytes per pixel) against 3.4–3.5 MB for
+  CSR plus its transpose. The one-column band adjoint (13 / 87 / 196 ms) is
+  slower than a cached transpose (1.6 / 8 / 24 ms) but needs no 0.15 / 0.8 /
+  1.9 s transpose build, so the transpose pays off only after about 10–13
+  adjoints per build; with 16 columns it pays off at once.
+- `render_gaussian_items` and `GaussianItemScene` (experimental) accept
+  `pixel_integration="quadrature"`: each fine-grid pixel's cell integral is
+  evaluated with 4x4 Gauss-Legendre nodes instead of the 1/12 pixel^2
+  covariance term, within 2e-4 of the peak down to a width of 0.35 pixels and
+  5e-6 at 0.5 pixels, where the covariance term is off by about 2%. Items on
+  coarser pyramid levels keep the covariance term. `True`/`"variance"` stays
+  the default and `False`/`"none"` point-samples.
+
+- `torchsky.catalogs.match_reciprocal_astrometric` and `ReciprocalMatchResult`:
+  pairs that are each other's nearest in Mahalanobis distance within the
+  astrometric gate, with no fitted model. Epochs (per-row right epochs
+  included), the candidate search (no admitted pair is missed) and the pair
+  metric are those of `associate`; an error scale on the right catalogue and
+  a systematic floor are optional. Each match reports its separation, `d^2`
+  and the next smallest `d^2` of its left row; each row reports how many
+  pairs it has within the gate. Equal `d^2` goes to the lowest row index.
+- `torchsky.catalogs.sanitize_covariance`, `CovarianceSanitizeReport` and
+  `Astrometry.from_gaia_sanitized`: repair archive covariances that are not
+  symmetric, not positive definite or incomplete, and count every repair.
+  A position block with missing or non-positive variances takes a stated
+  fallback (or the call raises); one that is not positive definite has its
+  eigenvalues clipped from below at a small positive value; proper motion,
+  parallax and radial velocity blocks that are broken are dropped, keeping
+  the largest valid leading block. Valid rows are returned unchanged.
+- `Astrometry.from_gaia(astrometric_params=..., radial_velocity_error=...)`:
+  two-, five- and six-parameter solutions (also given as Gaia's
+  `astrometric_params_solved` codes 3, 31 and 95; the six-parameter
+  pseudocolour is marginalised out) and the radial velocity error.
+- `torchsky.catalogs.MotionPriorAccumulator`: a `MotionPrior` from a
+  reference catalogue read in batches, with `merge` and a sparse
+  `state_dict` for checkpoints and parallel reductions. It gives the
+  `MotionPrior.from_reference` of the whole catalogue.
+- `associate(blends="pairs")` accepts per-row right epochs: each hypothesis
+  is evaluated at its right row's epoch, and a pair of left rows is a blend
+  candidate when it is within `blend_radius_arcsec` at that epoch.
+  `blend_rate=` holds the blend rate at a given value instead of fitting it;
+  `blend_rate=0` gives the model without blends.
 - `torchsky.wcs.closest_approach`: the smallest and largest separation of
   sources with proper motion from fixed positions over a window of epochs, and
   the epoch of the smallest. It is exact, batched and differentiable.
@@ -41,9 +490,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `native_operator` keeps a knot vector's breakpoints, the span starting at
+  each and every span's power basis while the knot tensor lives and is not
+  modified in place, instead of forming them at every build: an operator
+  rebuilt at each step of a fit forms them once. The run-time band kernel
+  takes the kernel at each piece boundary from the tail integrals it has
+  already evaluated there, and splits a build's rows over the threads by
+  their work, so one spectrum's rows reach every thread. A band build with
+  response derivatives of one BOSS-size spectrum takes 47 ms instead of 66
+  on one thread and 30 instead of 40 on four; values agree with the torch
+  build as before.
+- `native_operator` forms each piece's entries for every output (the weight,
+  the `ζ` derivative and the response derivatives) from one set of
+  coefficients in its span's power basis, accumulated output by output and
+  placed in the band with one scatter. The `ζ` derivative is the response's
+  first row and is no longer computed twice. A band build with response
+  derivatives takes about 18% less time; values agree to `3e-13` relative.
 - numpy 2.0 is the minimum (`numpy>=2.0`). The old `numpy>=1.20` floor was
   wrong: the bandpass integration calls `np.trapezoid`, which numpy 1.x lacks,
   and numpy 1.x has no Python 3.12 wheels before 1.26.
+- `f99_a_lambda` with a single `R_V` forms the F99 knots and spline system
+  once for every wavelength instead of once per wavelength: 4.4× faster at
+  750k wavelengths, values and derivatives unchanged.
+
+- `torchsky.map.exposure_fit`: an exposure that the coarse registration
+  cannot place now stops the fit with an error that names it (private setting
+  `coarse_reg_refused="error"`, the default). It used to stay in the fit at
+  its header position, which puts every source on the sky twice. `"visit"`
+  gives an exposure whose correlation could not decide the median shift of
+  its visit, and still stops for a peak at the search boundary; `"keep"` is
+  the earlier behaviour.
+- numpy 2.0 is the minimum (`numpy>=2.0`). The old `numpy>=1.20` floor was
+  wrong: the bandpass integration calls `np.trapezoid`, which numpy 1.x lacks,
+  and numpy 1.x has no Python 3.12 wheels before 1.26.
+- `MotionPrior.from_reference` accumulates its moments with pairwise updates
+  (the same numbers to rounding, without the cancellation of raw sums under a
+  large mean proper motion) and needs `min_count` of at least 2.
 
 ### Removed
 
@@ -68,6 +550,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fallbacks for PyTorch and Python versions below the supported floor
   (`torch.func`, `torch.OutOfMemoryError` and the `torch.mps` RNG and memory
   helpers are used directly), and two stray FITS files under `tests/data/`.
+
+### Fixed
+
+- Fitzpatrick (1999) extinction (`fitzpatrick99`, `a_lambda(law="f99")`) no
+  longer caches its spline system as a tensor per device. A first call inside
+  a `torch.func` transform (nested `jvp`, say) cached a tensor of that
+  transform's level, and every later call failed (`escaped?`).
+- `torchsky.spectral_operator`: the derivative of the operator with respect to
+  the rapidity was wrong when a pixel edge fell exactly on a knot (the side of
+  a tied piece was taken from its end, not its start). Values were unaffected.
+- `associate` with per-row right epochs could miss pairs of a left row that
+  moves farther than `max_radius_arcsec` over the span of right epochs: the
+  search radius capped the error gate and the motion together. The gate is
+  now capped first and the motion added after, and `n_capped` counts only
+  gates that reach the cap.
+- `Astrometry` rejects a covariance whose diagonal claims a proper motion,
+  parallax or radial velocity block with a missing entry in that block; such
+  rows used to propagate a NaN covariance. `Astrometry.validity` marks them
+  and `sanitize_covariance` repairs them. `Astrometry.from_errors`,
+  `from_ellipse` and `from_gaia` reject negative errors, which they used to
+  square into valid variances.
+- The within-radius crossmatch queries (`match_within`, `count_within`,
+  `crossmatch_sky` and the zone index under them) no longer drop pairs whose
+  separation equals the radius to within float64 rounding; about half of such
+  pairs were lost, on both the torch and the native path. The chord prefilter
+  in front of the exact atan2 test was padded only relatively; it is now
+  padded by a few ulp of 1 as well, so the atan2 test alone decides.
 
 ## [0.6.0] - 2026-11-21
 

@@ -1,0 +1,837 @@
+{
+  "schema_version": 1,
+  "inspection_complete": true,
+  "training_ready": false,
+  "downloaded_file_count": 2,
+  "total_verified_bytes": 285793920,
+  "transfer_log_utc": "2026-10-13T18:28:43Z",
+  "remote_source_directory": "arc:projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743",
+  "remote_session_missing_does_not_invalidate_persisted_transfer": true,
+  "local_retrieval_tool": "/Users/fabbros/cadcenv/bin/vcp",
+  "files": [
+    {
+      "name": "jdxf52o3q_flc.fits",
+      "local_path": "/private/tmp/cosmos-native-inspection/jdxf52o3q_flc.fits",
+      "remote_uri": "arc:projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jdxf52o3q_flc.fits",
+      "bytes": 168217920,
+      "sha256": "5626479a26b03af878e939c511e07953fd3519c94cf52eabb8b92b32f8484311",
+      "size_and_sha256_match_transfer_record": true,
+      "hdu_inventory": [
+        {
+          "index": 0,
+          "type": "IMAGE",
+          "extname": null,
+          "extver": null,
+          "shape_yx_or_tensor_order": [],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 1,
+          "type": "IMAGE",
+          "extname": "SCI",
+          "extver": 1,
+          "shape_yx_or_tensor_order": [
+            2048,
+            4096
+          ],
+          "bunit": "ELECTRONS",
+          "table_info": null
+        },
+        {
+          "index": 2,
+          "type": "IMAGE",
+          "extname": "ERR",
+          "extver": 1,
+          "shape_yx_or_tensor_order": [
+            2048,
+            4096
+          ],
+          "bunit": "ELECTRONS",
+          "table_info": null
+        },
+        {
+          "index": 3,
+          "type": "IMAGE",
+          "extname": "DQ",
+          "extver": 1,
+          "shape_yx_or_tensor_order": [
+            2048,
+            4096
+          ],
+          "bunit": "UNITLESS",
+          "table_info": null
+        },
+        {
+          "index": 4,
+          "type": "IMAGE",
+          "extname": "SCI",
+          "extver": 2,
+          "shape_yx_or_tensor_order": [
+            2048,
+            4096
+          ],
+          "bunit": "ELECTRONS",
+          "table_info": null
+        },
+        {
+          "index": 5,
+          "type": "IMAGE",
+          "extname": "ERR",
+          "extver": 2,
+          "shape_yx_or_tensor_order": [
+            2048,
+            4096
+          ],
+          "bunit": "ELECTRONS",
+          "table_info": null
+        },
+        {
+          "index": 6,
+          "type": "IMAGE",
+          "extname": "DQ",
+          "extver": 2,
+          "shape_yx_or_tensor_order": [
+            2048,
+            4096
+          ],
+          "bunit": "UNITLESS",
+          "table_info": null
+        },
+        {
+          "index": 7,
+          "type": "IMAGE",
+          "extname": "D2IMARR",
+          "extver": 1,
+          "shape_yx_or_tensor_order": [
+            32,
+            64
+          ],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 8,
+          "type": "IMAGE",
+          "extname": "D2IMARR",
+          "extver": 2,
+          "shape_yx_or_tensor_order": [
+            32,
+            64
+          ],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 9,
+          "type": "IMAGE",
+          "extname": "D2IMARR",
+          "extver": 3,
+          "shape_yx_or_tensor_order": [
+            32,
+            64
+          ],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 10,
+          "type": "IMAGE",
+          "extname": "D2IMARR",
+          "extver": 4,
+          "shape_yx_or_tensor_order": [
+            32,
+            64
+          ],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 11,
+          "type": "IMAGE",
+          "extname": "WCSDVARR",
+          "extver": 1,
+          "shape_yx_or_tensor_order": [
+            32,
+            64
+          ],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 12,
+          "type": "IMAGE",
+          "extname": "WCSDVARR",
+          "extver": 2,
+          "shape_yx_or_tensor_order": [
+            32,
+            64
+          ],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 13,
+          "type": "IMAGE",
+          "extname": "WCSDVARR",
+          "extver": 3,
+          "shape_yx_or_tensor_order": [
+            32,
+            64
+          ],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 14,
+          "type": "IMAGE",
+          "extname": "WCSDVARR",
+          "extver": 4,
+          "shape_yx_or_tensor_order": [
+            32,
+            64
+          ],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 15,
+          "type": "IMAGE",
+          "extname": "HDRLET",
+          "extver": 1,
+          "shape_yx_or_tensor_order": [
+            8640
+          ],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 16,
+          "type": "IMAGE",
+          "extname": "HDRLET",
+          "extver": 2,
+          "shape_yx_or_tensor_order": [
+            112320
+          ],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 17,
+          "type": "BINARY_TABLE",
+          "extname": "WCSCORR",
+          "extver": 1,
+          "shape_yx_or_tensor_order": null,
+          "bunit": null,
+          "table_info": {
+            "nrows": 14,
+            "colnames": [
+              "WCS_ID",
+              "EXTVER",
+              "WCS_key",
+              "HDRNAME",
+              "SIPNAME",
+              "NPOLNAME",
+              "D2IMNAME",
+              "CRVAL1",
+              "CRVAL2",
+              "CRPIX1",
+              "CRPIX2",
+              "CD1_1",
+              "CD1_2",
+              "CD2_1",
+              "CD2_2",
+              "CTYPE1",
+              "CTYPE2",
+              "ORIENTAT",
+              "PA_V3",
+              "RMS_RA",
+              "RMS_Dec",
+              "NMatch",
+              "Catalog",
+              "DESCRIP"
+            ],
+            "tforms": [
+              "40A",
+              "I",
+              "A",
+              "24A",
+              "24A",
+              "24A",
+              "24A",
+              "D",
+              "D",
+              "D",
+              "D",
+              "D",
+              "D",
+              "D",
+              "D",
+              "24A",
+              "24A",
+              "D",
+              "D",
+              "D",
+              "D",
+              "J",
+              "40A",
+              "128A"
+            ]
+          }
+        },
+        {
+          "index": 18,
+          "type": "IMAGE",
+          "extname": "HDRLET",
+          "extver": 18,
+          "shape_yx_or_tensor_order": [
+            112320
+          ],
+          "bunit": null,
+          "table_info": null
+        }
+      ],
+      "primary_evidence": {
+        "TELESCOP": "HST",
+        "INSTRUME": "ACS",
+        "DETECTOR": "WFC",
+        "FILTER1": "CLEAR1L",
+        "FILTER2": "F435W",
+        "DATE-OBS": "2019-12-25",
+        "TIME-OBS": "15:45:10",
+        "EXPSTART": 58842.65637067,
+        "EXPEND": 58842.67010983,
+        "EXPTIME": 1186.0,
+        "CAL_VER": "10.4.1 (08-Aug-2025)",
+        "CRDS_VER": "13.1.14, b11.4.0, 64d96076d89b32a5687a6b77bb910ab93b3a99b3",
+        "CRDS_CTX": "hst_1328.pmap",
+        "PCTECORR": "COMPLETE",
+        "FLATCORR": "COMPLETE",
+        "PHOTCORR": "COMPLETE",
+        "BLEVCORR": "COMPLETE",
+        "BIASCORR": "COMPLETE",
+        "DARKCORR": "COMPLETE",
+        "EXPSCORR": "COMPLETE",
+        "DRIZCORR": "PERFORM"
+      },
+      "science_hdu_geometry": [
+        {
+          "hdu_index": 1,
+          "extver": 1,
+          "shape_yx": [
+            2048,
+            4096
+          ],
+          "bunit": "ELECTRONS",
+          "s_region": "POLYGON ICRS 150.1735003254365 2.2078480520304082 150.14816322372718 2.2211870735539363 150.11831669111305 2.172899413500844 150.1436532421956 2.1595608959109023 150.1735003254365 2.2078480520304082",
+          "header_s_region_contains_center": false,
+          "wcs_name": "IDC_4bb1536mj",
+          "ctype": [
+            "RA---TAN-SIP",
+            "DEC--TAN-SIP"
+          ],
+          "embedded_distortion_tables": [
+            {
+              "attribute": "cpdis1",
+              "source_hdu": 11,
+              "extname": "WCSDVARR",
+              "extver": 1,
+              "shape_yx": [
+                32,
+                64
+              ],
+              "crpix": [
+                0.0,
+                0.0
+              ],
+              "crval": [
+                0.0,
+                0.0
+              ],
+              "cdelt": [
+                64.0,
+                64.0
+              ]
+            },
+            {
+              "attribute": "cpdis2",
+              "source_hdu": 12,
+              "extname": "WCSDVARR",
+              "extver": 2,
+              "shape_yx": [
+                32,
+                64
+              ],
+              "crpix": [
+                0.0,
+                0.0
+              ],
+              "crval": [
+                0.0,
+                0.0
+              ],
+              "cdelt": [
+                64.0,
+                64.0
+              ]
+            },
+            {
+              "attribute": "det2im1",
+              "source_hdu": 7,
+              "extname": "D2IMARR",
+              "extver": 1,
+              "shape_yx": [
+                32,
+                64
+              ],
+              "crpix": [
+                0.0,
+                0.0
+              ],
+              "crval": [
+                0.0,
+                0.0
+              ],
+              "cdelt": [
+                64.0,
+                64.0
+              ]
+            },
+            {
+              "attribute": "det2im2",
+              "source_hdu": 8,
+              "extname": "D2IMARR",
+              "extver": 2,
+              "shape_yx": [
+                32,
+                64
+              ],
+              "crpix": [
+                0.0,
+                0.0
+              ],
+              "crval": [
+                0.0,
+                0.0
+              ],
+              "cdelt": [
+                64.0,
+                64.0
+              ]
+            }
+          ],
+          "astropy_constructor_warnings": [],
+          "center_xy_native_origin0": [
+            2040.540520848246,
+            3461.811183182453
+          ],
+          "center_xy_astropy_origin0": [
+            2040.5414161500644,
+            3461.8106237567467
+          ],
+          "center_inside_array_bounds": false,
+          "center_min_edge_distance_pixels": -1414.811183182453,
+          "max_world_to_pixel_native_astropy_difference_pixels": 0.0014545762469424517,
+          "pixel_samples_origin0": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              4095.0,
+              0.0
+            ],
+            [
+              0.0,
+              2047.0
+            ],
+            [
+              4095.0,
+              2047.0
+            ],
+            [
+              2047.5,
+              1023.5
+            ]
+          ],
+          "max_forward_ra_difference_arcsec": 6.984472520343843e-05,
+          "max_forward_dec_difference_arcsec": 0.00012572827898793548,
+          "max_native_roundtrip_difference_pixels": 4.986736712453421e-08,
+          "wcs_scope": "SIP plus explicit embedded CPDIS/DET2IM tables"
+        },
+        {
+          "hdu_index": 4,
+          "extver": 2,
+          "shape_yx": [
+            2048,
+            4096
+          ],
+          "bunit": "ELECTRONS",
+          "s_region": "POLYGON ICRS 150.1476618428929 2.221086941882447 150.12307284944524 2.233797674130987 150.09294536156557 2.186467428610157 150.11753383087583 2.173757193048346 150.1476618428929 2.221086941882447",
+          "header_s_region_contains_center": true,
+          "wcs_name": "IDC_4bb1536mj",
+          "ctype": [
+            "RA---TAN-SIP",
+            "DEC--TAN-SIP"
+          ],
+          "embedded_distortion_tables": [
+            {
+              "attribute": "cpdis1",
+              "source_hdu": 13,
+              "extname": "WCSDVARR",
+              "extver": 3,
+              "shape_yx": [
+                32,
+                64
+              ],
+              "crpix": [
+                0.0,
+                0.0
+              ],
+              "crval": [
+                0.0,
+                0.0
+              ],
+              "cdelt": [
+                64.0,
+                64.0
+              ]
+            },
+            {
+              "attribute": "cpdis2",
+              "source_hdu": 14,
+              "extname": "WCSDVARR",
+              "extver": 4,
+              "shape_yx": [
+                32,
+                64
+              ],
+              "crpix": [
+                0.0,
+                0.0
+              ],
+              "crval": [
+                0.0,
+                0.0
+              ],
+              "cdelt": [
+                64.0,
+                64.0
+              ]
+            },
+            {
+              "attribute": "det2im1",
+              "source_hdu": 9,
+              "extname": "D2IMARR",
+              "extver": 3,
+              "shape_yx": [
+                32,
+                64
+              ],
+              "crpix": [
+                0.0,
+                0.0
+              ],
+              "crval": [
+                0.0,
+                0.0
+              ],
+              "cdelt": [
+                64.0,
+                64.0
+              ]
+            },
+            {
+              "attribute": "det2im2",
+              "source_hdu": 10,
+              "extname": "D2IMARR",
+              "extver": 4,
+              "shape_yx": [
+                32,
+                64
+              ],
+              "crpix": [
+                0.0,
+                0.0
+              ],
+              "crval": [
+                0.0,
+                0.0
+              ],
+              "cdelt": [
+                64.0,
+                64.0
+              ]
+            }
+          ],
+          "astropy_constructor_warnings": [],
+          "center_xy_native_origin0": [
+            2047.1442916218648,
+            1356.1620616796106
+          ],
+          "center_xy_astropy_origin0": [
+            2047.1443515891365,
+            1356.1620721704612
+          ],
+          "center_inside_array_bounds": true,
+          "center_min_edge_distance_pixels": 690.8379383203894,
+          "max_world_to_pixel_native_astropy_difference_pixels": 5.9967271681671264e-05,
+          "pixel_samples_origin0": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              4095.0,
+              0.0
+            ],
+            [
+              0.0,
+              2047.0
+            ],
+            [
+              4095.0,
+              2047.0
+            ],
+            [
+              2047.5,
+              1023.5
+            ]
+          ],
+          "max_forward_ra_difference_arcsec": 2.1722553356084973e-05,
+          "max_forward_dec_difference_arcsec": 0.000336606908746262,
+          "max_native_roundtrip_difference_pixels": 1.1872917560218355e-07,
+          "wcs_scope": "SIP plus explicit embedded CPDIS/DET2IM tables"
+        }
+      ]
+    },
+    {
+      "name": "jw02514159001_03201_00002_nrcb1_cal.fits",
+      "local_path": "/private/tmp/cosmos-native-inspection/jw02514159001_03201_00002_nrcb1_cal.fits",
+      "remote_uri": "arc:projects/ots/torchsky-runs/cosmos-native-transfer-20261013182743/jw02514159001_03201_00002_nrcb1_cal.fits",
+      "bytes": 117576000,
+      "sha256": "22c44845cd6d9e837e5b15907571663fe8a031da5e33e1461a9d4a25be8075f4",
+      "size_and_sha256_match_transfer_record": true,
+      "hdu_inventory": [
+        {
+          "index": 0,
+          "type": "IMAGE",
+          "extname": null,
+          "extver": null,
+          "shape_yx_or_tensor_order": [],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 1,
+          "type": "IMAGE",
+          "extname": "SCI",
+          "extver": 1,
+          "shape_yx_or_tensor_order": [
+            2048,
+            2048
+          ],
+          "bunit": "MJy/sr",
+          "table_info": null
+        },
+        {
+          "index": 2,
+          "type": "IMAGE",
+          "extname": "ERR",
+          "extver": 1,
+          "shape_yx_or_tensor_order": [
+            2048,
+            2048
+          ],
+          "bunit": "MJy/sr",
+          "table_info": null
+        },
+        {
+          "index": 3,
+          "type": "IMAGE",
+          "extname": "DQ",
+          "extver": 1,
+          "shape_yx_or_tensor_order": [
+            2048,
+            2048
+          ],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 4,
+          "type": "IMAGE",
+          "extname": "AREA",
+          "extver": 1,
+          "shape_yx_or_tensor_order": [
+            2048,
+            2048
+          ],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 5,
+          "type": "IMAGE",
+          "extname": "VAR_POISSON",
+          "extver": 1,
+          "shape_yx_or_tensor_order": [
+            2048,
+            2048
+          ],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 6,
+          "type": "IMAGE",
+          "extname": "VAR_RNOISE",
+          "extver": 1,
+          "shape_yx_or_tensor_order": [
+            2048,
+            2048
+          ],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 7,
+          "type": "IMAGE",
+          "extname": "VAR_FLAT",
+          "extver": 1,
+          "shape_yx_or_tensor_order": [
+            2048,
+            2048
+          ],
+          "bunit": null,
+          "table_info": null
+        },
+        {
+          "index": 8,
+          "type": "BINARY_TABLE",
+          "extname": "ASDF",
+          "extver": null,
+          "shape_yx_or_tensor_order": null,
+          "bunit": null,
+          "table_info": {
+            "nrows": 1,
+            "colnames": [
+              "ASDF_METADATA"
+            ],
+            "tforms": [
+              "65555B"
+            ]
+          }
+        }
+      ],
+      "primary_evidence": {
+        "TELESCOP": "JWST",
+        "INSTRUME": "NIRCAM",
+        "DETECTOR": "NRCB1",
+        "FILTER": "F115W",
+        "DATE-OBS": "2023-12-09",
+        "TIME-OBS": "00:41:30.776",
+        "EXPSTART": 60287.02882842593,
+        "EXPEND": 60287.037775729164,
+        "EFFEXPTM": 773.047,
+        "CAL_VER": "3.0.0",
+        "CAL_VCS": "RELEASE",
+        "CRDS_VER": "13.2.6",
+        "CRDS_CTX": "jwst_1584.pmap",
+        "DATAMODL": "ImageModel"
+      },
+      "science_hdu_geometry": [
+        {
+          "hdu_index": 1,
+          "extver": 1,
+          "shape_yx": [
+            2048,
+            2048
+          ],
+          "bunit": "MJy/sr",
+          "s_region": "POLYGON ICRS  150.131940710 2.216668955 150.115774975 2.223531773 150.108883515 2.207570478 150.124936711 2.200549239",
+          "header_s_region_contains_center": true,
+          "wcs_name": null,
+          "ctype": [
+            "RA---TAN-SIP",
+            "DEC--TAN-SIP"
+          ],
+          "embedded_distortion_tables": [],
+          "astropy_constructor_warnings": [
+            "'datfix' made the change 'Set DATE-BEG to '2023-12-09T00:41:30.776' from MJD-BEG.\nSet DATE-AVG to '2023-12-09T00:47:57.299' from MJD-AVG.\nSet DATE-END to '2023-12-09T00:54:23.823' from MJD-END'.",
+            "'obsfix' made the change 'Set OBSGEO-L to    92.323102 from OBSGEO-[XYZ].\nSet OBSGEO-B to    12.184057 from OBSGEO-[XYZ].\nSet OBSGEO-H to 1669008824.607 from OBSGEO-[XYZ]'."
+          ],
+          "center_xy_native_origin0": [
+            1886.6028915980414,
+            1167.2123811495296
+          ],
+          "center_xy_astropy_origin0": [
+            1886.6028914625265,
+            1167.2123810187659
+          ],
+          "center_inside_array_bounds": true,
+          "center_min_edge_distance_pixels": 160.39710840195858,
+          "max_world_to_pixel_native_astropy_difference_pixels": 1.4707120499224402e-07,
+          "pixel_samples_origin0": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              2047.0,
+              0.0
+            ],
+            [
+              0.0,
+              2047.0
+            ],
+            [
+              2047.0,
+              2047.0
+            ],
+            [
+              1023.5,
+              1023.5
+            ]
+          ],
+          "max_forward_ra_difference_arcsec": 1.0231815394945443e-10,
+          "max_forward_dec_difference_arcsec": 4.3165471197426086e-11,
+          "max_native_roundtrip_difference_pixels": 2.5636381906224415e-09,
+          "wcs_scope": "FITS header SIP approximation; authoritative ASDF/GWCS not evaluated"
+        }
+      ]
+    }
+  ],
+  "torchfits_import_path": "/Users/fabbros/src/astroai/torchsky/.pixi/envs/test/lib/python3.13/site-packages/torchfits/__init__.py",
+  "torchfits_distribution_version": "1.0.0",
+  "torchsky_import_path": "/Users/fabbros/src/astroai/torchsky/src/torchsky/__init__.py",
+  "torchsky_distribution_version": "0.4.0.dev0",
+  "checkout_dirty": true,
+  "checkout_commit_is_not_immutable_implementation_identity": true,
+  "io_boundary": "All FITS headers/image subsets/embedded distortion arrays read with public Torchfits APIs; no custom FITS parser or Astropy FITS I/O.",
+  "samples_scope": "Eight 32x64 ACS distortion arrays and 250 total pixels in 5x5 SCI/ERR/DQ/AREA/variance crops; no full SCI images read.",
+  "shared_center_header_detector_support": true,
+  "authoritative_jwst_gwcs_verified": false,
+  "psf_uncertainty_scientific_calibration_validated": false,
+  "asdf_installed": false,
+  "gwcs_installed": false,
+  "metadata_artifacts": [
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-13-native-file-full-headers.json",
+      "bytes": 299721,
+      "sha256": "519e6af6bba5df138870a907dc01ef3d1410b018d2e87c82222a36002f69ea67"
+    },
+    {
+      "path": "/Users/fabbros/src/astroai/torchsky-harness/.local-artifacts/cosmos/2026-10-13-native-file-inspection.json",
+      "bytes": 40082,
+      "sha256": "675cf0caa99c8406f393002630c64495c0cdc1d087cde6999ba63a3d4605f750"
+    }
+  ],
+  "limits": [
+    "Native/Astropy header WCS agreement is a bounded geometry check, not photometric/PSF/uncertainty validation.",
+    "JWST TAN-SIP is a FITS header approximation; authoritative ASDF/GWCS not decoded/evaluated because optional packages are absent.",
+    "Only current active ACS WCS with embedded SIP/CPDIS/DET2IM used; alternate headerlets/WCSCORR are inventoried but not reinterpreted.",
+    "Missing variance BUNIT keywords are recorded as missing; variance-unit semantics are not independently certified.",
+    "Tiny crops do not establish field-wide quality, DQ masks or covariance calibration."
+  ]
+}

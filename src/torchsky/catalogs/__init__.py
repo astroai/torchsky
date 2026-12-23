@@ -7,7 +7,14 @@ from typing import TYPE_CHECKING
 from .index import HealpixIndex
 from .index import cap_covering_pixels
 from .index import nside_for_cap
-from .astrometry import Astrometry, MotionPrior, propagate_astrometry
+from .astrometry import (
+    Astrometry,
+    CovarianceSanitizeReport,
+    MotionPrior,
+    MotionPriorAccumulator,
+    propagate_astrometry,
+    sanitize_covariance,
+)
 from ._blends import BlendAssociation
 from .association import (
     Association,
@@ -19,6 +26,7 @@ from .association import (
 )
 from .catalog import Catalog
 from .partition import PartitionPlan, healpix29, margin_arcsec
+from .reciprocal import ReciprocalMatchResult, match_reciprocal_astrometric
 from .multi import (
     ManyMatchResult,
     SelfMatchResult,
@@ -32,6 +40,14 @@ from .core import (
     CrossmatchResult,
     crossmatch_sky,
 )
+from .clustering import (
+    AngularCorrelation,
+    ClusteringRedshift,
+    angular_auto_correlation,
+    angular_cross_correlation,
+    angular_pair_counts,
+    clustering_redshift,
+)
 from .sky_index import (
     NearestResult,
     SkyIndex,
@@ -44,6 +60,23 @@ if TYPE_CHECKING:
     from typing import Any
 
     from torch import Tensor
+
+    from .crowded import (
+        CrowdedCompanionFit,
+        CrowdedEPSFField,
+        CrowdedEPSFFit,
+        CrowdedFieldExposure,
+        CrowdedFieldFit,
+        CrowdedFieldProfile,
+        CrowdedVisitEPSFFit,
+        CrowdedVisitField,
+        fit_crowded_companions,
+        fit_crowded_epsf,
+        fit_crowded_field,
+        fit_visit_epsf,
+        profile_crowded_field,
+        surface_brightness_fluctuation_nll,
+    )
 
 del TYPE_CHECKING
 
@@ -71,12 +104,31 @@ _DEBLENDING_EXPORTS = {
     "fit_parametric_deblending",
 }
 
+_CROWDED_EXPORTS = {
+    "CrowdedCompanionFit",
+    "CrowdedEPSFField",
+    "CrowdedEPSFFit",
+    "CrowdedFieldExposure",
+    "CrowdedFieldFit",
+    "CrowdedFieldProfile",
+    "CrowdedVisitEPSFFit",
+    "CrowdedVisitField",
+    "fit_crowded_companions",
+    "fit_crowded_epsf",
+    "fit_crowded_field",
+    "fit_visit_epsf",
+    "profile_crowded_field",
+    "surface_brightness_fluctuation_nll",
+}
+
 
 def __getattr__(name: str) -> Any:
     if name in _PHOTOMETRY_EXPORTS:
         module = ".photometry"
     elif name in _DEBLENDING_EXPORTS:
         module = ".deblending"
+    elif name in _CROWDED_EXPORTS:
+        module = ".crowded"
     else:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     from importlib import import_module
@@ -159,6 +211,10 @@ def crossmatch(
 
 
 __all__ = [
+    "AngularCorrelation",
+    "angular_auto_correlation",
+    "angular_cross_correlation",
+    "angular_pair_counts",
     "Association",
     "BlendAssociation",
     "Astrometry",
@@ -167,13 +223,24 @@ __all__ = [
     "associate",
     "associate_many",
     "NWayAssociation",
+    "CovarianceSanitizeReport",
     "MotionPrior",
+    "MotionPriorAccumulator",
     "propagate_astrometry",
+    "sanitize_covariance",
     "Catalog",
     "CatalogStreamDataset",
     "BackgroundModel",
     "BlendFitDiagnostics",
     "BlockSparseCovariance",
+    "CrowdedCompanionFit",
+    "CrowdedEPSFField",
+    "CrowdedEPSFFit",
+    "CrowdedFieldExposure",
+    "CrowdedFieldFit",
+    "CrowdedFieldProfile",
+    "CrowdedVisitEPSFFit",
+    "CrowdedVisitField",
     "CrossmatchResult",
     "ForwardPhotometryResult",
     "FactorizationBlendDiagnostics",
@@ -189,24 +256,34 @@ __all__ = [
     "ParametricBounds",
     "ParametricDeblendResult",
     "PhotometrySolver",
+    "ReciprocalMatchResult",
     "SelfMatchResult",
     "SkyIndex",
     "SourceGrouping",
     "build_source_groups",
+    "fit_crowded_companions",
+    "fit_crowded_epsf",
     "cap_covering_pixels",
+    "ClusteringRedshift",
+    "clustering_redshift",
     "count_within",
     "crossmatch",
     "crossmatch_exact",
     "crossmatch_many",
     "crossmatch_self",
     "crossmatch_sky",
+    "fit_crowded_field",
     "fit_forced_photometry",
     "fit_morphology_spectrum_deblending",
     "fit_parametric_deblending",
+    "fit_visit_epsf",
     "healpix29",
     "join_rows",
     "margin_arcsec",
     "match_nearest",
+    "match_reciprocal_astrometric",
     "match_within",
     "nside_for_cap",
+    "profile_crowded_field",
+    "surface_brightness_fluctuation_nll",
 ]

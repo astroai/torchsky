@@ -4,7 +4,7 @@ d_e(xi) = (1/Q) sum_q exp(gamma_e(lambda_q)) c_q(xi) + B_e(xi) + n_e(xi)
 c_q(xi) = int d^2u k_e(u; lambda_q) s(Omega_e(xi) + u, lambda_q)          (render.py)
 Omega_e(xi) = x'(xi) + M_e x'(xi) + t_e,    x' = X_wcs(xi) + shift0_e
 gamma_e(lambda) = gbar(lambda, filter input, instrument) + tau_ge u_e  -  m(lambda)                    (m = gauge projection, F17)
-k_e: kernel code h = hbar(lambda_pivot, filter input, instrument) + tau_ke z_e   (kernel.py)
+k_e: kernel code h = hbar(lambda, filter input, instrument) + tau_ke z_e, with optional source-position dependence (kernel.py)
 B_e(xi) = sum_6 b_ej P_j(xi) + rows_e[row] + cols_e[col] (stripes, where the instrument declares them)
 sigma^2 = (sigma_pipe exp(h_sigma[det, filter]))^2 + (f_floor[channel] |S|)^2
 """
@@ -12,6 +12,7 @@ sigma^2 = (sigma_pipe exp(h_sigma[det, filter]))^2 + (f_floor[channel] |S|)^2
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 import numpy as np
 import torch
@@ -30,8 +31,11 @@ from ._kernel import (
     lam_feats,
     mlp,
 )
+from ._observations import tangent_to_detector
 from ._render import (
     Levels,
+    bspline_prefilter,
+    direct_levels,
     kernel_level_values,
     kernel_level_values_grouped,
     pooled_level,
@@ -41,6 +45,13 @@ from ._render import (
 LATTICE = torch.tensor(
     [[x, y] for y in (-0.8, 0.0, 0.8) for x in (-0.8, 0.0, 0.8)], dtype=torch.float32
 )
+_DETECTOR_CORNERS = ((-1, -1), (1, -1), (-1, 1), (1, 1))
+
+
+def detector_corner_weights(xi):
+    """Bilinear weights in normalized (col, row) order, held at the chip edge outside it."""
+    x, y = ((xi.clamp(-1, 1) + 1) * 0.5).unbind(-1)
+    return torch.stack([(1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y], -1)
 
 
 def legendre6(xi):
@@ -60,6 +71,68 @@ def resolve_instrument_options(cfg, n_inst, log=None):
                 f"fit is the reference instrument's; -1 = all training exposures, weighted by their number, is a compromise)"
             )
         cfg.gauge_ref_inst = -1
+
+
+def exposure_groups(inst, n_inst, cfg, sky):
+    """Group of every exposure for the item sky's group departures (ItemSky.n_groups > 1): the reference instrument
+    (--gauge-ref-inst) is group 0 and the others follow in their index order. A host list; all zeros with one group."""
+    inst = [int(i) for i in np.asarray(inst).tolist()]
+    n_groups = int(getattr(sky, "n_groups", 1))
+    if n_groups == 1:
+        return [0] * len(inst)
+    ref = int(getattr(cfg, "gauge_ref_inst", -1))
+    if n_groups != n_inst or not 0 <= ref < n_inst:
+        raise SystemExit(
+            f"sky groups by instrument need one group per instrument ({n_inst}, the sky has {n_groups}) and an explicit reference "
+            f"instrument (--gauge-ref-inst, now {ref})"
+        )
+    order = [ref] + [i for i in range(n_inst) if i != ref]
+    rank = {i: g for g, i in enumerate(order)}
+    return [rank[i] for i in inst]
+
+
+def exposure_epochs(meta, cfg, sky):
+    """Time of every exposure for the item sky's motion (ItemSky.motion), in years from the sky's reference time: a host list, all zeros
+    without motion.
+
+    The reference time, set once and kept by the sky, is the mean time of the training exposures of the reference instrument
+    (--gauge-ref-inst; every training exposure when -1). Exposures within --internal motion_epoch_days of the first exposure of their
+    epoch (in time order) share the epoch's mean time, so that they are rendered from one view of the items; the position this costs an
+    item is at most its motion times half that span (0.14 mas at 10 mas / year over 10 days). Needs the card TSMJD on every exposure."""
+    n = len(meta["inst"])
+    if not getattr(sky, "motion", False):
+        return [0.0] * n
+    mjd = np.asarray(meta.get("mjd") or [0.0] * n, np.float64)
+    if not np.all(np.isfinite(mjd) & (mjd > 0)):
+        raise SystemExit(
+            "item motion (--internal sky_motion:on) needs the time of every exposure (card TSMJD, set by load_exposures from "
+            "EXPMID or EXPSTART and EXPEND)"
+        )
+    first = sky.motion_t0 is None
+    if first:
+        train = np.asarray(meta["train"], bool)
+        ref = int(getattr(cfg, "gauge_ref_inst", -1))
+        sel = train & (np.asarray(meta["inst"]) == ref) if ref >= 0 else train
+        if not sel.any():
+            raise SystemExit(
+                "item motion: no training exposure of the reference instrument sets the reference time"
+            )
+        sky.motion_t0 = float(mjd[sel].mean())
+    days = float(getattr(cfg, "motion_epoch_days", 10.0))
+    order = np.argsort(mjd, kind="stable")
+    t = np.empty(n, np.float64)
+    a = 0
+    while a < n:
+        b = a
+        while b + 1 < n and mjd[order[b + 1]] - mjd[order[a]] <= days:
+            b += 1
+        idx = order[a : b + 1]
+        t[idx] = mjd[idx].mean()
+        a = b + 1
+    years = (t - float(sky.motion_t0)) / 365.25
+    if first and n:
+        sky.motion_span = max(1.0, float(np.abs(years).max()))
+    return [float(y) for y in years]
 
 
 class FieldOperator(nn.Module):
@@ -88,12 +161,23 @@ class FieldOperator(nn.Module):
     blur_r2: torch.Tensor
     blur_logw: torch.Tensor
     kc_off: torch.Tensor  # only with the kernel-centroid gauge
+    e_time: torch.Tensor  # only with the instrument state: scaled time of each exposure
+    e_kappa: torch.Tensor  # only with the model-based photon noise: variance per unit signal of each exposure
 
     def __init__(self, cfg, fset, meta, sky, dev):
         """meta: dict of per-exposure lists/arrays: filt, inst, chan, det, train(bool), R (E,2,2), sigbar, det_shape (E,2), shift0 (E,2),
         stripes (bool), plus inst_info [{name, diameter_m}], chan_pixel_arcsec, n_det, n_inst, n_chan, det_names."""
         super().__init__()
         self.cfg, self.fset, self.dev = cfg, fset, dev
+        self.psf_mode = getattr(cfg, "psf_mode", "pivot")
+        self.spatial_psf = self.psf_mode == "chromatic_spatial"
+        if self.spatial_psf and torch.device(dev).type not in ("cpu", "cuda"):
+            raise ValueError(
+                "chromatic_spatial PSF requires float64 WCS on CPU or CUDA"
+            )
+        self.kc_on = bool(int(getattr(cfg, "kernel_centroid_gauge", 0) or 0))
+        if self.kc_on and self.psf_mode != "pivot":
+            raise ValueError("kernel_centroid_gauge requires the pivot PSF mode")
         E = len(meta["filt"])
         self.E = E
 
@@ -120,6 +204,12 @@ class FieldOperator(nn.Module):
             [int(x) for x in meta["chan"]],
         )  # host copies: no device syncs in hot paths
         self.l_shape = [tuple(int(v) for v in x) for x in meta["det_shape"]]
+        if self.spatial_psf and any(min(shape) < 2 for shape in self.l_shape):
+            raise ValueError(
+                "chromatic_spatial PSF requires a two-dimensional detector"
+            )
+        if self.spatial_psf and cfg.amplitude == "free":
+            raise ValueError("chromatic_spatial PSF requires normalized kernels")
         self.meta = meta
         lam, w, curves, piv = fset.tensors(dev)
         self.register_buffer("lam", lam)  # (nf, Q)
@@ -134,6 +224,8 @@ class FieldOperator(nn.Module):
             cfg, n_inst
         )  # no-op when the command line (or a test) already did it
         self.n_det, self.n_inst, self.n_chan = n_det, n_inst, n_chan
+        self.e_group_host = exposure_groups(meta["inst"], n_inst, cfg, sky)
+        self.e_years_host = exposure_epochs(meta, cfg, sky)
         # render pitch per channel: --render-pitch, or (0) the largest sky_pitch / k at or below (channel pixel) / --render-os-pix
         self.levels_ch, self.os_ch, self.render_pitch_ch = [], [], []
         for c in range(n_chan):
@@ -178,7 +270,14 @@ class FieldOperator(nn.Module):
         )
         self.net = KernelNet(enc, dh=cfg.dh, hidden=cfg.k_hidden, layers=cfg.k_layers)
         self.codes = Codes(
-            len(fset), n_inst, n_det, E, curves, cfg.filter_input, dh=cfg.dh
+            len(fset),
+            n_inst,
+            n_det,
+            E,
+            curves,
+            cfg.filter_input,
+            dh=cfg.dh,
+            spatial=self.spatial_psf,
         )
         # ---- throughput (log) relative to T/(lambda N)
         self.gbar = mlp(9 + 16 + 4, 32, 1, 2, zero_last=True)
@@ -288,9 +387,44 @@ class FieldOperator(nn.Module):
         self.register_buffer("blur_r2", r2, persistent=False)
         self.register_buffer("blur_logw", -0.5 * r2 / Rw**2, persistent=False)
         # ---- kernel-centroid gauge (F43, kernel_centroid_gauge): nothing is made when it is off, so the default path is unchanged
-        self.kc_on = bool(int(getattr(cfg, "kernel_centroid_gauge", 0) or 0))
         if self.kc_on:
             self._init_kernel_centroid(meta, fpix, fdiam)
+        # ---- state of the instrument over (detector, position, wavelength, time) (onesky 2.11): nothing is made when it is off. Made last
+        # and with the global random state put back, so that a fit with the state starts from the same kernel network, codes and items as
+        # the fit without it.
+        self.state_on = int(getattr(cfg, "state_dim", 0) or 0) > 0
+        if self.state_on:
+            from ._state import InstrumentState
+
+            rng = torch.get_rng_state()
+            torch.manual_seed(int(getattr(cfg, "seed", 0)) + 7919)
+            self.state = InstrumentState(
+                n_det,
+                n_inst,
+                m=int(cfg.state_dim),
+                hidden=int(cfg.state_hidden),
+                dh=cfg.dh,
+            )
+            torch.set_rng_state(rng)
+            mjd = np.asarray(meta.get("mjd") or [0.0] * E, np.float64)
+            ref = meta.get("mjd_ref")
+            if (
+                ref is None
+            ):  # the centre and half span of the exposures of the fit, kept with the fit: later exposures use the same scaling
+                lo, hi = float(mjd.min()), float(mjd.max())
+                ref = meta["mjd_ref"] = [0.5 * (lo + hi), max(0.5 * (hi - lo), 1e-3)]
+            self.register_buffer(
+                "e_time", t(np.clip((mjd - ref[0]) / ref[1], -1.5, 1.5), torch.float32)
+            )
+        # ---- photon noise from the model's own signal (onesky 2.5 level N2): variance += kappa_e exp(hp) max(S, 0); off when no exposure
+        # carries a kappa (variance per unit signal, in data units)
+        kap = np.asarray(meta.get("kappa") or [0.0] * E, np.float64)
+        self.pois_on = bool(int(getattr(cfg, "noise_poisson", 0) or 0)) and bool(
+            (kap > 0).any()
+        )
+        if self.pois_on:
+            self.register_buffer("e_kappa", t(kap, torch.float32))
+            self.hp = nn.Parameter(torch.zeros(n_det, len(fset), device=dev))
 
     # ------------------------------------------------------------------ setup helpers
     @staticmethod
@@ -303,6 +437,13 @@ class FieldOperator(nn.Module):
         spec = {"k_exp": (km(cfg.k_exp), cfg.tau0_code)}
         if cfg.amplitude == "structured":
             spec["g_exp"] = (glob, cfg.tau0_g)
+        if (
+            int(getattr(cfg, "state_dim", 0) or 0) > 0
+        ):  # amplitudes of the three fields decoded from the instrument state
+            spec["s_k"] = (glob, float(cfg.tau0_state_k))
+            if cfg.amplitude == "structured":
+                spec["s_g"] = (glob, float(cfg.tau0_state_g))
+            spec["s_d"] = (glob, float(cfg.tau0_state_d))
         return spec
 
     def g_filt(self, f_idx):
@@ -312,12 +453,21 @@ class FieldOperator(nn.Module):
 
     # ------------------------------------------------------------------ blur gauge
     def mean_codes(self, f):
-        """Mean kernel code of filter f (the code at its pivot wavelength, z = 0) at every lambda node: (Q, dh)."""
+        """Base kernel code of filter f at each lambda node (Q, dh), with zero exposure and spatial effects."""
         f = torch.as_tensor(f, device=self.dev)
-        Q = self.fset.Q
         ins = self.e_inst[(self.e_filt == f).nonzero()[0, 0]]
-        fq, iq = f.expand(Q), ins.expand(Q)
-        return self.codes.hbar_at(self.piv[f].expand(Q), fq, iq)
+        return self.kernel_codes(f, ins)
+
+    def kernel_codes(self, f, ins, e=None, *, wavelengths=None):
+        """Wavelength codes (Q, dh), with the exposure effect when a row is supplied."""
+        lam = self.lam[f] if wavelengths is None else wavelengths
+        if self.psf_mode == "pivot":
+            lam = self.piv[f].expand(lam.shape)
+        h = self.codes.hbar_at(lam, f.expand(lam.shape), ins.expand(lam.shape))
+        tk = self.tau("k_exp")
+        if e is not None and tk is not None:
+            h = h + tk * self.codes.z[e][None]
+        return h
 
     def blur_moment(self, dil=1.0, f=None):
         """Core second moment (Gaussian window of width 2 sqrt(floor)) of the mean kernel of filter f (default: the blur reference), averaged
@@ -497,7 +647,11 @@ class FieldOperator(nn.Module):
         if d is not None:
             P["dil"] = d
         if self.amp == "structured":
-            P["m"] = self.gauge_mean(P)  # (nf, Q)
+            if getattr(self.cfg, "freeze_sky", 0):
+                # response-only fit: the sky is given, so it carries the flux scale; the throughput keeps its mean (no convention is needed)
+                P["m"] = torch.zeros(len(self.fset), self.fset.Q, device=self.dev)
+            else:
+                P["m"] = self.gauge_mean(P)  # (nf, Q)
         return P
 
     def gbar_at(self, lam, f_idx, inst_idx):
@@ -519,7 +673,53 @@ class FieldOperator(nn.Module):
         tg = self.tau("g_exp")
         if tg is not None:
             g = g + tg * self.u[e][:, None]
+        ts = self.tau("s_g") if self.state_on else None
+        if (
+            ts is not None
+        ):  # the state's throughput field, averaged over the lattice: the convention m(lambda) then covers it too
+            g = g + ts * self.state.decode(
+                "s_g", self._state(e, LATTICE.to(self.dev), lamf)
+            )[..., 0].mean(-1)
         return g
+
+    # ------------------------------------------------------------------ the state of the instrument (onesky 2.11)
+    def _state(self, e, xi, lam):
+        """State at the normalised detector positions xi (M, 2) and the wavelengths lam ((L,) shared, or (n, L)) of the exposures e (an
+        index, or (n,) indices): (n, L, M, m)."""
+        e = torch.as_tensor(e, device=self.dev).reshape(-1)
+        n = e.numel()
+        lam = lam[None].expand(n, -1) if lam.dim() == 1 else lam
+        return self.state(
+            self.e_det[e],
+            self.e_inst[e],
+            self.e_time[e],
+            xi[None].expand(n, -1, -1),
+            lam,
+        )
+
+    def state_shift(self, e, xi, lam):
+        """Displacement [arcsec, sky frame] decoded from the state at positions xi (M, 2) and wavelengths lam (Q,) of exposure e: (Q, M, 2).
+        The state gives it in the detector-aligned frame (a pattern fixed on a detector turns on the sky with the roll angle) and it is
+        turned to the sky frame by the exposure's R_e, as the kernel's offsets are. Its mean over the exposure's lattice and wavelength
+        nodes is removed: the translation of an exposure stays in its own six numbers."""
+        d = self.state.decode("s_d", self._state(e, xi, lam)[0])
+        d0 = self.state.decode(
+            "s_d", self._state(e, LATTICE.to(self.dev), lam)[0]
+        ).mean((0, 1))
+        return self.tau("s_d") * ((d - d0) @ self.e_R[e].T)
+
+    def state_fields(self, eids):
+        """The decoded fields, before their amplitudes, on the 3 x 3 lattice and the wavelength nodes of each of the exposures eids:
+        {'s_k': (n, Q, 9, dh), 's_g': (n, Q, 9), 's_d': (n, Q, 9, 2) with zero mean per exposure}. What the priors and the update of the
+        amplitudes see."""
+        eids = torch.as_tensor(eids, device=self.dev).reshape(-1)
+        s = self._state(eids, LATTICE.to(self.dev), self.lam[self.e_filt[eids]])
+        out = {"s_k": self.state.decode("s_k", s)}
+        if "s_g" in self.tau.mode:
+            out["s_g"] = self.state.decode("s_g", s)[..., 0]
+        d = self.state.decode("s_d", s)
+        out["s_d"] = d - d.mean((1, 2), keepdim=True)
+        return out
 
     def gauge_mean(self, P):
         """m(lambda) = T-weighted mean of gamma_raw over the reference set at each Lambda node (F17): subtracting it makes the mean
@@ -555,9 +755,16 @@ class FieldOperator(nn.Module):
 
     # ------------------------------------------------------------------ components at points of one exposure
     def codes_at(self, e, xi, P):
-        """Kernel codes for exposure e at normalised positions xi (M, 2): (Q, M, dh)."""
+        """Kernel codes at normalised detector positions (Q, M, dh). Spatial rendering evaluates these only at the chip corners."""
         f, ins = self.e_filt[e], self.e_inst[e]
         Q, M = self.fset.Q, xi.shape[0]
+        if self.psf_mode != "pivot":
+            h = self.kernel_codes(f, ins, e)[:, None].expand(Q, M, -1)
+            if self.spatial_psf:
+                assert self.codes.corner_offsets is not None
+                offsets = self.codes.corner_offsets[self.e_det[e]]
+                h = h + (detector_corner_weights(xi) @ offsets)[None]
+            return h
         fq = f.expand(Q)
         iq = ins.expand(Q)
         h = self.codes.hbar_at(self.piv[f].expand(Q), fq, iq)  # (Q, dh) pivot code
@@ -565,6 +772,11 @@ class FieldOperator(nn.Module):
         tk = self.tau("k_exp")
         if tk is not None:
             h = h + tk * self.codes.z[e][None, None]
+        ts = self.tau("s_k") if self.state_on else None
+        if (
+            ts is not None
+        ):  # the kernel code follows the state: detector, position on it, wavelength inside the band, time
+            h = h + ts * self.state.decode("s_k", self._state(e, xi, self.lam[f])[0])
         return h
 
     def gamma_at(self, e, xi, P):
@@ -578,6 +790,9 @@ class FieldOperator(nn.Module):
         tg = self.tau("g_exp")
         if tg is not None:
             g = g + tg * self.u[e]
+        ts = self.tau("s_g") if self.state_on else None
+        if ts is not None:
+            g = g + ts * self.state.decode("s_g", self._state(e, xi, lam)[0])[..., 0]
         return g - P["m"][f][:, None]
 
     def positions(self, e, X, Y, xi, P, c0=None):
@@ -602,7 +817,39 @@ class FieldOperator(nn.Module):
             ],
             -1,
         )
-        return x + Mx + a[4:6]
+        out = x + Mx + a[4:6]
+        if self.state_on and self.tau("s_d") is not None:
+            out = out + self.state_shift(e, xi, self.lam[self.e_filt[e]])
+        return out
+
+    def source_weights(self, e, pix) -> Callable:
+        """Compute the four source-side PSF weights at a rendering level's sky grid."""
+        if "detector_wcs" not in pix:
+            raise ValueError("chromatic_spatial PSF requires the exposure's header WCS")
+        wcs = pix["detector_wcs"]
+        a = (self.affine[e] * self.aff_scale).to(torch.float64)
+        matrix = a[:4].view(2, 2)
+        inv = torch.linalg.inv(torch.eye(2, device=a.device, dtype=a.dtype) + matrix)
+        origin = a.new_tensor(pix.get("c0", (0.0, 0.0)))
+        if self.aff_ref is not None:
+            origin = origin - self.aff_ref[e]
+        shift = a[4:6] + matrix @ origin
+        cut_y, cut_x = pix["cut0"]
+        cut_origin = a.new_tensor((cut_x, cut_y))
+        # Convert back to whole-chip pixels before forming the weight for each source.
+        extent = self.e_shape[e].flip(0) - 1
+
+        def weights(X, Y):
+            sky = torch.stack([X, Y], -1).to(a.dtype)
+            tangent = (sky - shift) @ inv.T - self.shift0[e]
+            pixel = tangent_to_detector(wcs, tangent) + cut_origin
+            return (
+                detector_corner_weights(2 * pixel / extent - 1)
+                .movedim(-1, 0)
+                .to(X.dtype)
+            )
+
+        return weights
 
     def et(self, e):
         """Device scalar index tensor of exposure e (an int), made once: no host-to-device copy per patch and step."""
@@ -627,16 +874,54 @@ class FieldOperator(nn.Module):
     def sigma(self, e, S, sig_pipe):
         h = 3 * torch.tanh(self.hs[self.e_det[e], self.e_filt[e]] / 3)
         fl = F.softplus(self.floor_raw[self.e_chan[e]])
-        return torch.sqrt((sig_pipe * torch.exp(h)) ** 2 + (fl * S) ** 2)
+        var = (sig_pipe * torch.exp(h)) ** 2 + (fl * S) ** 2
+        if self.pois_on:  # photon noise of the source from the model's own signal, never from the data
+            hp = 3 * torch.tanh(self.hp[self.e_det[e], self.e_filt[e]] / 3)
+            var = var + self.e_kappa[e] * torch.exp(hp) * S.clamp(min=0)
+        return torch.sqrt(var)
 
     def levels_of(self, e):
         return self.levels_ch[
             self.l_chan[int(e)] if isinstance(e, int) else int(self.e_chan[e])
         ]
 
+    def detector_frame_levels(self, levels):
+        if self.cfg.render_frame != "detector":
+            return ()
+        return tuple(
+            lvl
+            for lvl in range(levels.L + 1)
+            if not pooled_level(levels, self.sky.pitch, lvl)
+        )
+
     # ------------------------------------------------------------------ kernels at region nodes
     def node_kernels(self, e, xi_nodes, P):
-        """Discrete level kernels for the region nodes of exposure e: list over levels of (n, Q, kh, kw)."""
+        """Discrete kernels (n, Q, kh, kw) at n detector positions. For a spatial PSF logZ is per corner."""
+        if self.psf_mode != "pivot":
+            lv = self.levels_of(e)
+            nodes = (
+                xi_nodes.new_tensor(_DETECTOR_CORNERS)
+                if self.spatial_psf
+                else xi_nodes[:1]
+            )
+            h = self.codes_at(e, nodes, P).permute(1, 0, 2)
+            Ks, logZ = kernel_level_values_grouped(
+                self.net,
+                lv,
+                self.e_R[e][None],
+                h.flatten(0, 1)[None],
+                amp_free=(self.amp == "free"),
+                ckpt=bool(self.cfg.ckpt_kernel),
+                dil=P.get("dil"),
+                det_frame=self.detector_frame_levels(lv),
+            )
+            Ks = [K[0].unflatten(0, (h.shape[0], self.fset.Q)) for K in Ks]
+            if self.spatial_psf:
+                w = detector_corner_weights(xi_nodes)
+                Ks = [torch.einsum("nm,mqij->nqij", w, K) for K in Ks]
+            else:
+                Ks = [K.expand(xi_nodes.shape[0], -1, -1, -1) for K in Ks]
+            return Ks, logZ[0].view(h.shape[0], self.fset.Q)
         h = self.codes_at(e, xi_nodes, P)  # (Q, n, dh)
         Q, n, dh = h.shape
         Ks, logZ = kernel_level_values(
@@ -663,10 +948,49 @@ class FieldOperator(nn.Module):
         self, items, P, view=None, detach_sky=False, jitter=False, region_px=None
     ):
         """Batched overlap-add FFT render of several patches: items = list of (eid, pix). Patches are grouped by channel (same level grids);
-        one fixed window per level and group, one grouped kernel evaluation, one batched FFT per level. Returns a list of dicts S, m."""
-        A = self.sky.coeffs(view)
-        if detach_sky:
-            A = A.detach()
+        one fixed window per level and group, one grouped kernel evaluation, one batched FFT per level. Returns a list of dicts S, m.
+        With exposure groups on the sky (ItemSky.n_groups > 1) or item motion, the patches of each group and epoch are rendered from
+        that group's view of the items at that epoch's time."""
+        if self.sky.n_groups == 1 and not getattr(self.sky, "motion", False):
+            return self._render_batch_view(
+                items, P, view, detach_sky, jitter, region_px
+            )
+        by_view: dict[tuple[int, float], list[int]] = {}
+        for k, (e, _) in enumerate(items):
+            e = int(e)
+            by_view.setdefault((self.e_group_host[e], self.e_years_host[e]), []).append(
+                k
+            )
+        outs: list[dict[str, torch.Tensor] | None] = [None] * len(items)
+        try:
+            for (g, y), ks in sorted(by_view.items()):
+                self.sky.group, self.sky.epoch_years = g, y
+                sub = self._render_batch_view(
+                    [items[k] for k in ks], P, view, detach_sky, jitter, region_px
+                )
+                for k, o in zip(ks, sub):
+                    outs[k] = o
+        finally:
+            self.sky.group, self.sky.epoch_years = 0, 0.0
+        return outs
+
+    def _render_batch_view(
+        self, items, P, view=None, detach_sky=False, jitter=False, region_px=None
+    ):
+        split = None
+        if getattr(self.cfg, "direct_compact", 0):
+            # direct path (off by default): compact items are read by the fine kernel levels at exact positions, not through the sky grid
+            A_wide, A_comp, idx = self.sky.coeffs_split(
+                float(self.cfg.direct_width) * self.sky.pitch, view
+            )
+            if detach_sky:
+                A_wide, A_comp = A_wide.detach(), A_comp.detach()
+            A = A_wide + A_comp
+            split = (bspline_prefilter(A_wide), A_comp, idx)
+        else:
+            A = self.sky.coeffs(view)
+            if detach_sky:
+                A = A.detach()
         region = region_px or self.cfg.region_px
         outs: list[dict[str, torch.Tensor] | None] = [None] * len(items)
         groups = {}
@@ -679,6 +1003,7 @@ class FieldOperator(nn.Module):
         for ch, ks in groups.items():
             lv = self.levels_ch[ch]
             poss, wts, codes, Rs, Phis, nps = [], [], [], [], [], []
+            source_weights = []
             for k in ks:
                 e, pix = items[k]
                 e_t = self.et(e)
@@ -687,16 +1012,27 @@ class FieldOperator(nn.Module):
                 )
                 if self.kc_on:  # kernel-centroid gauge (F43): the kernel moved by d_c in the detector frame = every read position moved by R_e d_c
                     pos = pos + self.e_R[e_t] @ self.kc_off[self.kc_class_host[e]]
-                ny, nx = self.l_shape[e]
-                nodes, w = region_nodes(
-                    pix["xi_px"], (ny, nx), region, bounds=pix.get("bounds")
-                )
-                xin = torch.stack(
-                    [nodes[:, 0] / (nx - 1) * 2 - 1, nodes[:, 1] / (ny - 1) * 2 - 1], -1
-                ).float()
+                if self.spatial_psf:
+                    xin = pos.new_tensor(_DETECTOR_CORNERS)
+                    source_weights.append(self.source_weights(e_t, pix))
+                elif self.psf_mode == "chromatic":
+                    xin = pos.new_zeros(1, 2)
+                    wts.append(pos.new_ones(1, pos.shape[1]))
+                else:
+                    ny, nx = self.l_shape[e]
+                    nodes, w = region_nodes(
+                        pix["xi_px"], (ny, nx), region, bounds=pix.get("bounds")
+                    )
+                    xin = torch.stack(
+                        [
+                            nodes[:, 0] / (nx - 1) * 2 - 1,
+                            nodes[:, 1] / (ny - 1) * 2 - 1,
+                        ],
+                        -1,
+                    ).float()
+                    wts.append(w)
                 codes.append(self.codes_at(e_t, xin, P).permute(1, 0, 2))  # (n, Q, dh)
                 poss.append(pos)
-                wts.append(w)
                 Rs.append(self.e_R[e_t])
                 Phis.append(self.Phi[self.l_filt[e]])
                 nps.append(pos.shape[1])
@@ -705,13 +1041,17 @@ class FieldOperator(nn.Module):
             Cb = torch.stack(
                 [torch.cat([c, c[:1].expand(nmax - c.shape[0], -1, -1)]) for c in codes]
             )  # (B, nmax, Q, dh)
-            Wb = torch.stack(
-                [
-                    torch.nn.functional.pad(
-                        w, (0, Npm - w.shape[1], 0, nmax - w.shape[0])
-                    )
-                    for w in wts
-                ]
+            Wb = (
+                None
+                if self.spatial_psf
+                else torch.stack(
+                    [
+                        torch.nn.functional.pad(
+                            w, (0, Npm - w.shape[1], 0, nmax - w.shape[0])
+                        )
+                        for w in wts
+                    ]
+                )
             )  # (B, nmax, Npm)
             Pb = torch.stack(
                 [
@@ -719,15 +1059,7 @@ class FieldOperator(nn.Module):
                     for p_ in poss
                 ]
             )  # (B, Q, Npm, 2)
-            det_frame = (
-                tuple(
-                    lvl
-                    for lvl in range(lv.L + 1)
-                    if not pooled_level(lv, self.sky.pitch, lvl)
-                )
-                if self.cfg.render_frame == "detector"
-                else ()
-            )
+            det_frame = self.detector_frame_levels(lv)
             Rb = torch.stack(Rs)
             Ks, _ = kernel_level_values_grouped(
                 self.net,
@@ -752,6 +1084,17 @@ class FieldOperator(nn.Module):
                 shift0=sh,
                 Rs=Rb,
                 det_frame=det_frame,
+                direct=None
+                if split is None
+                else {
+                    "levels": direct_levels(lv, self.sky.pitch, self.sky.floor),
+                    "C_wide": split[0],
+                    "A_comp": split[1],
+                    "idx": split[2],
+                    "view": 0 if view is None else view,
+                    "detach": detach_sky,
+                },
+                source_weights=source_weights if self.spatial_psf else None,
             )
             for b, k in enumerate(ks):
                 e, pix = items[k]
@@ -800,7 +1143,15 @@ class FieldOperator(nn.Module):
             / (self.e_sigbar[eids].mean() ** 2)
             * self.cfg.stripe_l2
         )
-        return z + u + aff + st
+        out = z + u + aff + st
+        if self.state_on:  # unit Gaussian prior on the decoded fields (before their amplitudes), at the lattice of these exposures
+            w = float(getattr(self.cfg, "state_prior", 1.0))
+            for name, f in self.state_fields(eids).items():
+                if self.tau(name) is not None:
+                    out = out + w * 0.5 * (
+                        f.pow(2).sum(-1).mean() if f.dim() == 4 else f.pow(2).mean()
+                    )
+        return out
 
     def shift_gauge(self, P):
         """Common shift: mean LEARNED displacement (Omega - X_wcs - shift0) over the training exposures at the 3x3 lattice, all lambda nodes [arcsec]
@@ -934,6 +1285,8 @@ class FieldOperator(nn.Module):
                 self.tau.mode[ax] = "off"
                 K0 = self.node_kernels(e, xi, P)[0][0]
                 self.tau.mode[ax] = saved[ax]
+                if not self.spatial_psf:
+                    K1, K0 = K1[:1], K0[:1]
                 num += float(((K1 - K0) ** 2).sum())
                 den += float((K1**2).sum())
             out[ax] = math.sqrt(num / max(den, 1e-30))

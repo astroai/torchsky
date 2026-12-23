@@ -10,9 +10,13 @@ from scipy.special import ndtr
 
 from torchsky.map.operators.continuous_response import (
     AchromaticPixelResponse,
+    InterpolatedSpectralPixelResponse,
     NativeQuadratureResponseOp,
 )
-from torchsky.map.operators.epsf import GaussianPixelResponse
+from torchsky.map.operators.epsf import (
+    BilinearSplinePixelResponse,
+    GaussianPixelResponse,
+)
 
 
 def _grid(lo=-3, hi=4, *, dtype=torch.float64, device="cpu"):
@@ -179,6 +183,34 @@ def test_chromatic_response_changes_flux_and_centroid_before_pixel_output():
         atol=5e-8,
         rtol=0,
     )
+
+
+def test_monochromatic_calibrations_interpolate_before_native_band_integration():
+    dtype = torch.float64
+    core = torch.tensor([[0.0, 1.0, 0.0]], dtype=dtype)
+    halo = torch.tensor([[0.2, 0.6, 0.2]], dtype=dtype)
+    bounds = (torch.full((2,), -1, dtype=dtype), torch.full((2,), 2, dtype=dtype))
+    first = BilinearSplinePixelResponse(core.expand(2, 2, 1, 3), 1, *bounds)
+    last = BilinearSplinePixelResponse(0.6 * halo.expand(2, 2, 1, 3), 1, *bounds)
+    response = InterpolatedSpectralPixelResponse(
+        torch.tensor([5000.0, 8000.0], dtype=dtype), (first, last)
+    )
+    op = _op(response=response)
+    source = torch.tensor([[1.0, 4.0], [0.0, 2.0]], dtype=dtype)
+    detector = op.detector_xy[:, None]
+    centre = op.source_xy[None, :]
+    at_first = first.pixel_fractions(detector, centre)
+    at_last = last.pixel_fractions(detector, centre)
+    expected = at_first @ (2 * source[:, 0] + source[:, 1]) + at_last @ (
+        2 * source[:, 1]
+    )
+    torch.testing.assert_close(op.forward(source), expected)
+    weights = torch.linspace(0.1, 1.0, detector.shape[0], dtype=dtype)
+    torch.testing.assert_close(
+        op.forward(source) @ weights, (op.adjoint(weights) * source).sum()
+    )
+    with pytest.raises(ValueError, match="outside the calibrated"):
+        response(detector, centre, source.new_tensor(8100.0), detector_footprint=None)
 
 
 def test_source_position_conditioning_and_source_side_band_weight():

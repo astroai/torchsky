@@ -27,12 +27,24 @@ namespace `torchsky.map.operators.epsf` unless the group text says otherwise.
 <class 'torchsky.map.operators.epsf.PixelIntegratedResponse'>
 ```
 
+<a id="torchsky.map.operators.epsf.SourceConditionedPixelResponse"></a>
+
+**`SourceConditionedPixelResponse`**
+
+```python
+<class 'torchsky.map.operators.epsf.SourceConditionedPixelResponse'>
+```
+
 ::: torchsky.map.operators.epsf
     options:
       members:
+        - BilinearSplinePixelResponse
+        - CauchyPixelResponse
         - GaussianPixelResponse
+        - IntegratedPixelResponse
         - NativePixelStamp
         - NativeStarFit
+        - SplinePixelResponse
         - native_pixel_stamp
         - profile_native_star
       heading_level: 3

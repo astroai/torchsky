@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from enum import Enum
+from math import isfinite
 from typing import Literal, cast
 
 import torch
@@ -327,6 +328,30 @@ class BackgroundFitSummary:
     leakage_fraction: float
 
 
+@dataclass(frozen=True)
+class LocalBackgroundFit:
+    """Batched local planes with a covariance for the predicted mean sky.
+
+    Attributes:
+        coeffs: Shape `(B, 3)` in the order (center, column slope, row slope).
+            The center is at the geometric center of the cutout and the slopes
+            are in image units per pixel. Invalid entries are NaN.
+        covariance: Shape `(B, 3, 3)` in the same coefficient order. This is
+            the inverse weighted normal matrix on the retained support. It
+            assumes independent errors with the supplied inverse variance
+            and treats the support selected by clipping as fixed. Invalid
+            entries are NaN.
+        valid: Boolean tensor of shape `(B,)` with the usable fits.
+        support_count: Integer tensor of shape `(B,)` with the number of
+            pixels retained for each fit.
+    """
+
+    coeffs: Tensor
+    covariance: Tensor
+    valid: Tensor
+    support_count: Tensor
+
+
 def constant_background(
     shape: tuple[int, int],
     *,
@@ -533,3 +558,404 @@ def fit_background_plane(
             (model_rms / torch.clamp(residual_rms, min=1.0e-8)).item()
         ),
     )
+
+
+def _fit_local_planes(
+    pixels: Tensor,
+    inverse_variance: Tensor,
+    support: Tensor,
+    x: Tensor,
+    y: Tensor,
+    min_support: int,
+) -> LocalBackgroundFit:
+    weights = torch.where(support, inverse_variance, 0)
+    # Normalize before the reductions so the rank test is independent of the
+    # noise units. Solve the two slope equations about the weighted centroid.
+    peak = weights.amax(dim=-1, keepdim=True)
+    safe_peak = torch.where(peak > 0, peak, 1)
+    weights = weights / safe_peak
+    total = weights.sum(dim=-1, keepdim=True).clamp_min(1)
+    weights = weights / total
+    mx = (weights * x).sum(dim=-1, keepdim=True)
+    my = (weights * y).sum(dim=-1, keepdim=True)
+    mp = (weights * pixels).sum(dim=-1, keepdim=True)
+    dx, dy, dp = x - mx, y - my, pixels - mp
+    gxx = (weights * dx.square()).sum(dim=-1)
+    gxy = (weights * dx * dy).sum(dim=-1)
+    gyy = (weights * dy.square()).sum(dim=-1)
+    dxp = (weights * dx * dp).sum(dim=-1)
+    dyp = (weights * dy * dp).sum(dim=-1)
+    det = gxx * gyy - gxy.square()
+    # det / trace**2 approximates the relative smaller eigenvalue near
+    # singularity. Reject spatial support that cannot constrain both slopes.
+    count = support.sum(dim=-1)
+    valid = (count >= min_support) & (
+        det > torch.finfo(pixels.dtype).eps * (gxx + gyy).square()
+    )
+    safe_det = torch.where(valid, det, 1)
+    inv_xx, inv_xy, inv_yy = gyy / safe_det, -gxy / safe_det, gxx / safe_det
+    slope_x = inv_xx * dxp + inv_xy * dyp
+    slope_y = inv_xy * dxp + inv_yy * dyp
+    mx, my, mp = mx.squeeze(-1), my.squeeze(-1), mp.squeeze(-1)
+    coeffs = torch.stack((mp - mx * slope_x - my * slope_y, slope_x, slope_y), dim=-1)
+
+    # Transform the covariance from the weighted centroid back to the
+    # geometric cutout center, retaining the intercept-slope cross terms.
+    inverse_total = (total.reciprocal() / safe_peak).squeeze(-1)
+    cov_xx = inv_xx * inverse_total
+    cov_xy = inv_xy * inverse_total
+    cov_yy = inv_yy * inverse_total
+    cov_cx = -(mx * cov_xx + my * cov_xy)
+    cov_cy = -(mx * cov_xy + my * cov_yy)
+    cov_cc = inverse_total - mx * cov_cx - my * cov_cy
+    covariance = torch.stack(
+        (cov_cc, cov_cx, cov_cy, cov_cx, cov_xx, cov_xy, cov_cy, cov_xy, cov_yy),
+        dim=-1,
+    ).reshape(-1, 3, 3)
+    valid = (
+        valid
+        & torch.isfinite(coeffs).all(dim=-1)
+        & torch.isfinite(covariance).all(dim=(-1, -2))
+        & (cov_cc > 0)
+        & (cov_xx > 0)
+        & (cov_yy > 0)
+    )
+    return LocalBackgroundFit(coeffs, covariance, valid, count)
+
+
+def _masked_cutout_median(values: Tensor, support: Tensor) -> Tensor:
+    # Sort and index on-device with a different number of samples per cutout.
+    ordered = torch.where(support, values, float("inf")).sort(dim=-1).values
+    count = support.sum(dim=-1, keepdim=True)
+    lower = ordered.gather(-1, (count.clamp_min(1) - 1) // 2)
+    upper = ordered.gather(-1, count // 2)
+    return torch.where(count > 0, 0.5 * lower + 0.5 * upper, 0)
+
+
+def fit_local_background_planes(
+    pixels: Tensor,
+    sky_mask: Tensor,
+    *,
+    inverse_variance: Tensor,
+    sigma_clip: float | None = 4.0,
+    max_iterations: int = 3,
+    min_support: int = 6,
+) -> LocalBackgroundFit:
+    """Fit a tilted local sky to independent, masked pixels in each cutout.
+
+    The fit uses weighted least squares. Each clipping pass measures the
+    median of the supported residuals, then standardizes deviations from that
+    median by each pixel's standard error. It retains deviations within
+    `sigma_clip` times the Gaussian-equivalent MAD, with a floor of one in
+    standardized units. The mask must exclude the target footprint, known
+    neighboring sources, and any pixels used in the downstream fit.
+
+    Args:
+        pixels: Floating-point cutouts of shape `(B, H, W)`. Calculations run
+            on their device in float64 for float64 input and float32 otherwise.
+        sky_mask: Boolean tensor of the same shape and device. True selects
+            candidate sky pixels. Nonfinite values and invalid weights are
+            excluded from the fit.
+        inverse_variance: Floating-point tensor of the same shape and device
+            with inverse noise variance in inverse squared image units.
+        sigma_clip: Positive rejection threshold in robust Gaussian sigmas.
+            Use `None` to retain all valid pixels selected by the mask.
+        max_iterations: Maximum number of clip-and-refit passes.
+        min_support: Required retained pixel count. Each cutout also needs
+            support that can constrain both slopes.
+
+    Returns:
+        A batched fit with the centered coefficients, coefficient covariance,
+        validity, and retained pixel count. To predict the sky at offset
+        `(dx, dy)` from the cutout center, use `a = (1, dx, dy)`.
+        Its mean is `a @ coeffs` and its variance is `a @ covariance @ a.T`.
+
+    Raises:
+        ValueError: If the shapes, tensor types, devices, or clipping settings
+            do not meet the input contract.
+    """
+    if pixels.ndim != 3 or min(pixels.shape[1:]) < 1 or not pixels.is_floating_point():
+        raise ValueError("pixels must be floating point with shape (B, H, W)")
+    if (
+        sky_mask.shape != pixels.shape
+        or sky_mask.device != pixels.device
+        or sky_mask.dtype != torch.bool
+    ):
+        raise ValueError("sky_mask must be boolean and match pixels shape and device")
+    if (
+        inverse_variance.shape != pixels.shape
+        or inverse_variance.device != pixels.device
+        or not inverse_variance.is_floating_point()
+    ):
+        raise ValueError(
+            "inverse_variance must be floating point and match pixels shape and device"
+        )
+    if sigma_clip is not None and (not isfinite(sigma_clip) or sigma_clip <= 0):
+        raise ValueError("sigma_clip must be finite and positive")
+    if max_iterations < 0 or min_support < 3:
+        raise ValueError(
+            "max_iterations must be nonnegative and min_support at least 3"
+        )
+
+    dtype = torch.float64 if pixels.dtype == torch.float64 else torch.float32
+    _, height, width = pixels.shape
+    x_center, y_center = (width - 1) / 2, (height - 1) / 2
+    x_scale, y_scale = max(x_center, 1), max(y_center, 1)
+    x = (torch.arange(width, dtype=dtype, device=pixels.device) - x_center) / x_scale
+    y = (torch.arange(height, dtype=dtype, device=pixels.device) - y_center) / y_scale
+    x = x.expand(height, width).flatten()
+    y = y[:, None].expand(height, width).flatten()
+    pixels = pixels.to(dtype=dtype).flatten(1)
+    inverse_variance = inverse_variance.to(dtype=dtype).flatten(1)
+    candidate = (
+        sky_mask.flatten(1)
+        & torch.isfinite(pixels)
+        & torch.isfinite(inverse_variance)
+        & (inverse_variance > 0)
+    )
+    pixels = torch.where(candidate, pixels, 0)
+    inverse_variance = torch.where(candidate, inverse_variance, 0)
+    support = candidate
+    fit = _fit_local_planes(pixels, inverse_variance, support, x, y, min_support)
+    if sigma_clip is not None:
+        precision = inverse_variance.sqrt()
+        for _ in range(max_iterations):
+            center, slope_x, slope_y = fit.coeffs.unbind(dim=-1)
+            residual = pixels - (
+                center[:, None] + slope_x[:, None] * x + slope_y[:, None] * y
+            )
+            median = _masked_cutout_median(residual, support)
+            deviation = (residual - median).abs() * precision
+            scale = (
+                1.4826022185 * _masked_cutout_median(deviation, support)
+            ).clamp_min(1)
+            clipped = candidate & (deviation <= sigma_clip * scale)
+            support = torch.where(fit.valid[:, None], clipped, support)
+            fit = _fit_local_planes(
+                pixels, inverse_variance, support, x, y, min_support
+            )
+
+    # Convert the dimensionless internal axes back to slopes per pixel.
+    to_pixel_basis = pixels.new_tensor((1, 1 / x_scale, 1 / y_scale))
+    coeffs = fit.coeffs * to_pixel_basis
+    covariance = fit.covariance * (to_pixel_basis[:, None] * to_pixel_basis)
+    return LocalBackgroundFit(
+        coeffs=torch.where(fit.valid[:, None], coeffs, float("nan")),
+        covariance=torch.where(fit.valid[:, None, None], covariance, float("nan")),
+        valid=fit.valid,
+        support_count=fit.support_count,
+    )
+
+
+def _center_visit_stack(patches: Tensor) -> Tensor:
+    # Remove an exactly constant sky even if summing its unshifted values
+    # would lose precision. Each visit has its own free sky in the fitter.
+    relative = patches - patches[..., :1, :1]
+    return (relative - relative.mean(dim=(-2, -1), keepdim=True)).flatten(1)
+
+
+def learn_background_templates(
+    patches: Tensor | Iterable[Tensor],
+    *,
+    rank: int,
+    source_bank: Tensor | None = None,
+    max_peaks: int = 0,
+    min_projection: float = 0.0,
+) -> Tensor:
+    """Learn shared background modes from independent native calibration patches.
+
+    Remove the spatial mean separately in each visit. Optionally subtract
+    bright peaks using the strongest positive matched filter across all visits
+    at each step. Then learn the leading principal components of the residual
+    stacks. The fit is unweighted and requires complete calibration patches
+    with common geometry, response and noise scale. Use external source
+    residuals for a more detailed or spatially varying subtraction.
+
+    Args:
+        patches: A float32 or float64 tensor of shape `(B, E, H, W)`, or
+            an iterable of such batches. Each patch contains the same E
+            visits in the same order. Keep evaluation patches out of training.
+        rank: Number of linearly independent modes to retain.
+        source_bank: Optional native unit-source predictions `(P, E, H, W)`
+            for P trial positions. Include each visit's throughput and PSF.
+            Omit for already source-subtracted residuals.
+        max_peaks: Maximum number of greedy subtractions per patch. Must
+            be positive with a bank and zero otherwise. A source can be
+            revisited. This step estimates contamination, not a catalogue.
+        min_projection: Subtract a peak only if its projection onto the
+            centered unit-norm template exceeds this value in image units.
+            Calibrate the threshold on independent patches for the bank used.
+
+    Returns:
+        Orthonormal modes of shape `(E, H, W, rank)`, ordered by decreasing
+        variance. Use slice `e` as `CrowdedFieldExposure.background_templates`
+        for visit e. Fit the amplitudes and visit offsets on the new data.
+        Signs and bases within repeated eigenspaces are arbitrary.
+
+    Raises:
+        ValueError: If inputs are incompatible, nonfinite, or the requested
+            directions cannot be identified.
+
+    Notes:
+        The streaming fit retains a dense scatter matrix over one stack of
+        E times H times W pixels. Use bounded patches and disable gradient
+        recording when streaming calibration data through a trainable model.
+        Peak selection is discrete. Eigenspace derivatives require spectral
+        separation.
+    """
+    if type(rank) is not int or rank < 1:
+        raise ValueError("rank must be a positive integer")
+    if (
+        type(max_peaks) is not int
+        or max_peaks < 0
+        or ((source_bank is None) != (max_peaks == 0))
+    ):
+        raise ValueError("supply a source bank and positive max_peaks together")
+    if (
+        not isfinite(min_projection)
+        or min_projection < 0
+        or (source_bank is None and min_projection != 0)
+    ):
+        raise ValueError(
+            "min_projection must be finite, nonnegative and used with a bank"
+        )
+    bank = None
+    if source_bank is not None:
+        if (
+            source_bank.ndim != 4
+            or min(source_bank.shape) < 1
+            or source_bank.dtype not in (torch.float32, torch.float64)
+        ):
+            raise ValueError("source bank must have floating shape (P,E,H,W)")
+        centered = _center_visit_stack(source_bank)
+        norms = torch.linalg.vector_norm(centered, dim=1, keepdim=True)
+        if not bool((torch.isfinite(norms) & (norms > 0)).all()):
+            raise ValueError("each source bank entry needs finite nonconstant support")
+        bank = centered / norms
+
+    batches = (patches,) if isinstance(patches, Tensor) else patches
+    count = 0
+    mean = scatter = None
+    shape = None
+    for batch in batches:
+        if (
+            batch.ndim != 4
+            or min(batch.shape) < 1
+            or batch.dtype not in (torch.float32, torch.float64)
+        ):
+            raise ValueError("expected floating calibration batches (B,E,H,W)")
+        if shape is None:
+            shape = batch.shape[1:]
+        reference = source_bank if source_bank is not None else mean
+        if (
+            shape != batch.shape[1:]
+            or (source_bank is not None and source_bank.shape[1:] != shape)
+            or (
+                reference is not None
+                and (batch.device != reference.device or batch.dtype != reference.dtype)
+            )
+        ):
+            raise ValueError(
+                "calibration batches and bank must share geometry, device and dtype"
+            )
+        if not bool(torch.isfinite(batch).all()):
+            raise ValueError("calibration patches must be finite")
+        residual = _center_visit_stack(batch)
+        if bank is not None:
+            for _ in range(max_peaks):
+                value, index = (residual @ bank.mT).max(dim=1)
+                amplitude = torch.where(value > min_projection, value, 0)
+                residual = residual - amplitude[:, None] * bank.index_select(0, index)
+        batch_mean = residual.mean(0)
+        centered = residual - batch_mean
+        size = len(batch)
+        if mean is None or scatter is None:
+            mean = batch_mean
+            scatter = centered.mT @ centered
+        else:
+            # Merge centered scatter matrices, including variation between
+            # batch means. No raw second-moment subtraction or second pass.
+            delta = batch_mean - mean
+            total = count + size
+            scatter = torch.addmm(scatter, centered.mT, centered)
+            scatter = torch.addr(scatter, delta, delta, alpha=count * size / total)
+            mean = mean + delta * (size / total)
+        count += size
+    if (
+        scatter is None
+        or shape is None
+        or rank >= count
+        or rank > scatter.shape[0] - shape[0]
+    ):
+        raise ValueError("insufficient calibration patches or pixel contrasts for rank")
+    if not bool(torch.isfinite(scatter).all()):
+        raise ValueError("nonfinite residual scatter")
+    values, vectors = torch.linalg.eigh(scatter)
+    tolerance = torch.finfo(values.dtype).eps * len(values) * values[-1]
+    if not bool(torch.isfinite(values).all() & (values[-rank] > tolerance)):
+        raise ValueError("rank-deficient residual background")
+    return vectors[:, -rank:].flip(1).reshape(*shape, rank)
+
+
+def split_background_gain(
+    left: Tensor,
+    right: Tensor,
+    weight: Tensor,
+    *,
+    averaged: bool = False,
+) -> Tensor:
+    """Learn a shrinkage coefficient from two estimates of each sky residual.
+
+    Fit a single gain per batch by predicting each split from its partner
+    with symmetric weighted least squares and no intercept. Supply contrasts
+    with the common astrophysical scene and the prior sky estimate removed.
+    Learn the coefficient on separate calibration locations. A correlated
+    error or leftover source will also appear predictable.
+
+    Args:
+        left: Floating residuals with shape (..., samples).
+        right: Second estimate in the same units, shape, dtype and device.
+        weight: Nonnegative finite weights matching the inputs. A zero
+            masks both estimates, which may then be nonfinite.
+        averaged: Return the variance ratio for applying the correction
+            to the mean of the two splits. This assumes equal noise power
+            with independent errors, independent of the common signal.
+
+    Returns:
+        Gains of shape (...) between zero and one. The unaveraged gain
+        is twice the weighted cross product divided by total weighted
+        power, clipped to this interval. Zero power or no support yields
+        zero correction. For the mean, gain g becomes 2g/(1+g).
+
+    Raises:
+        ValueError: If tensors are incompatible, weights are invalid or
+            unmasked residuals are nonfinite.
+    """
+    if (
+        left.ndim < 1
+        or left.shape[-1] == 0
+        or left.dtype not in (torch.float32, torch.float64)
+        or any(
+            t.shape != left.shape or t.dtype != left.dtype or t.device != left.device
+            for t in (right, weight)
+        )
+    ):
+        raise ValueError("expected matching floating split estimates and weights")
+    if not bool((torch.isfinite(weight) & (weight >= 0)).all()):
+        raise ValueError("invalid split weights")
+    live = weight > 0
+    a = torch.where(live, left, 0)
+    b = torch.where(live, right, 0)
+    if not bool((torch.isfinite(a) & torch.isfinite(b)).all()):
+        raise ValueError("nonfinite supported residuals")
+    # Normalize both measures by common scales to keep the ratio invariant
+    # even when squaring in native units would overflow.
+    scale = torch.maximum(a.abs(), b.abs()).amax(-1, keepdim=True)
+    scale = torch.where(scale > 0, scale, 1)
+    norm = weight.amax(-1, keepdim=True)
+    w = weight / torch.where(norm > 0, norm, 1)
+    a, b = a / scale, b / scale
+    power = (w * (a.square() + b.square())).sum(-1)
+    cross = (w * a * b).sum(-1)
+    gain = (2 * cross / torch.where(power > 0, power, 1)).clamp(0, 1)
+    return 2 * gain / (1 + gain) if averaged else gain

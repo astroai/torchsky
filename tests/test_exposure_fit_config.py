@@ -31,13 +31,24 @@ PUBLIC_DEFAULTS = {
     "patch_size": 2.5,
     "seed": 0,
     "device": "auto",
+    "psf_mode": "pivot",
 }
 
 INTERNAL_DEFAULTS = {
     "affine_prior": 0.01,
     "amplitude": "structured",
     "blur_floor": 1.0,
+    "checkpoint_every_min": 30.0,
     "ckpt_kernel": 0,
+    "direct_compact": 0,
+    "sky_groups": "off",
+    "group_pos_scale": 0.005,
+    "group_flux_scale": 0.02,
+    "sky_motion": "off",
+    "motion_scale": 0.001,
+    "motion_epoch_days": 10.0,
+    "direct_width": 2.0,
+    "freeze_sky": 0,
     "clip": 10.0,
     "coarse_reg": "off",
     "coarse_reg_block": 0.6,
@@ -46,6 +57,8 @@ INTERNAL_DEFAULTS = {
     "coarse_reg_min_ratio": 1.5,
     "coarse_reg_radius": 1.0,
     "coarse_reg_smooth": 0.1,
+    "coarse_reg_reference": "instrument",
+    "coarse_reg_refused": "error",
     "dh": 16,
     "dilation_stop": 0.0,
     "em_damp": 0.5,
@@ -55,6 +68,7 @@ INTERNAL_DEFAULTS = {
     "filter_input": "curve",
     "floor0": 0.01,
     "gpu_resident_gb": 4.0,
+    "host_pixels": "auto",
     "held_ref_cuts": 24.0,
     "held_reg_steps": 100,
     "held_rounds": 4,
@@ -67,6 +81,19 @@ INTERNAL_DEFAULTS = {
     "is_refresh": 200,
     "is_snr": 20.0,
     "item_chunk": 0,
+    "item_latents": 0,
+    "item_latent_templates": 16,
+    "item_latent_hidden": 64,
+    "item_latent_fit_steps": 400,
+    "item_lr_latent": 0.02,
+    "item_lr_decoder": 0.001,
+    "state_dim": 0,
+    "state_hidden": 64,
+    "tau0_state_k": 0.3,
+    "tau0_state_g": 0.02,
+    "tau0_state_d": 0.005,
+    "state_prior": 1.0,
+    "noise_poisson": 0,
     "item_levels": 3,
     "item_lr_angle": 0.05,
     "item_lr_coef": 0.05,
@@ -124,7 +151,9 @@ def test_public_defaults_pinned():
 
 def test_internal_defaults_pinned():
     assert dict(_INTERNAL_SETTINGS) == INTERNAL_DEFAULTS
-    assert len(INTERNAL_DEFAULTS) == 81
+    assert (
+        len(INTERNAL_DEFAULTS) == 107
+    )  # 81 from the prototype's parser + two direct-path settings + the given-sky switch + the coarse-registration reference and what a refused exposure becomes + three sky-group settings + three item-motion settings + the checkpoint interval
     with pytest.raises(TypeError):
         _INTERNAL_SETTINGS["loss"] = "gauss"  # a read-only mapping
 
@@ -181,6 +210,7 @@ def test_round_trip_and_frozen():
         {"device": "banana"},
         {"device": 3},
         {"steps": True},
+        {"psf_mode": "unknown"},
     ],
 )
 def test_validation_errors(bad):

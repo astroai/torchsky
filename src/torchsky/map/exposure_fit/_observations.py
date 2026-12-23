@@ -4,15 +4,26 @@ Bookkeeping cards read from ``observation.header`` (all written by ``load_exposu
 
 * ``TSINST`` instrument name (``NIRCAM``, ``WFC3_IR``, ``ACS_WFC``), ``DETECTOR`` detector name;
 * ``TSNAME`` unique exposure name; ``TSSPLIT`` ``"train"`` (default) or ``"held"``; ``TSGROUP`` dither group (optional);
-* ``TSBOXRA``, ``TSBOXDE``, ``TSBOXHS`` centre [deg] and half side [arcsec] of the sky box the cut was made for;
+  ``TSVISIT`` visit (optional: exposures that share the telescope's pointing error; default the dither group);
+* ``TSMJD`` (optional; ``load_exposures`` sets it from the file's mid-exposure time) time of the exposure [MJD], read by the instrument
+  state and by item motion when they are on; ``TSKAPPA`` (optional) variance of the
+  source's photon noise per unit of signal [data units], read by the model-based noise term when it is on;
+* ``TSSHIFTX``, ``TSSHIFTY`` (optional, default 0) a known correction [arcsec, tangent plane, X west and Y north] added to the header
+  positions before anything is fitted, e.g. the translation an earlier fit found for this exposure;
+* ``TSBOXRA``, ``TSBOXDE``, ``TSBOXHS`` centre [deg] and half side [arcsec] of the sky box the cut was made for. Observations cut for
+  different boxes are fitted as several sky boxes (tiles) under one response: one sky per box, one row of per-exposure terms per exposure.
+  Cuts of one exposure for different boxes share its ``TSNAME``; boxes are told apart by their exact centre cards and numbered in order of
+  first appearance;
 * ``TSDETNX``, ``TSDETNY`` size of the whole detector chip [pixel] (the cut's own size is the image shape).
 
 Positions: the header solution (``torchsky.wcs.WCS``) of the cut is evaluated at every pixel and projected onto the tangent plane at the box
-centre, X to the west and Y to the north in arcsec, exactly as the prototype did.
+centre, X to the west and Y to the north in arcsec, exactly as the prototype did. With several boxes each cut keeps the frame of its own box,
+and the box's offset from the boxes' centroid (``Exposure.c0``) places it in the common frame of the field.
 """
 
 from __future__ import annotations
 
+import math
 from typing import Sequence
 
 import numpy as np
@@ -24,6 +35,7 @@ from ._bandpass import Filter, finish_filter
 from ._exposures import Exposure, mean_jacobian, rotation_of
 
 _SCALE = 0.01  # arcsec per pixel of the projection plane (the prototype's value)
+_TANGENT_REFERENCE = 3.5  # zero-based pixel at the tangent point
 _REQUIRED = ("TSINST", "TSBOXRA", "TSBOXDE", "TSDETNX", "TSDETNY")
 
 
@@ -38,37 +50,51 @@ def _card(obs, key, default=None):
     return default
 
 
-def tangent_positions(header: dict, shape: tuple[int, int], ra: float, dec: float):
-    """X (west) and Y (north) [arcsec] of every pixel of a cut, float64 arrays of ``shape``."""
-    ny, nx = shape
-    size = 8
+def _detector_wcs(header: dict, ra: float, dec: float) -> tuple[WCS, WCS]:
     thead = {
         "NAXIS": 2,
-        "NAXIS1": size,
-        "NAXIS2": size,
+        "NAXIS1": 8,
+        "NAXIS2": 8,
         "CTYPE1": "RA---TAN",
         "CTYPE2": "DEC--TAN",
         "CUNIT1": "deg",
         "CUNIT2": "deg",
         "CRVAL1": ra,
         "CRVAL2": dec,
-        "CRPIX1": size / 2 + 0.5,
-        "CRPIX2": size / 2 + 0.5,
+        "CRPIX1": _TANGENT_REFERENCE + 1,
+        "CRPIX2": _TANGENT_REFERENCE + 1,
         "CD1_1": -_SCALE / 3600.0,
         "CD1_2": 0.0,
         "CD2_1": 0.0,
         "CD2_2": _SCALE / 3600.0,
     }
-    wd, wt = WCS(header=header), WCS(header=thead)
+    return WCS(header=header), WCS(header=thead)
+
+
+def tangent_positions(header: dict, shape: tuple[int, int], ra: float, dec: float):
+    """X (west) and Y (north) [arcsec] of every pixel of a cut, float64 arrays of ``shape``."""
+    return _tangent_positions(*_detector_wcs(header, ra, dec), shape)
+
+
+def _tangent_positions(wd: WCS, wt: WCS, shape: tuple[int, int]):
+    ny, nx = shape
     rr, cc = np.mgrid[0:ny, 0:nx]
     pc = torch.tensor(np.stack([cc.ravel(), rr.ravel()], 1), dtype=torch.float64)
     tp = wt.world_to_pixel_differentiable(
         wd.pixel_to_world_differentiable(pc, origin=0), origin=0
     ).numpy()
-    c = (size - 1) / 2
+    c = _TANGENT_REFERENCE
     return ((tp[:, 0] - c) * _SCALE).reshape(ny, nx), ((tp[:, 1] - c) * _SCALE).reshape(
         ny, nx
     )
+
+
+def tangent_to_detector(wcs: tuple[WCS, WCS], tangent_arcsec: torch.Tensor):
+    """Undo the header projection at arbitrary tangent-plane positions to get (col, row) within the cut."""
+    wd, wt = wcs
+    tp = tangent_arcsec.to(torch.float64) / _SCALE + _TANGENT_REFERENCE
+    sky = wt.pixel_to_world_differentiable(tp, origin=0)
+    return wd.world_to_pixel_differentiable(sky, origin=0)
 
 
 def _bandpass(obs, n_lambda: int) -> Filter:
@@ -105,7 +131,8 @@ def observation_to_record(
         raise ValueError(f"observation {obs.band_name!r} needs err and mask")
     desc = instrument_description(str(_card(obs, "TSINST")))
     ra, dec = float(_card(obs, "TSBOXRA")), float(_card(obs, "TSBOXDE"))
-    X, Y = tangent_positions(obs.header, tuple(obs.image.shape), ra, dec)
+    wcs = _detector_wcs(obs.header, ra, dec)
+    X, Y = _tangent_positions(*wcs, tuple(obs.image.shape))
     valid = obs.mask.detach().cpu().bool()
     img = obs.image.detach().cpu().float()
     err = obs.err.detach().cpu().float()
@@ -134,7 +161,10 @@ def observation_to_record(
         R=rotation_of(J),
         split=str(_card(obs, "TSSPLIT", "train")),
         group=str(_card(obs, "TSGROUP", "x")) if "TSGROUP" in obs.header else "",
-        shift0=(0.0, 0.0),
+        shift0=(
+            float(_card(obs, "TSSHIFTX", 0.0)),
+            float(_card(obs, "TSSHIFTY", 0.0)),
+        ),
         stripes="stripes" in desc.detector_terms,
         bkg0=float(np.median(img.numpy()[vn])),
         extra={
@@ -143,21 +173,80 @@ def observation_to_record(
             "filter": str(obs.band_name),
             "diameter_m": desc.diameter_m,
             "instrument": desc.name,
+            **(
+                {"visit_key": str(obs.header["TSVISIT"])}
+                if "TSVISIT" in obs.header
+                else {}
+            ),
+            **({"mjd": float(obs.header["TSMJD"])} if "TSMJD" in obs.header else {}),
+            **(
+                {"kappa": float(obs.header["TSKAPPA"])}
+                if "TSKAPPA" in obs.header
+                else {}
+            ),
         },
         bandpass=bandpass,
         inst_name=desc.name,
         det_name=str(_card(obs, "DETECTOR", desc.name)),
         chan_name=desc.channel_of(str(_card(obs, "DETECTOR", ""))),
+        detector_wcs=wcs,
     )
+
+
+def box_centres(observations: Sequence) -> list[tuple[float, float]]:
+    """Centres (RA, Dec) [deg] of the sky boxes the observations were cut for (cards ``TSBOXRA``, ``TSBOXDE``), in order of first appearance.
+    Boxes are equal only when both cards are equal (no tolerance: the cards of one box are written once by ``load_exposures``)."""
+    out: list[tuple[float, float]] = []
+    for o in observations:
+        c = (float(_card(o, "TSBOXRA")), float(_card(o, "TSBOXDE")))
+        if c not in out:
+            out.append(c)
+    return out
+
+
+def box_offsets(centres: Sequence[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Offsets [arcsec] of the box centres from their centroid on the gnomonic plane at the centroid, X to the west and Y to the north (the
+    frame of the cuts' positions). One box: (0, 0). The centroid is the normalised mean of the centres' unit vectors."""
+    if len(centres) == 1:
+        return [(0.0, 0.0)]
+    ra = np.radians([c[0] for c in centres])
+    de = np.radians([c[1] for c in centres])
+    v = np.stack(
+        [np.cos(de) * np.cos(ra), np.cos(de) * np.sin(ra), np.sin(de)], 1
+    ).mean(0)
+    a0, d0 = math.atan2(v[1], v[0]), math.atan2(v[2], math.hypot(v[0], v[1]))
+    cosc = math.sin(d0) * np.sin(de) + math.cos(d0) * np.cos(de) * np.cos(ra - a0)
+    xi = np.cos(de) * np.sin(ra - a0) / cosc  # east
+    eta = (
+        math.cos(d0) * np.sin(de) - math.sin(d0) * np.cos(de) * np.cos(ra - a0)
+    ) / cosc
+    r2a = 180.0 / math.pi * 3600.0
+    return [(float(-xi[i] * r2a), float(eta[i] * r2a)) for i in range(len(centres))]
+
+
+# what the cuts of one exposure (one TSNAME, several boxes) must share: they are one row of per-exposure terms
+_SAME_EXPOSURE = (
+    "filt",
+    "inst",
+    "chan",
+    "det",
+    "det_shape",
+    "split",
+    "group",
+    "shift0",
+)
+_SAME_EXTRA = ("mjd", "visit_key", "kappa", "detector")
 
 
 def observations_to_exposures(
     observations: Sequence, *, n_lambda: int
 ) -> tuple[list[Exposure], float | None]:
-    """Records for a list of observations and the common box half side [arcsec] (None when the cards differ or are absent).
+    """Records (cuts) for a list of observations and the common box half side [arcsec] (None when the cards differ or are absent).
 
     Index rules follow the prototype's loader: instruments sorted by name; detectors and channels in order of first appearance; filters
-    sorted by the digits of the name for one instrument, by pivot wavelength for several.
+    sorted by the digits of the name for one instrument, by pivot wavelength for several. Every record carries its box (``tile``, numbered
+    as :func:`box_centres`), the box's offset ``c0`` (:func:`box_offsets`), and its exposure id ``eid``, shared by the cuts of one exposure
+    (one ``TSNAME``) and numbered in order of first appearance; ``cid`` is the record's position. With one box, ``eid == cid``.
     """
     obs = list(observations)
     if not obs:
@@ -190,10 +279,13 @@ def observations_to_exposures(
                 (curves[(names[f], f)] for f in names), key=lambda c: (c.pivot, c.name)
             )
         ]
+    centres = box_centres(obs)
+    offsets = box_offsets(centres)
     dets: list[str] = []
     chans: list[str] = []
     recs = []
-    seen: set[str] = set()
+    seen: set[tuple[str, int]] = set()
+    eids: dict[str, int] = {}
     for i, o in enumerate(obs):
         desc = instrument_description(str(_card(o, "TSINST")))
         det = str(_card(o, "DETECTOR", desc.name))
@@ -203,20 +295,40 @@ def observations_to_exposures(
         if chan not in chans:
             chans.append(chan)
         nm = str(o.header.get("TSNAME", f"{o.band_name}_{i}"))
-        if nm in seen:
-            raise ValueError(f"two observations share the name {nm!r}")
-        seen.add(nm)
-        recs.append(
-            observation_to_record(
-                o,
-                filt=order.index(str(o.band_name)),
-                inst=insts.index(desc.name),
-                chan=chans.index(chan),
-                det=dets.index(det),
-                bandpass=curves[(desc.name, str(o.band_name))],
-                name=nm,
+        tile = centres.index((float(_card(o, "TSBOXRA")), float(_card(o, "TSBOXDE"))))
+        if (nm, tile) in seen:
+            raise ValueError(
+                f"two observations share the name {nm!r}"
+                + (f" in sky box {tile}" if len(centres) > 1 else "")
             )
+        seen.add((nm, tile))
+        r = observation_to_record(
+            o,
+            filt=order.index(str(o.band_name)),
+            inst=insts.index(desc.name),
+            chan=chans.index(chan),
+            det=dets.index(det),
+            bandpass=curves[(desc.name, str(o.band_name))],
+            name=nm,
         )
+        r.tile, r.c0, r.cid = tile, offsets[tile], i
+        r.eid = eids.setdefault(nm, len(eids))
+        recs.append(r)
+    first = {}
+    for r in recs:
+        a = first.setdefault(r.eid, r)
+        if a is r:
+            continue
+        for k in _SAME_EXPOSURE:
+            if getattr(a, k) != getattr(r, k):
+                raise ValueError(
+                    f"exposure {r.name!r}: its cuts for sky boxes {a.tile} and {r.tile} differ in {k} ({getattr(a, k)!r}, {getattr(r, k)!r})"
+                )
+        for k in _SAME_EXTRA:
+            if a.extra.get(k) != r.extra.get(k):
+                raise ValueError(
+                    f"exposure {r.name!r}: its cuts for sky boxes {a.tile} and {r.tile} differ in {k} ({a.extra.get(k)!r}, {r.extra.get(k)!r})"
+                )
     halves = {float(o.header["TSBOXHS"]) for o in obs if "TSBOXHS" in o.header}
     return recs, (
         halves.pop()

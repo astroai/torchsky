@@ -1,0 +1,56 @@
+"""Experimental torchsky: work under test, outside the stable API.
+
+Everything under :mod:`torchsky.experimental` may change or disappear without a
+deprecation period. ``import torchsky`` does not load this package, and no
+stable namespace re-exports from it. Each module states in its docstring what
+it is testing and what has to be shown before it is promoted.
+
+A module is promoted to a stable namespace once it has been tested on real data
+with the outcome recorded in its guide, and has an API manifest entry, a
+changelog entry and, where it claims parity or speed, evidence in
+``torchsky-harness``.
+
+Modules (imported on first access):
+
+* :mod:`torchsky.experimental.exposure_fit`: experiments on the exposure fit of
+  :mod:`torchsky.map.exposure_fit`.
+* :mod:`torchsky.experimental.record`: everything that a set of exposures says about
+  the sky, kept as a few maps, with the fits, fluxes, detections and coadds that no
+  longer need the exposures.
+* :mod:`torchsky.experimental.render`: Gaussian and point items rendered through a
+  tabulated PSF with shape modes onto detector pixels, with exact flux, an exact
+  adjoint and closed-form gradients.
+* :mod:`torchsky.experimental.scene_fit`: one sky of points and Gaussians fitted to
+  many exposures, each with its own projection, PSF and noise, with catalogue-free
+  births and removals by likelihood ratio.
+"""
+
+from __future__ import annotations
+
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
+
+_MODULES = ("exposure_fit", "record", "render", "scene_fit")
+
+__all__ = list(_MODULES)
+
+
+def __getattr__(name: str) -> Any:
+    if name in _MODULES:
+        module = import_module(f"{__name__}.{name}")
+        globals()[name] = module
+        return module
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))
+
+
+if TYPE_CHECKING:
+    from . import (
+        exposure_fit as exposure_fit,
+        record as record,
+        render as render,
+        scene_fit as scene_fit,
+    )

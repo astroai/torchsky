@@ -1,5 +1,6 @@
 """Tests for constrained learned instrument-operator families."""
 
+import pytest
 import torch
 from torch import nn
 
@@ -441,6 +442,76 @@ def test_gated_residual_identity_at_init():
     out = op(img)
     assert torch.allclose(out, img)
     assert float(op.gate_penalty().detach()) == 0.0
+
+
+def test_gated_residual_history_is_explicit_and_preserves_identity():
+    image = torch.ones(2, 1, 4, 5)
+    condition = torch.ones(2, 2)
+    history = torch.stack((2 * image[:, 0], 3 * image[:, 0]), dim=1)
+    model = GatedResidualOperator(hidden_channels=4, cond_dim=2, history_frames=2)
+    assert torch.equal(model(image, condition, history=history), image)
+    with pytest.raises(ValueError, match="history is required"):
+        model(image, condition)
+    with pytest.raises(ValueError, match="history must have shape"):
+        model(image, condition, history=history[:, :1])
+    with pytest.raises(ValueError, match="history must have shape"):
+        GatedResidualOperator()(image, history=history)
+    with pytest.raises(ValueError, match="match the image dtype"):
+        model(image, condition, history=history.double())
+    with pytest.raises(ValueError, match="nonnegative integer"):
+        GatedResidualOperator(history_frames=-1)
+
+
+def test_gated_residual_recovers_persistence_and_cross_term_on_held_out_apertures():
+    rng = torch.Generator().manual_seed(123)
+    axis = torch.arange(5.0) - 2
+    primary = torch.exp(-(axis.square()[:, None] + axis.square()[None]) / 2)
+    neighbor = torch.exp(-(axis.square()[:, None] + (axis - 1).square()[None]) / 2)
+
+    def draw_apertures(channels):
+        a, b, floor = torch.rand(3, 64, channels, 1, 1, generator=rng).unbind(0)
+        return 0.65 * (a * primary + b * neighbor + floor)
+
+    image = draw_apertures(1)
+    history = draw_apertures(2)
+
+    def injected(current, predecessors):
+        older, recent = predecessors.split(1, dim=1)
+        return current + 0.08 * older + 0.22 * recent + 0.3 * current * recent
+
+    target = injected(image, history)
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(230)
+        model = GatedResidualOperator(hidden_channels=12, history_frames=2)
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.015)
+    for _ in range(500):
+        loss = (model(image, history=history) - target).square().mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+
+    # Two fixed histories and two current two-source apertures. Taking a
+    # difference of history contrasts isolates the injected scene cross term.
+    test_images = torch.stack(
+        (0.5 * primary + 0.15 * neighbor, 0.5 * primary + 0.55 * neighbor)
+    )[:, None]
+    old = 0.2 + 0.35 * primary
+    recent = 0.15 + 0.45 * neighbor
+    history_a = torch.stack((old, recent)).expand(2, -1, -1, -1)
+    history_b = torch.stack((0.45 + 0.1 * neighbor, 0.5 + 0.45 * primary)).expand(
+        2, -1, -1, -1
+    )
+    with torch.no_grad():
+        fitted_a = model(test_images, history=history_a)
+        fitted_b = model(test_images, history=history_b)
+    expected_a = injected(test_images, history_a)
+    expected_b = injected(test_images, history_b)
+    fitted_contrast = (fitted_b - fitted_a)[..., 1:4, 1:4].sum(dim=(-2, -1))
+    expected_contrast = (expected_b - expected_a)[..., 1:4, 1:4].sum(dim=(-2, -1))
+    torch.testing.assert_close(fitted_contrast, expected_contrast, rtol=0.06, atol=0)
+    torch.testing.assert_close(
+        fitted_contrast.diff(dim=0), expected_contrast.diff(dim=0), rtol=0.15, atol=0
+    )
 
 
 def test_affine_radiometry_init_matches_gain_init():

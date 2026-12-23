@@ -162,6 +162,25 @@ def test_fitzpatrick99_matches_kbarbary_optical_anchors() -> None:
     )
 
 
+def test_fitzpatrick99_first_called_inside_nested_jvp() -> None:
+    """A first evaluation inside nested ``torch.func.jvp`` leaves nothing of the
+    transform's level behind: later calls inside and outside transforms work."""
+    wave = torch.linspace(4000.0, 9000.0, 16, dtype=torch.float64)
+    a_v = torch.tensor(0.3, dtype=torch.float64)
+    one = torch.ones_like(a_v)
+
+    def curve(a: torch.Tensor) -> torch.Tensor:
+        return fitzpatrick99(wave, a, 3.1)
+
+    (_, d1), (_, d2) = torch.func.jvp(
+        lambda z: torch.func.jvp(curve, (z,), (one,)), (a_v,), (one,)
+    )
+    _, again = torch.func.jvp(curve, (a_v,), (one,))
+    torch.testing.assert_close(d1, again)
+    torch.testing.assert_close(d1, curve(a_v) / a_v)
+    torch.testing.assert_close(d2, torch.zeros_like(d2))
+
+
 def test_calzetti_v_is_a_v() -> None:
     wave = torch.tensor([5500.0])
     mag = calzetti(wave, torch.tensor(1.0))
@@ -177,6 +196,58 @@ def test_host_and_mw_laws_differ_in_uv() -> None:
     ccm = ccm89(uv, torch.tensor(1.0), 3.1)
     assert f99.item() != pytest.approx(cal.item(), rel=0.02)
     assert f99.item() != pytest.approx(ccm.item(), rel=0.02)
+
+
+def test_f99_one_r_v_equals_per_point_r_v() -> None:
+    from torchsky.extinction import f99_a_lambda
+
+    wave = torch.logspace(3.0, 4.5, 257, dtype=torch.float64)
+    a_v = torch.linspace(0.1, 2.0, 257, dtype=torch.float64)
+    r_one = torch.tensor(3.1, dtype=torch.float64, requires_grad=True)
+    r_each = torch.full((257,), 3.1, dtype=torch.float64, requires_grad=True)
+    one = f99_a_lambda(wave, a_v, r_one)
+    each = f99_a_lambda(wave, a_v, r_each)
+    assert torch.equal(one, each)
+    (g_one,) = torch.autograd.grad(one.sum(), r_one)
+    (g_each,) = torch.autograd.grad(each.sum(), r_each)
+    torch.testing.assert_close(g_one, g_each.sum(), rtol=1e-13, atol=0.0)
+    dw = torch.ones_like(wave)
+    _, t_one = torch.func.jvp(
+        lambda w: f99_a_lambda(w, a_v, r_one.detach()), (wave,), (dw,)
+    )
+    _, t_each = torch.func.jvp(
+        lambda w: f99_a_lambda(w, a_v, r_each.detach()), (wave,), (dw,)
+    )
+    # Forward-mode tangents of the shared and per-point spline solves can round
+    # differently (macOS arm64 differs in the last bits), so compare to
+    # round-off of the tangent's scale rather than bitwise.
+    scale = float(t_each.abs().max())
+    torch.testing.assert_close(t_one, t_each, rtol=1e-13, atol=1e-13 * scale)
+
+
+def test_f99_k_derivatives_are_the_curve_s_in_log_wavelength() -> None:
+    from torchsky.extinction import f99_a_lambda, f99_k_derivatives
+
+    # Every piece: the infrared and optical spline, the ultraviolet's
+    # near and far forms.
+    wave = torch.logspace(3.0, 4.52, 2049, dtype=torch.float64)
+    u = torch.log(wave)
+    one = torch.ones_like(u)
+    for r_v in (
+        torch.tensor(3.1, dtype=torch.float64),
+        torch.linspace(2.5, 4.0, 2049, dtype=torch.float64),
+    ):
+
+        def k_of(x: torch.Tensor, r_v: torch.Tensor = r_v) -> torch.Tensor:
+            return f99_a_lambda(torch.exp(x), r_v, r_v)  # A_V = R_V: E = 1
+
+        (k0, k1), (_, k2) = torch.func.jvp(
+            lambda x: torch.func.jvp(k_of, (x,), (one,)), (u,), (one,)
+        )
+        k, d1, d2 = f99_k_derivatives(wave, r_v)
+        torch.testing.assert_close(k, k0, rtol=1e-13, atol=1e-13)
+        torch.testing.assert_close(d1, k1, rtol=1e-12, atol=1e-12)
+        torch.testing.assert_close(d2, k2, rtol=1e-11, atol=1e-11)
 
 
 def test_f99_optional_dust_extinction_parity() -> None:
