@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import math
+
 import torch
 from torch import Tensor
+
 from ...device import _as_tensor, _to
+
+
+_ARCSEC2_PER_SR = math.degrees(3600.0) ** 2
 
 
 def wrapped_delta_ra_deg(ra_a_deg: Tensor, ra_b_deg: Tensor) -> Tensor:
@@ -120,7 +126,7 @@ def pixel_area_sr_at(wcs, x: Tensor, y: Tensor) -> Tensor:
         area_sr = _tan_pixel_area_sr(wcs, x, y)
     else:
         area_sr = _spherical_pixel_area_sr(wcs, x, y)
-    return torch.clamp(area_sr, min=1e-16).to(device=out_dev)
+    return area_sr.to(device=out_dev)
 
 
 def pixel_area_sr_map(
@@ -163,6 +169,26 @@ def pixel_area_sr_map(
             pixel_area_sr_at(wcs, x, y), device=device, dtype=torch.float32
         )
     return area_sr
+
+
+def pixel_area_arcsec2_map(
+    wcs,
+    shape: tuple[int, int],
+    *,
+    device: torch.device,
+    chunk_size: int = 128,
+    window: tuple[int, int, int, int] | None = None,
+) -> Tensor:
+    """:func:`pixel_area_sr_map` in square arcseconds.
+
+    Flux-conserving resampling squares pixel areas and multiplies them by inverse
+    variances. In steradians that product leaves the float32 range for pixels of
+    some milliarcseconds; in square arcseconds it does not.
+    """
+    area_sr = pixel_area_sr_map(
+        wcs, shape, device=device, chunk_size=chunk_size, window=window
+    )
+    return area_sr * _ARCSEC2_PER_SR
 
 
 def representative_pixel_area_sr(

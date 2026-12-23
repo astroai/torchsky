@@ -278,7 +278,7 @@ def test_forward_box_splat_matches_exact_square_overlap_under_rotation(
         _target(tw, n_tgt),
         value_semantics="surface_brightness",
         drizzle_pixfrac=pixfrac,
-        pixel_area_sr_map_fn=None,
+        pixel_area_map_fn=None,
         chunk_pixels=1 << 16,
         return_variance_weight=True,
     )
@@ -372,7 +372,7 @@ def test_point_drizzle_keeps_drops_in_outer_half_pixel_rim(x_centre, kept):
         src,
         tgt,
         value_semantics="surface_brightness",
-        pixel_area_sr_map_fn=None,
+        pixel_area_map_fn=None,
         chunk_pixels=1 << 16,
     )
     assert (weight.sum().item() == 1.0) is kept
@@ -389,7 +389,7 @@ def _sq(image, weight, sw, tw, n_tgt, pixfrac, **kw):
         _target(tw, n_tgt),
         value_semantics=kw.pop("value_semantics", "surface_brightness"),
         drizzle_pixfrac=pixfrac,
-        pixel_area_sr_map_fn=None,
+        pixel_area_map_fn=None,
         chunk_pixels=kw.pop("chunk_pixels", 1 << 16),
         **kw,
     )
@@ -418,7 +418,7 @@ def test_drizzle_variants_conserve_flux_and_propagate_variance(
             _target(tw, n_tgt),
             value_semantics="surface_brightness",
             drizzle_pixfrac=pixfrac,
-            pixel_area_sr_map_fn=None,
+            pixel_area_map_fn=None,
             chunk_pixels=1 << 16,
             **kw,
         )
@@ -519,7 +519,7 @@ def test_drizzle_zero_weight_and_nonfinite_pixels_leave_no_trace(kernel):
                 _target(tw, n_tgt),
                 value_semantics="surface_brightness",
                 drizzle_pixfrac=1.0,
-                pixel_area_sr_map_fn=None,
+                pixel_area_map_fn=None,
                 chunk_pixels=1 << 16,
             )
         return _forward_project_weighted_to_target(

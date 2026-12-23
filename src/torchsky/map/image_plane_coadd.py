@@ -66,7 +66,7 @@ from .operators.image_grid import (
     validate_image_plane_2d,
 )
 from .operators.pixel_area import (
-    pixel_area_sr_map,
+    pixel_area_arcsec2_map,
     representative_pixel_area_sr,
 )
 from .operators.resampling import (
@@ -351,9 +351,9 @@ def _coadd_image_plane_spatial_tiles(
 
     if cross_exposure_sky_corrector is not None:
         read_dev = str(device)
-        full_pixel_area_sr = None
+        full_pixel_area = None
         if value_semantics == "flux":
-            full_pixel_area_sr = pixel_area_sr_map(
+            full_pixel_area = pixel_area_arcsec2_map(
                 full_target_wcs, target_shape, device=device
             )
 
@@ -436,7 +436,7 @@ def _coadd_image_plane_spatial_tiles(
                             pixel_area = (
                                 None
                                 if prepared_target is None
-                                else prepared_target.pixel_area_sr
+                                else prepared_target.pixel_area
                             )
                         else:
                             py0, py1, px0, px1 = projected.target_window
@@ -449,8 +449,8 @@ def _coadd_image_plane_spatial_tiles(
                             pixel_area = (
                                 None
                                 if prepared_target is None
-                                or prepared_target.pixel_area_sr is None
-                                else prepared_target.pixel_area_sr[py0:py1, px0:px1]
+                                or prepared_target.pixel_area is None
+                                else prepared_target.pixel_area[py0:py1, px0:px1]
                             )
                         projected_numer = projected.numer
                         projected_weight = projected.weight
@@ -462,7 +462,7 @@ def _coadd_image_plane_spatial_tiles(
                                     projected.weight,
                                     stacking_method="median",
                                     value_semantics=value_semantics,
-                                    pixel_area_sr=pixel_area,
+                                    pixel_area=pixel_area,
                                 )
                             )
                             projected_variance = None
@@ -486,7 +486,7 @@ def _coadd_image_plane_spatial_tiles(
             scratch_dir=scratch_dir,
             output_device=device,
             tile_hw=(th, tw),
-            pixel_area_sr=full_pixel_area_sr,
+            pixel_area=full_pixel_area,
         )
         full_data = spilled.data
         full_weight = spilled.weight
@@ -497,7 +497,7 @@ def _coadd_image_plane_spatial_tiles(
                 spilled.normalization,
                 spilled.variance_weight,
                 value_semantics=value_semantics,
-                pixel_area_sr=full_pixel_area_sr,
+                pixel_area=full_pixel_area,
             )
             if spilled.variance_weight is not None
             else None
@@ -687,17 +687,17 @@ def _coadd_image_plane_spatial_tiles(
                         background_estimator=None,
                         propagate_variance=propagate_variance,
                     )
-                    pixel_area_sr = None
+                    pixel_area = None
                     if value_semantics == "flux":
                         assert prepared_target is not None
-                        pixel_area_sr = prepared_target.pixel_area_sr
-                        if pixel_area_sr is None:
+                        pixel_area = prepared_target.pixel_area
+                        if pixel_area is None:
                             raise RuntimeError(
                                 "target pixel area is required for flux semantics"
                             )
                         if projected.target_window is not None:
                             py0, py1, px0, px1 = projected.target_window
-                            pixel_area_sr = pixel_area_sr[py0:py1, px0:px1]
+                            pixel_area = pixel_area[py0:py1, px0:px1]
                     if projected.target_window is None:
                         wy0, wy1, wx0, wx1 = y0, y1, x0, x1
                     else:
@@ -716,7 +716,7 @@ def _coadd_image_plane_spatial_tiles(
                                 projected_overlap=projected.overlap,
                                 stacking_method=stacking_method,
                                 value_semantics=value_semantics,
-                                pixel_area_sr=pixel_area_sr,
+                                pixel_area=pixel_area,
                             )
                             if (
                                 v_w is not None
@@ -731,9 +731,9 @@ def _coadd_image_plane_spatial_tiles(
                         )
             del prepared_observation, image
 
-        full_pixel_area_sr = None
+        full_pixel_area = None
         if value_semantics == "flux":
-            full_pixel_area_sr = pixel_area_sr_map(
+            full_pixel_area = pixel_area_arcsec2_map(
                 full_target_wcs, target_shape, device=storage_device
             )
         full_data = torch.zeros((H, W), dtype=torch.float32, device=storage_device)
@@ -763,15 +763,15 @@ def _coadd_image_plane_spatial_tiles(
                 ):
                     pixel_area_tile = (
                         None
-                        if full_pixel_area_sr is None
-                        else full_pixel_area_sr[sl].to(device=device)
+                        if full_pixel_area is None
+                        else full_pixel_area[sl].to(device=device)
                     )
                     coadd_tile, weight_tile = finalize_projected_stack(
                         n_w,
                         d_w,
                         stacking_method=stacking_method,
                         value_semantics=value_semantics,
-                        pixel_area_sr=pixel_area_tile,
+                        pixel_area=pixel_area_tile,
                     )
                     full_data[sl] = coadd_tile.to(device=storage_device)
                     full_weight[sl] = weight_tile.to(device=storage_device)
@@ -783,7 +783,7 @@ def _coadd_image_plane_spatial_tiles(
                             d_w,
                             v_w,
                             value_semantics=value_semantics,
-                            pixel_area_sr=pixel_area_tile,
+                            pixel_area=pixel_area_tile,
                         ).to(device=storage_device)
                         full_correlation_factor[sl] = _local_noise_correlation_factor(
                             d_w, v_w
@@ -1154,8 +1154,8 @@ def coadd_image_plane(
             sampled_weight,
             stacking_method="mean",
             value_semantics=value_semantics,
-            pixel_area_sr=(
-                ensure_prepared_target().pixel_area_sr
+            pixel_area=(
+                ensure_prepared_target().pixel_area
                 if value_semantics == "flux"
                 else None
             ),
@@ -1215,9 +1215,9 @@ def coadd_image_plane(
         clip_variance = projected.variance_weight
         if value_semantics == "flux":
             prepared = ensure_prepared_target()
-            if prepared.pixel_area_sr is None:
+            if prepared.pixel_area is None:
                 raise RuntimeError("target pixel area is required for flux semantics")
-            pixel_area = prepared.pixel_area_sr
+            pixel_area = prepared.pixel_area
             if projected.target_window is not None:
                 y0, y1, x0, x1 = projected.target_window
                 pixel_area = pixel_area[y0:y1, x0:x1]
@@ -1307,17 +1307,17 @@ def coadd_image_plane(
                 background_estimator=background_estimator,
                 propagate_variance=propagate_variance,
             )
-            pixel_area_sr = None
+            pixel_area = None
             if value_semantics == "flux":
                 prepared = ensure_prepared_target()
-                if prepared.pixel_area_sr is None:
+                if prepared.pixel_area is None:
                     raise RuntimeError(
                         "target pixel area is required for flux semantics"
                     )
-                pixel_area_sr = prepared.pixel_area_sr
+                pixel_area = prepared.pixel_area
                 if projected.target_window is not None:
                     y0, y1, x0, x1 = projected.target_window
-                    pixel_area_sr = pixel_area_sr[y0:y1, x0:x1]
+                    pixel_area = pixel_area[y0:y1, x0:x1]
             accumulate_projected_observation(
                 numer,
                 denom,
@@ -1327,7 +1327,7 @@ def coadd_image_plane(
                 projected_overlap=projected.overlap,
                 stacking_method=stacking_method,
                 value_semantics=value_semantics,
-                pixel_area_sr=pixel_area_sr,
+                pixel_area=pixel_area,
                 target_window=projected.target_window,
             )
             if projected.variance_weight is None:
@@ -1397,19 +1397,19 @@ def coadd_image_plane(
             numer.zero_()
             denom.zero_()
             overlap_count.zero_()
-            corr_pixel_area_sr = None
+            corr_pixel_area = None
             if value_semantics == "flux":
                 prepared = ensure_prepared_target()
-                if prepared.pixel_area_sr is None:
+                if prepared.pixel_area is None:
                     raise RuntimeError(
                         "target pixel area is required for flux semantics"
                     )
-                corr_pixel_area_sr = prepared.pixel_area_sr
+                corr_pixel_area = prepared.pixel_area
             for i, ps in enumerate(projected_store):
                 w = ps["weight"]
                 overlap_contrib = ps["overlap"]
                 tw = ps["target_window"]
-                pa_slice = corr_pixel_area_sr
+                pa_slice = corr_pixel_area
                 if tw is None:
                     corr_numer = corrected[i] * w
                 else:
@@ -1426,7 +1426,7 @@ def coadd_image_plane(
                     projected_overlap=overlap_contrib,
                     stacking_method=stacking_method,
                     value_semantics=value_semantics,
-                    pixel_area_sr=pa_slice,
+                    pixel_area=pa_slice,
                     target_window=tw,
                 )
 
@@ -1446,21 +1446,21 @@ def coadd_image_plane(
         variance_weight = spilled_sigma_result.variance_weight
         overlap_count = spilled_sigma_result.overlap_count
         context = spilled_sigma_result.context
-        pixel_area_sr = None
+        pixel_area = None
     else:
-        pixel_area_sr = None
+        pixel_area = None
         if value_semantics == "flux":
             prepared = ensure_prepared_target()
-            if prepared.pixel_area_sr is None:
+            if prepared.pixel_area is None:
                 raise RuntimeError("target pixel area is required for flux semantics")
-            pixel_area_sr = prepared.pixel_area_sr
+            pixel_area = prepared.pixel_area
         normalization = denom
         coadd, denom = finalize_projected_stack(
             numer,
             denom,
             stacking_method=stacking_method,
             value_semantics=value_semantics,
-            pixel_area_sr=pixel_area_sr,
+            pixel_area=pixel_area,
         )
     inverse_variance = None
     correlation_factor = None
@@ -1476,7 +1476,7 @@ def coadd_image_plane(
                 if stacking_method == "sigma_clipped"
                 else value_semantics
             ),
-            pixel_area_sr=pixel_area_sr,
+            pixel_area=pixel_area,
         )
         correlation_factor = _local_noise_correlation_factor(
             normalization,
@@ -1780,15 +1780,15 @@ def coadd_image_plane_cube(
         coeffs = _to(projection[obs_idx], device=device, dtype=torch.float32).view(
             n_band, 1, 1
         )
-        pixel_area_sr = None
+        pixel_area = None
         if value_semantics == "flux":
             prepared = ensure_prepared_target()
-            if prepared.pixel_area_sr is None:
+            if prepared.pixel_area is None:
                 raise RuntimeError("target pixel area is required for flux semantics")
-            pixel_area_sr = prepared.pixel_area_sr
+            pixel_area = prepared.pixel_area
             if projected.target_window is not None:
                 y0, y1, x0, x1 = projected.target_window
-                pixel_area_sr = pixel_area_sr[y0:y1, x0:x1]
+                pixel_area = pixel_area[y0:y1, x0:x1]
         accumulate_projected_observation(
             numer,
             denom,
@@ -1798,7 +1798,7 @@ def coadd_image_plane_cube(
             projected_overlap=projected.overlap,
             stacking_method=stacking_method,
             value_semantics=value_semantics,
-            pixel_area_sr=pixel_area_sr,
+            pixel_area=pixel_area,
             target_window=projected.target_window,
             coeffs=coeffs,
         )
@@ -1825,26 +1825,26 @@ def coadd_image_plane_cube(
                     projected.moc if current is None else current.union(projected.moc)
                 )
 
-    pixel_area_sr = None
+    pixel_area = None
     if value_semantics == "flux":
         prepared = ensure_prepared_target()
-        if prepared.pixel_area_sr is None:
+        if prepared.pixel_area is None:
             raise RuntimeError("target pixel area is required for flux semantics")
-        pixel_area_sr = prepared.pixel_area_sr.unsqueeze(0)
+        pixel_area = prepared.pixel_area.unsqueeze(0)
     normalization = denom
     cube, denom = finalize_projected_stack(
         numer,
         denom,
         stacking_method=stacking_method,
         value_semantics=value_semantics,
-        pixel_area_sr=pixel_area_sr,
+        pixel_area=pixel_area,
     )
     inverse_variance = (
         _linear_inverse_variance(
             normalization,
             variance_weight,
             value_semantics=value_semantics,
-            pixel_area_sr=pixel_area_sr,
+            pixel_area=pixel_area,
         )
         if variance_available
         else None
@@ -2128,8 +2128,10 @@ def blot(
             )
         sampled = torch.where(in_bounds, sampled, torch.zeros_like(sampled))
         if semantics == "flux":
-            assert dest_prep.pixel_area_sr is not None
-            coadd_area = pixel_area_sr_map(coadd_wcs, coadd_shape, device=map_device)
+            assert dest_prep.pixel_area is not None
+            coadd_area = pixel_area_arcsec2_map(
+                coadd_wcs, coadd_shape, device=map_device
+            )
             coadd_area_at_dest = (
                 F.grid_sample(
                     coadd_area.unsqueeze(0).unsqueeze(0),
@@ -2141,7 +2143,7 @@ def blot(
                 .squeeze(0)
                 .squeeze(0)
             )
-            area_ratio = dest_prep.pixel_area_sr / torch.clamp(
+            area_ratio = dest_prep.pixel_area / torch.clamp(
                 coadd_area_at_dest, min=torch.finfo(torch.float32).tiny
             )
             area_ratio = torch.where(

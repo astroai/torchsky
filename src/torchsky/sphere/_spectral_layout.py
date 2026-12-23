@@ -20,6 +20,16 @@ from ._spectral_config import (
 from ..device import _to
 
 
+def _integer_sqrt(value: int) -> int:
+    """``math.isqrt``, which torch.compile cannot trace on Python 3.15."""
+    root = int(value**0.5)
+    while root * root > value:
+        root -= 1
+    while (root + 1) * (root + 1) <= value:
+        root += 1
+    return root
+
+
 def _infer_lmax_mmax_from_nalm(
     nalm: int, lmax: int | None, mmax: int | None
 ) -> tuple[int, int]:
@@ -27,7 +37,7 @@ def _infer_lmax_mmax_from_nalm(
         raise ValueError("nalm must be positive")
     if lmax is None and mmax is None:
         disc = 1 + 8 * nalm
-        root = int(math.isqrt(disc))
+        root = _integer_sqrt(disc)
         if root * root != disc:
             raise ValueError("cannot infer lmax from nalm")
         ell = (root - 3) // 2

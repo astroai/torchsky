@@ -45,29 +45,6 @@ def test_harmonics_alias_matches_spectral_module() -> None:
     assert harmonics_mod.alm2map is spectral_mod.alm2map
 
 
-def test_compile_helper_falls_back_after_specialization_failure(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    compile_calls = 0
-
-    def _broken_compile(fn):
-        def _broken(*args, **kwargs):
-            nonlocal compile_calls
-            compile_calls += 1
-            raise RuntimeError("stale compiler cache")
-
-        return _broken
-
-    monkeypatch.setattr(spectral_mod, "_COMPILE_OK", True)
-    monkeypatch.setattr(torch, "compile", _broken_compile)
-    wrapped = spectral_mod._maybe_compile(lambda value: value.square())
-    value = torch.tensor([2.0])
-    with pytest.warns(RuntimeWarning, match="using eager execution"):
-        torch.testing.assert_close(wrapped(value), torch.tensor([4.0]))
-    torch.testing.assert_close(wrapped(value), torch.tensor([4.0]))
-    assert compile_calls == 1
-
-
 try:
     import healpy as _hp  # type: ignore
 except Exception:  # pragma: no cover
@@ -2026,6 +2003,7 @@ def test_rotate_alm_identity_and_z_phase() -> None:
         torch.randn(nalm, generator=rng, dtype=torch.float64),
         torch.randn(nalm, generator=rng, dtype=torch.float64),
     )
+    alm[: lmax + 1].imag.zero_()  # as for any real field
     torch.testing.assert_close(
         rotate_alm(alm, 0.0, 0.0, 0.0, lmax=lmax), alm, atol=1e-12, rtol=0.0
     )

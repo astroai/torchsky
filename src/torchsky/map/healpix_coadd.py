@@ -419,9 +419,7 @@ def coadd_healpix(
         )
         nz = denom_dense > 0.0
         data_dense = torch.where(
-            nz,
-            numer_dense / denom_dense.clamp_min(1e-12),
-            torch.zeros_like(numer_dense),
+            nz, numer_dense / torch.where(nz, denom_dense, 1.0), 0.0
         )
         return HealpixResult(
             data=data_dense,
@@ -470,7 +468,12 @@ def coadd_healpix(
             coverage_moc=union_moc,
         )
 
-    u_data = sparse_accumulator.numer / sparse_accumulator.denom.clamp_min(1e-12)
+    covered = sparse_accumulator.denom > 0.0
+    u_data = torch.where(
+        covered,
+        sparse_accumulator.numer / torch.where(covered, sparse_accumulator.denom, 1.0),
+        0.0,
+    )
 
     data_smap = SparseHealpixMap.from_pixels(
         sparse_accumulator.pixels,
@@ -598,7 +601,7 @@ def resample_healpix(
             w_2d = _to(w_2d, device=map_device, dtype=torch.float32)
             valid = torch.isfinite(num_2d) & torch.isfinite(w_2d) & (w_2d > 0.0)
             data_2d = torch.where(
-                valid, num_2d / w_2d.clamp_min(1e-12), torch.zeros_like(num_2d)
+                valid, num_2d / torch.where(valid, w_2d, 1.0), torch.zeros_like(num_2d)
             )
             w_2d = torch.where(valid, w_2d, torch.zeros_like(w_2d))
             return MapResult(data=data_2d, weight=w_2d, header=header_dict)
@@ -662,7 +665,7 @@ def resample_healpix(
         )
         valid = torch.isfinite(num_2d) & torch.isfinite(w_2d) & (w_2d > 0.0)
         data_2d = torch.where(
-            valid, num_2d / w_2d.clamp_min(1e-12), torch.zeros_like(num_2d)
+            valid, num_2d / torch.where(valid, w_2d, 1.0), torch.zeros_like(num_2d)
         )
         w_2d = torch.where(valid, w_2d, torch.zeros_like(w_2d))
         return MapResult(data=data_2d, weight=w_2d, header=header_dict)

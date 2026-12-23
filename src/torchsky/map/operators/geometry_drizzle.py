@@ -636,7 +636,7 @@ def exact_square_drizzle_project(
     *,
     value_semantics: str,
     drizzle_pixfrac: float,
-    pixel_area_sr_map_fn,
+    pixel_area_map_fn,
     chunk_pixels: int,
     return_variance_weight: bool = False,
 ) -> tuple[Tensor, Tensor] | tuple[Tensor, Tensor, Tensor]:
@@ -652,13 +652,13 @@ def exact_square_drizzle_project(
     image = image.to(dtype=torch.float32)
     source_weight = source_weight.to(dtype=torch.float32)
     if value_semantics == "flux":
-        source_area_sr = pixel_area_sr_map_fn(
+        source_area = pixel_area_map_fn(
             source_wcs,
             tuple(image.shape),
             device=image.device,
         )
-        weighted_image = image * source_weight * source_area_sr
-        weighted_weight = source_weight * torch.square(source_area_sr)
+        weighted_image = image * source_weight * source_area
+        weighted_weight = source_weight * torch.square(source_area)
     else:
         weighted_image = image * source_weight
         weighted_weight = source_weight
@@ -739,7 +739,7 @@ def exact_point_drizzle_project(
     target,
     *,
     value_semantics: str,
-    pixel_area_sr_map_fn,
+    pixel_area_map_fn,
     chunk_pixels: int,
 ) -> tuple[Tensor, Tensor]:
     """Point drizzle: each source pixel centre drops its whole value on one target pixel.
@@ -755,13 +755,13 @@ def exact_point_drizzle_project(
     image = image.to(dtype=torch.float32)
     source_weight = source_weight.to(dtype=torch.float32)
     if value_semantics == "flux":
-        source_area_sr = pixel_area_sr_map_fn(
+        source_area = pixel_area_map_fn(
             source_wcs,
             tuple(image.shape),
             device=image.device,
         )
-        weighted_image = image * source_weight * source_area_sr
-        weighted_weight = source_weight * torch.square(source_area_sr)
+        weighted_image = image * source_weight * source_area
+        weighted_weight = source_weight * torch.square(source_area)
     else:
         weighted_image = image * source_weight
         weighted_weight = source_weight

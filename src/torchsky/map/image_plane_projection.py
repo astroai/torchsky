@@ -42,7 +42,7 @@ from .operators.image_grid import (
 )
 from .operators.pixel_area import (
     pixel_area_sr_at,
-    pixel_area_sr_map,
+    pixel_area_arcsec2_map,
     representative_pixel_area_sr,
 )
 from .operators.resampling import (
@@ -160,7 +160,7 @@ def _flux_weighted_planes_in_tap_window(
     weighted_image = torch.zeros_like(image)
     weighted_weight = torch.zeros_like(source_weight)
     if y1 > y0 and x1 > x0:
-        area = pixel_area_sr_map(
+        area = pixel_area_arcsec2_map(
             source_wcs,
             shape,
             device=image.device,
@@ -506,13 +506,13 @@ def _resample_weighted_to_target(
         placeholder = image.new_empty(0)
         weighted_image = weighted_weight = source_numerator_variance = placeholder
     elif value_semantics == "flux":
-        source_area_sr = pixel_area_sr_map(
+        source_area = pixel_area_arcsec2_map(
             source_wcs,
             image_shape_hw(image.shape),
             device=image.device,
         )
-        weighted_image = image * source_weight * source_area_sr
-        weighted_weight = source_weight * (source_area_sr * source_area_sr)
+        weighted_image = image * source_weight * source_area
+        weighted_weight = source_weight * (source_area * source_area)
         source_numerator_variance = weighted_weight
     elif target_representative_area_sr is not None:
         source_area_sr = representative_pixel_area_sr(
@@ -520,12 +520,12 @@ def _resample_weighted_to_target(
             image_shape_hw(image.shape),
             device=image.device,
         )
-        info_density = source_weight / max(source_area_sr, 1e-20)
-        weighted_image = image * info_density
-        weighted_weight = info_density
-        source_numerator_variance = source_weight / max(
-            source_area_sr * source_area_sr, 1e-40
-        )
+        # Weight per target pixel area. The ratio of the two areas is of order one,
+        # so weights stay in the float32 range whatever the units of the image.
+        area_ratio = target_representative_area_sr / source_area_sr
+        weighted_weight = source_weight * area_ratio
+        weighted_image = image * weighted_weight
+        source_numerator_variance = weighted_weight * area_ratio
     else:
         weighted_image = image * source_weight
         weighted_weight = source_weight
@@ -593,8 +593,6 @@ def _resample_weighted_to_target(
             sampled_numer,
             sampled_weight,
             sampled_support,
-            value_semantics=value_semantics,
-            target_representative_area_sr=target_representative_area_sr,
         )
         return _result(sampled_numer, sampled_weight)
 
@@ -640,8 +638,6 @@ def _resample_weighted_to_target(
             sampled_numer,
             sampled_weight,
             sampled_support,
-            value_semantics=value_semantics,
-            target_representative_area_sr=target_representative_area_sr,
         )
         return _result(sampled_numer, sampled_weight)
 
@@ -692,8 +688,6 @@ def _resample_weighted_to_target(
             sampled_numer,
             sampled_weight,
             sampled_support,
-            value_semantics=value_semantics,
-            target_representative_area_sr=target_representative_area_sr,
         )
         return _result(sampled_numer, sampled_weight)
 
@@ -743,8 +737,6 @@ def _resample_weighted_to_target(
             sampled_numer,
             sampled_weight,
             sampled_support,
-            value_semantics=value_semantics,
-            target_representative_area_sr=target_representative_area_sr,
         )
         return _result(sampled_numer, sampled_weight)
 
@@ -790,8 +782,6 @@ def _resample_weighted_to_target(
             sampled_numer,
             sampled_weight,
             sampled_support,
-            value_semantics=value_semantics,
-            target_representative_area_sr=target_representative_area_sr,
         )
         return _result(sampled_numer, sampled_weight)
 
@@ -1039,16 +1029,6 @@ def _resample_weighted_to_target(
                     average_coordinate_batch=x_src.ndim == 3,
                     sample_valid=sample_valid,
                     sample_scale=edge_scale,
-                )
-        if (
-            value_semantics == "surface_brightness"
-            and target_representative_area_sr is not None
-        ):
-            sampled_numer = sampled_numer * float(target_representative_area_sr)
-            sampled_weight = sampled_weight * float(target_representative_area_sr)
-            if sampled_variance_weight is not None:
-                sampled_variance_weight = (
-                    sampled_variance_weight * float(target_representative_area_sr) ** 2
                 )
         return _result(sampled_numer, sampled_weight, sampled_variance_weight)
 
@@ -1373,13 +1353,13 @@ def _forward_project_weighted_to_target(
     source_weight = validate_image_plane_2d(source_weight).to(dtype=torch.float32)
 
     if value_semantics == "flux":
-        source_area_sr = pixel_area_sr_map(
+        source_area = pixel_area_arcsec2_map(
             source_wcs,
             image_shape_hw(image.shape),
             device=image.device,
         )
-        weighted_image = image * source_weight * source_area_sr
-        weighted_weight = source_weight * (source_area_sr * source_area_sr)
+        weighted_image = image * source_weight * source_area
+        weighted_weight = source_weight * (source_area * source_area)
         source_numerator_variance = weighted_weight
     elif target.representative_pixel_area_sr is not None:
         source_area_sr = representative_pixel_area_sr(
@@ -1387,12 +1367,12 @@ def _forward_project_weighted_to_target(
             image_shape_hw(image.shape),
             device=image.device,
         )
-        info_density = source_weight / max(source_area_sr, 1e-20)
-        weighted_image = image * info_density
-        weighted_weight = info_density
-        source_numerator_variance = source_weight / max(
-            source_area_sr * source_area_sr, 1e-40
-        )
+        # Weight per target pixel area. The ratio of the two areas is of order one,
+        # so weights stay in the float32 range whatever the units of the image.
+        area_ratio = target.representative_pixel_area_sr / source_area_sr
+        weighted_weight = source_weight * area_ratio
+        weighted_image = image * weighted_weight
+        source_numerator_variance = weighted_weight * area_ratio
     else:
         weighted_image = image * source_weight
         weighted_weight = source_weight
@@ -1618,17 +1598,6 @@ def _forward_project_weighted_to_target(
 
     numer = flat_numer.reshape(target.shape)
     weight = flat_weight.reshape(target.shape)
-    target_representative_area_sr = target.representative_pixel_area_sr
-    if (
-        value_semantics == "surface_brightness"
-        and target_representative_area_sr is not None
-    ):
-        numer = numer * float(target_representative_area_sr)
-        weight = weight * float(target_representative_area_sr)
-        if flat_variance_weight is not None:
-            flat_variance_weight = (
-                flat_variance_weight * float(target_representative_area_sr) ** 2
-            )
     numer = torch.where(weight > 0.0, numer, torch.zeros_like(numer))
     weight = torch.where(weight > 0.0, weight, torch.zeros_like(weight))
     if return_variance_weight:
@@ -1706,17 +1675,17 @@ def _project_observation_to_target_chunk(
     target_window = None
     if direct_copy:
         if value_semantics == "flux":
-            if prepared_target is None or prepared_target.pixel_area_sr is None:
+            if prepared_target is None or prepared_target.pixel_area is None:
                 raise RuntimeError(
                     "prepared_target with pixel area is required for flux semantics"
                 )
             sampled_weight = source_weight.to(dtype=torch.float32) * (
-                prepared_target.pixel_area_sr * prepared_target.pixel_area_sr
+                prepared_target.pixel_area * prepared_target.pixel_area
             )
             sampled_numer = (
                 image.to(dtype=torch.float32)
                 * source_weight.to(dtype=torch.float32)
-                * prepared_target.pixel_area_sr
+                * prepared_target.pixel_area
             )
         else:
             sampled_weight = source_weight.to(dtype=torch.float32)
@@ -1759,7 +1728,7 @@ def _project_observation_to_target_chunk(
                 resampling_kernel=_kernel,
                 value_semantics=value_semantics,
                 drizzle_pixfrac=drizzle_pixfrac,
-                pixel_area_sr_map_fn=pixel_area_sr_map,
+                pixel_area_map_fn=pixel_area_arcsec2_map,
                 chunk_pixels=_DRIZZLE_FORWARD_CHUNK_PIXELS,
                 resample_weighted_to_target_fn=_resample_weighted_to_target,
                 forward_project_weighted_to_target_fn=(

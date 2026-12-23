@@ -157,8 +157,7 @@ def _coadd_ifu_3d_cube(
     s_axis = _validated_spectral_axis(
         spectral_axis, default_unit=spectral_unit, default_type=spectral_type
     )
-    wave_centers = _to(s_axis.values, device=map_device, dtype=torch.float32)
-    N_wave = int(wave_centers.numel())
+    N_wave = int(s_axis.values.numel())
 
     target_wcs = WCS(header_dict).to(map_device)
     numer = torch.zeros((N_wave, H, W), dtype=torch.float32, device=map_device)
@@ -221,7 +220,7 @@ def _coadd_ifu_3d_cube(
                     else WCS(obs.wcs if isinstance(obs.wcs, dict) else hdr_obs)
                 ).to(dev)
             tgt_wcs = target_wcs.to(dev)
-            centers = wave_centers.to(dev)
+            centers = _to(s_axis.values, device=dev, dtype=dtype)
 
             def detector_to_cube(
                 xd: Tensor, yd: Tensor, ix: Tensor, iy: Tensor
@@ -260,8 +259,8 @@ def _coadd_ifu_3d_cube(
                         reference_mjd=float(obs.reference_mjd),
                     )
                 xt_, yt_ = tgt_wcs.world_to_pixel(ra_d, dec_d)
-                zt_ = _spectral_fractional_index(centers, lam_d.to(torch.float32))
-                return xt_.to(dtype), yt_.to(dtype), zt_.to(dtype)
+                zt_ = _spectral_fractional_index(centers, lam_d.to(dtype))
+                return xt_.to(dtype), yt_.to(dtype), zt_
 
             return detector_to_cube
 
@@ -439,21 +438,16 @@ def _coadd_ifu_3d_cube(
         band_obs_counts.add_(obs_hit_3d.any(dim=(-2, -1)).cpu().to(torch.int64))
 
     nz = denom > 0.0
-    data = torch.where(nz, numer / denom.clamp_min(1e-12), torch.zeros_like(numer))
+    data = torch.where(nz, numer / torch.where(nz, denom, 1.0), 0.0)
     inverse_variance = None
     correlation_factor = None
     if inverse_variance_available:
         has_variance = variance_numer > 0.0
-        inverse_variance = torch.where(
-            has_variance,
-            torch.square(denom) / variance_numer.clamp_min(1e-12),
-            torch.zeros_like(denom),
-        )
         correlation_factor = torch.where(
-            has_variance,
-            denom / variance_numer.clamp_min(1e-12),
-            torch.zeros_like(denom),
+            has_variance, denom / torch.where(has_variance, variance_numer, 1.0), 0.0
         )
+        # As a product of ratios: the square of an inverse variance can overflow.
+        inverse_variance = denom * correlation_factor
     centers_cpu = s_axis.values.to(dtype=torch.float64).cpu()
     if spectral_bin_edges is not None:
         edges_t = _validated_spectral_bin_edges(

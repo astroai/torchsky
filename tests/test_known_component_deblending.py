@@ -551,3 +551,101 @@ def test_sersic_edge_clipped_source_loses_off_image_flux() -> None:
         totals.append(float(scene.render_observation(blank).sum()))
     assert totals[0] == pytest.approx(1.0, abs=0.05)
     assert totals[1] < 0.75 * totals[0]
+
+
+def _sersic_and_star(unit: float) -> tuple[FieldObservation, SourceCatalogScene]:
+    """A noisy galaxy blended with a star on a background, and a rough catalogue."""
+    header = _header(size=51)
+    lon, lat = _positions(header, [(25.2, 24.7), (29.1, 28.0)])
+    shape = torch.tensor([[2.5, 0.6, 35.0, 2.5], [0.0] * 4], dtype=torch.float64)
+    truth = SourceCatalogScene(
+        lon,
+        lat,
+        morphology=("sersic", "point"),
+        sersic_parameters=shape,
+        coefficients=torch.tensor([[400.0], [60.0]], dtype=torch.float64) * unit,
+    )
+    blank = _blank(header, sigma=1.2)
+    noise = torch.randn(
+        51, 51, dtype=torch.float64, generator=torch.Generator().manual_seed(1)
+    )
+    observation = replace(
+        blank,
+        image=truth.render_observation(blank) + (3.0 + 0.05 * noise) * unit,
+        weight=torch.full_like(blank.image, 1.0 / (0.05 * unit) ** 2),
+    )
+    start = shape.clone()
+    start[0] = torch.tensor([1.8, 0.8, 20.0, 1.5])
+    initial = SourceCatalogScene(
+        lon + 0.3 / 3600.0,
+        lat - 0.2 / 3600.0,
+        morphology=("sersic", "point"),
+        sersic_parameters=start,
+    )
+    return observation, initial
+
+
+def test_parametric_fit_recovers_a_blended_galaxy_in_any_flux_unit() -> None:
+    results = []
+    for unit in (1.0, 1.0e-18):
+        observation, initial = _sersic_and_star(unit)
+        # The default policy raises unless the fit converged and describes the data,
+        # including the background that lies outside every stamp.
+        result = fit_parametric_deblending([observation], initial)
+        results.append(result)
+        item = result.diagnostics[0]
+        assert item.converged and item.iterations < 15
+        truth = torch.tensor([2.5, 0.6, 35.0, 2.5], dtype=torch.float64)
+        labels = ("half_light", "axis_ratio", "position_angle", "sersic_index")
+        rows = [
+            next(k for k, text in enumerate(item.parameter_labels) if name in text)
+            for name in labels
+        ]
+        error = result.scene.sersic_parameters[0] - truth
+        sigma = item.covariance.diagonal()[rows].sqrt()
+        assert bool((error.abs() < 4.0 * sigma).all())
+        assert float(result.flux[0, 0] / unit) == pytest.approx(400.0, rel=0.02)
+    torch.testing.assert_close(
+        results[1].scene.sersic_parameters,
+        results[0].scene.sersic_parameters,
+        rtol=1e-7,
+        atol=1e-7,
+    )
+
+
+def test_factorization_does_not_depend_on_the_flux_unit() -> None:
+    header = _header(size=25)
+    lon, lat = _positions(header, [(12.0, 12.0)])
+    template = torch.zeros((1, 5, 5), dtype=torch.float64)
+    template[0, 2, 1:4] = torch.tensor([1.0, 4.0, 2.0])
+    outcomes = []
+    for unit in (1.0, 1.0e-18, 1.0e9):
+        truth = SourceCatalogScene(
+            lon,
+            lat,
+            morphology="template",
+            fixed_templates=template,
+            template_pixel_scale_arcsec=0.8,
+            coefficients=torch.tensor([[100.0 * unit]], dtype=torch.float64),
+        )
+        blank = _blank(header)
+        observation = replace(
+            blank,
+            image=truth.render_observation(blank),
+            weight=torch.full_like(blank.image, 1.0 / (0.1 * unit) ** 2),
+        )
+        initial = SourceCatalogScene(
+            lon,
+            lat,
+            morphology="template",
+            fixed_templates=torch.ones_like(template),
+            template_pixel_scale_arcsec=0.8,
+        )
+        result = fit_morphology_spectrum_deblending(
+            [observation], initial, max_iterations=30, failure_policy="return"
+        )
+        item = result.diagnostics[0]
+        assert float(item.final_objective) < 0.01 * float(item.initial_objective)
+        outcomes.append(result.morphologies[0])
+    torch.testing.assert_close(outcomes[1], outcomes[0], rtol=1e-6, atol=1e-8)
+    torch.testing.assert_close(outcomes[2], outcomes[0], rtol=1e-6, atol=1e-8)

@@ -1124,11 +1124,15 @@ class MOC:
         lon_deg: Tensor | list[float],
         lat_deg: Tensor | list[float],
         max_order: int = 10,
+        inclusive: bool = False,
     ) -> "MOC":
         """Create a MOC from a simple spherical polygon.
 
         Convex and non-convex simple polygons are supported. Interior cells are
-        kept coarse; only the boundary is subdivided to ``max_order``.
+        kept coarse; only the boundary is subdivided to ``max_order``. A boundary
+        cell is kept when its centre lies inside the polygon. With ``inclusive``
+        every boundary cell is kept, so that the MOC covers the whole polygon,
+        as :meth:`from_circle` does by default.
         """
         order = int(max_order)
         _nside_from_max_order(order)
@@ -1136,6 +1140,7 @@ class MOC:
             _as_geom_tensor(lon_deg),
             _as_geom_tensor(lat_deg),
             order,
+            inclusive=inclusive,
         )
         return cls(uniq)
 
@@ -1145,7 +1150,8 @@ class MOC:
 
         Pixelized regions preserve their current resolution by default. Other
         regions are pixelized at ``2**max_order`` in NESTED ordering before
-        conversion to UNIQ, defaulting to order 10 when ``max_order`` is omitted.
+        conversion to UNIQ, defaulting to order 10 when ``max_order`` is omitted:
+        the MOC holds the pixels whose centre lies inside the region.
         Pass a matching ``max_order`` with a ``PixelizedRegion`` to assert the
         expected resolution.
         """

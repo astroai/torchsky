@@ -159,6 +159,8 @@ exclude = [
     "build/**",
     "AGENTS.md",
     "CLAUDE.md",
+    "TASKS.md",
+    "torchsky_psf_research_plan.md",
     "pixi.lock",
     "zensical.toml",
 ]
