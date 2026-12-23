@@ -29,15 +29,17 @@ frequencies of the sums ``D`` and ``W`` can touch chi-square, and both fit on a
 regular grid. The exposures are then no longer needed: a fit, a coadd, a
 detection or a flux costs the same for ten exposures and for ten thousand. This
 holds for any dither, rotation, distortion, mask, weight and undersampling. It
-needs noise that is independent between values.
+needs noise that is independent between values: :func:`whiten` takes out what stays
+on the pixels of a detector from one exposure to the next.
 
 **Names.** An :class:`Exposure` holds what was measured, where it points and
 its :class:`Response`, the blur in the instrument's own pixels; a
 :class:`Record` holds the sums of many exposures; a :class:`Sky` is an estimate.
 :func:`predict` goes from sky to exposure, :func:`gather` from exposures to
 record, :func:`infer` from record to sky with a prior (:class:`Positive`,
-:class:`Around` or any callable), and :func:`calibrate` from exposures and sky to
-better exposures. A record answers the everyday questions itself:
+:class:`Around` or any callable), and two go from exposures and sky to better
+exposures: :func:`calibrate` corrects their pointing, gain and background, and
+:func:`whiten` their noise. A record answers the everyday questions itself:
 :meth:`Record.coadd`, :meth:`Record.detect`, :meth:`Record.measure`,
 :meth:`Record.residual` and :meth:`Record.change`. Records on one target add and
 subtract.
@@ -95,6 +97,7 @@ __all__ = [
     "gather",
     "infer",
     "predict",
+    "whiten",
 ]
 
 # Values placed on the grid at a time; bounds the memory of large exposures.
@@ -110,6 +113,11 @@ _ROUNDING = 1e-5
 # Blurs closer than this (relative, root sum of squares) count as one. A point source of
 # signal-to-noise 1000 then changes by less than one unit of chi-square.
 _SAME = 1e-3
+# Pixels that two exposures must have in common to tell what noise they share. They give
+# their correlation to 0.03.
+_COMMON = 1000
+# Step of the search for the least shared noise. It sets the speed, not the result.
+_PRICE = 1e-3
 
 
 # ------------------------------------------------------------------ reading and adding
@@ -1738,3 +1746,271 @@ def _moved(wcs: Any, target: Target, shift: tuple[float, float], image: Any) -> 
     if not float(left.abs().max()) < 0.01:
         raise ValueError("this WCS cannot be moved without distorting it")
     return {**wcs, **cards, "LONPOLE": angle} if header else new
+
+
+def whiten(
+    exposures: Iterable[Exposure], sky: Sky, *, clip: float = 4.0, wide: int = 33
+) -> tuple[list[Exposure], Tensor]:
+    """Take out of each exposure the noise that it shares with the others.
+
+    A record needs noise that is new in every value. But a part of it can stay on the
+    pixels of a detector from one exposure to the next, such as the noise of the dark
+    frame that was subtracted from all of them. Exposures that look at one place with
+    the same pixels then agree on light that is not there.
+
+    Where the same pixel looks at different places, two exposures have nothing but this
+    part in common. So what ``sky`` leaves in them tells how much each pair shares, and
+    the least pattern that explains all pairs is taken. Each value then loses what the
+    other exposures tell about its noise, and its variance becomes what they cannot
+    tell: the mean and the variance of a normal distribution whose other values are
+    known. The noise that is new is scaled to the scatter that is seen.
+
+    Exposures that share nothing leave each other as they are. So filters and detectors
+    can be mixed, if all arrays have one shape and every exposure of a detector has the
+    same pixel at the same place of its array. Give the exposures as they came, not
+    those that an earlier call returned.
+
+    Args:
+        exposures: any number, of one or several bands. All are kept in memory.
+        sky: what they see, from :func:`infer`.
+        clip: values further from the sky than this many standard deviations, such as
+            cosmic rays, tell nothing about the pattern.
+        wide: only what differs from the mean over so many rows and columns, an odd
+            number, counts as the pattern. What is wider stays, because it could be
+            light that the sky lacks.
+
+    Returns:
+        The exposures with less noise, and ``(n, n)`` shares: the covariance of the
+        pattern in two exposures, over the standard deviations of their noise. The
+        diagonal is the share of the variance of an exposure that is not new.
+    """
+    if wide < 3 or wide % 2 == 0:
+        raise ValueError("wide must be an odd number of pixels, at least three")
+    if not clip >= 1:
+        raise ValueError("clip must be at least one standard deviation")
+    exposures = list(exposures)
+    if not exposures:
+        raise ValueError("whiten needs at least one exposure")
+    if len({tuple(e.data.shape) for e in exposures}) > 1:
+        raise ValueError("whiten needs exposures whose arrays have one shape")
+    with torch.no_grad():
+        rows = [_remainder(e, *_shown(sky, e), clip, wide) for e in exposures]
+        return _parted(exposures, rows, list(_apart(exposures, sky.target)))
+
+
+def _shown(sky: Sky, e: Exposure) -> tuple[Tensor, Tensor]:
+    """The light that ``sky`` shows in the pixels of an exposure, and the variance of what is
+    left there without it: zero where a value does not count."""
+    maps = _maps(sky, sky.target, e.band, _kernel(e, sky.target))
+    layers = [maps]
+    if sky.variance is not None:
+        layers.append(sky.variance[_index(sky.bands, e.band)][None])
+    knots = _knots(torch.cat(layers))
+    shown, noise = torch.zeros_like(e.data), torch.zeros_like(e.data)
+    photon = torch.as_tensor(e.photon, device=e.data.device).expand(e.data.shape)
+    for p in _pieces(e, sky.target, e.keep):
+        taps = _taps(p.x, p.y, sky.target.shape[1], _spline, knots)
+        read, q = _read(knots, taps), len(maps)
+        light = (read[:q] * p.c).sum(0)
+        more = read[q:].clamp(min=0).sum(0)
+        more = more + photon[p.v, p.u] * light.clamp(min=0)
+        shown[p.v, p.u] = light
+        noise[p.v, p.u] = e.variance[p.v, p.u] + more
+    return shown, noise
+
+
+def _remainder(
+    e: Exposure, shown: Tensor, noise: Tensor, clip: float, wide: int
+) -> _Remainder:
+    """An exposure without the light ``shown`` and without the mean over ``wide`` pixels of
+    what is left. Values that ``noise`` leaves out or ``clip`` calls outliers do not count."""
+    there = noise > 0
+    if not bool(there.any()):
+        raise ValueError(f"an exposure of {e.band} has no values on the sky's target")
+    left = torch.where(there, e.data - shown, 0.0)
+    # The scatter comes from the half with the least light, where the sky is known best.
+    more = noise[there] / e.variance[there]
+    z = (left[there] / noise[there].sqrt())[more <= more.median()]
+    scale = float((1.4826 * (z - z.median()).abs().median()) ** 2)
+    if not scale > 0:
+        raise ValueError(f"the sky leaves no noise in an exposure of {e.band}")
+    weight = torch.where(there, 1 / (scale * noise), 0.0)
+    weight = torch.where(left.square() * weight < clip**2, weight, 0.0)
+
+    def mean(m: Tensor) -> Tensor:
+        m = F.avg_pool2d(m[None, None], (wide, 1), 1, (wide // 2, 0))
+        return F.avg_pool2d(m, (1, wide), 1, (0, wide // 2))[0, 0]
+
+    around = mean(left * weight) / mean(weight).clamp(min=_tiny(weight))
+    own = float((weight[there] / more).sum() / weight.sum())
+    return _Remainder(
+        torch.where(weight > 0, left - around, 0.0), weight, scale, min(own, 1.0)
+    )
+
+
+def _parted(
+    exposures: Sequence[Exposure],
+    rows: Sequence[_Remainder],
+    blocks: Sequence[_Block],
+) -> tuple[list[Exposure], Tensor]:
+    """The exposures without the noise that they share, and how much they share. ``rows``
+    holds what is left in each."""
+    left = torch.stack([r.left for r in rows])
+    weight = torch.stack([r.weight for r in rows])
+    share, unit, chance = _shared(left, weight, blocks)
+    values, vectors = torch.linalg.eigh(share)
+    some = values > chance
+    load = vectors[:, some] * values[some].sqrt()
+    least = torch.finfo(torch.float32).eps
+    new = (1 - load.square().sum(1)).clamp(min=least)
+    told, rest = _others(left, weight, load * unit[:, None], new, blocks)
+    # From here on in units of the noise that the exposures state.
+    load = load / torch.tensor([[r.own] for r in rows], dtype=load.dtype).sqrt()
+    share = load @ load.T
+    new = (1 - share.diagonal()).clamp(min=least).tolist()
+    out = []
+    for k, (e, r) in enumerate(zip(exposures, rows, strict=True)):
+        variance = e.variance * new[k] * r.scale + rest[k]
+        out.append(replace(e, data=e.data - told[k], variance=variance))
+    return out, _to(share, left.device, left.dtype)
+
+
+class _Remainder(NamedTuple):
+    """What a sky leaves in an exposure."""
+
+    left: Tensor  # (H, W), zero where a value does not count
+    weight: Tensor  # (H, W), one over the variance that is seen, or zero
+    scale: float  # this variance over the stated one
+    own: float  # the part of it that the exposure states; photons and the sky add the rest
+
+
+class _Block(NamedTuple):
+    """A part of a detector."""
+
+    rows: slice
+    columns: slice
+    apart: Tensor  # (n, n) Boolean: here two exposures look at different places
+
+
+def _apart(exposures: Sequence[Exposure], target: Target) -> Iterator[_Block]:
+    """The blocks of a detector, and which exposures look at different places in each.
+
+    Two do if every pixel of the block points further apart than the width of the blur, the
+    diameter of a disk that collects as much noise. A telescope that rolls about a source
+    looks at the same place in one block and at different ones in the others."""
+    step, places, widths = _LATTICE // 8, [], []
+    height, width = exposures[0].data.shape
+    for e in exposures:
+        device = _work_device(e.data)
+        v, u = torch.meshgrid(
+            *(
+                torch.arange(0, n + step - 1, step, dtype=torch.float64, device=device)
+                for n in (height, width)
+            ),
+            indexing="ij",
+        )
+        places.append(torch.stack(_place(_as_wcs(e.wcs), target.wcs, u, v)))
+        k = _kernel(e, target)[0]
+        widths.append(2 * math.sqrt(float(k.sum() ** 2 / k.square().sum()) / math.pi))
+    place, size = torch.stack(places), torch.tensor(widths, dtype=torch.float64)
+    size = torch.maximum(size[:, None], size)
+    for row in range(0, height, _LATTICE):
+        for column in range(0, width, _LATTICE):
+            i, j = row // step, column // step
+            here = place[..., i : i + 9, j : j + 9]
+            gap = here[:, None] - here
+            # Between the points of the lattice the gap can be smaller by half a step.
+            slack = sum(
+                torch.hypot(*gap.diff(dim=d).unbind(2)).amax((-1, -2)) / 2
+                for d in (-1, -2)
+            )
+            least = torch.hypot(*gap.unbind(2)).amin((-1, -2)) - slack
+            yield _Block(
+                slice(row, row + _LATTICE),
+                slice(column, column + _LATTICE),
+                _to(least, "cpu") > size,
+            )
+
+
+def _shared(
+    left: Tensor, weight: Tensor, blocks: Sequence[_Block]
+) -> tuple[Tensor, Tensor, float]:
+    """The part of the noise that exposures share, ``(n, n)`` in units of the noise of each;
+    these units, ``(n,)``; and the largest eigenvalue that chance alone gives the first.
+    Only blocks where two exposures look at different places tell about it."""
+    n, device = len(left), _work_device(left)
+    product, total, count = (torch.zeros(n, n, dtype=torch.float64) for _ in range(3))
+    once, own = torch.zeros(n, dtype=torch.float64), torch.eye(n, dtype=torch.bool)
+    for rows, columns, apart in blocks:
+        r, w = (
+            _to(m[:, rows, columns], device, torch.float64).flatten(1)
+            for m in (left, weight)
+        )
+        some = apart | own
+        for out, m in ((product, w * r), (total, w), (count, (w > 0).double())):
+            out += (m @ m.T).cpu() * some
+        once += w.sum(1).cpu()
+    covariance = product / total.clamp(min=torch.finfo(torch.float64).tiny)
+    scatter = covariance.diagonal().sqrt()
+    known = (count >= _COMMON) & ~own
+    share = _least(covariance / scatter[:, None] / scatter, known)
+    # The eigenvalues of a symmetric matrix of independent errors end at twice the root of
+    # their summed squares in a row.
+    error = torch.where(known, 1 / count.clamp(min=1), 0.0).sum(1).max().sqrt()
+    return share, (once / total.diagonal()).sqrt(), 2 * float(error)
+
+
+def _least(matrix: Tensor, known: Tensor) -> Tensor:
+    """The matrix without negative eigenvalues of least trace that has the entries of
+    ``matrix`` where ``known``. The diagonal never is.
+
+    This convex problem is solved by the alternating direction method of multipliers."""
+    fixed = torch.where(known, matrix, 0.0)
+    out, push = fixed, torch.zeros_like(fixed)
+    price = _PRICE * torch.eye(len(fixed), dtype=fixed.dtype)
+    for _ in range(20_000):
+        some = torch.where(known, fixed, out - push)
+        values, vectors = torch.linalg.eigh(some + push - price)
+        new = (vectors * values.clamp(min=0)) @ vectors.T
+        push = push + some - new
+        step = torch.maximum((new - out).abs(), (new - some).abs()).max()
+        out = new
+        if float(step) < 1e-6:
+            break
+    return out
+
+
+def _others(
+    left: Tensor, weight: Tensor, load: Tensor, new: Tensor, blocks: Sequence[_Block]
+) -> tuple[Tensor, Tensor]:
+    """What exposures that look at other places tell about the shared noise of each one: its
+    mean and its variance, ``(n, H, W)`` both.
+
+    The shared noise is ``load`` ``(n, K)`` times ``K`` patterns of variance one."""
+    k, device = load.shape[1], _work_device(left)
+    told, rest = torch.zeros_like(left), torch.zeros_like(left)
+    if not k:
+        return told, rest
+    load, new = _to(load, device), _to(new, device)
+    pairs = (load[:, :, None] * load[:, None]).flatten(1)
+    one = torch.eye(k, dtype=torch.float64, device=device)[..., None]
+    for rows, columns, apart in blocks:
+        r, w = (
+            _to(m[:, rows, columns], device, torch.float64).flatten(1)
+            for m in (left, weight)
+        )
+        w = w / new[:, None]
+        r = w * r
+        for i, own in enumerate(load):
+            far = _to(apart[i], device)
+            # Bordered by ``own``, elimination leaves the two numbers in the last row.
+            m = w.new_zeros(k + 1, k + 2, w.shape[1])
+            m[:k, :k] = one + (pairs[far].T @ w[far]).view(k, k, -1)
+            m[:k, k], m[:k, k + 1] = load[far].T @ r[far], own[:, None]
+            m[k, :k] = own[:, None]
+            for j in range(k):
+                m[j + 1 :] = m[j + 1 :] - m[j + 1 :, j : j + 1] / m[j, j] * m[j]
+            for out, value in ((told, m[k, k]), (rest, m[k, k + 1])):
+                here = out[i, rows, columns]
+                here.copy_(_to(-value, out.device, out.dtype).view_as(here))
+    return told, rest
