@@ -7,7 +7,15 @@ import math
 import pytest
 import torch
 
-from torchsky.sphere import _modes, alm2lonlat, alm_size, rotate_alm
+from torchsky.sphere import (
+    _modes,
+    alm2lonlat,
+    alm2lonlat_spin,
+    alm2map_spin,
+    alm_size,
+    map2alm_spin,
+    rotate_alm,
+)
 from torchsky.sphere._modes import (
     alm_from_modes,
     modes_from_alm,
@@ -120,6 +128,18 @@ def test_native_and_torch_sums_agree_everywhere(monkeypatch, spin) -> None:
     torch.testing.assert_close(modes, exact, rtol=0, atol=1e-10)
     transpose = alm_from_modes(weights, theta, lmax, lmax, spin)
     torch.testing.assert_close(back, transpose, rtol=0, atol=1e-10)
+
+
+def test_no_degree_is_below_the_spin() -> None:
+    alm = torch.ones(2, alm_size(2), dtype=torch.complex128)
+    for lmax, spin in ((2, 3), (0, 1)):
+        pair = tuple(alm[:, : alm_size(lmax)])
+        points = torch.linspace(-90.0, 90.0, 7, dtype=F64)
+        assert not alm2lonlat_spin(pair, spin, points, points, lmax=lmax).any()
+        sky = alm2map_spin(pair, 2, spin, lmax=lmax)
+        assert not sky.any()
+        for back in map2alm_spin(sky + 1.0, spin, lmax=lmax):
+            assert back.shape == (alm_size(lmax),) and not back.any()
 
 
 def test_single_precision_keeps_the_whole_sky() -> None:

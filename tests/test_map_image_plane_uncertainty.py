@@ -19,7 +19,7 @@ from map_image_plane_support import (
 )
 
 
-@pytest.mark.parametrize("kernel", ["nearest", "bilinear", "bicubic"])
+@pytest.mark.parametrize("kernel", ["bilinear", "bicubic"])
 def test_coadd_image_plane_passes_resampling_kernel_to_grid_sample(
     tmp_path, monkeypatch, kernel: str
 ) -> None:

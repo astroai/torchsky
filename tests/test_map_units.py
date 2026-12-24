@@ -8,12 +8,16 @@ square, with no absolute threshold in the way.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import pytest
 import torch
+import torchfits
 
 from torchsky.map import (
     Observation,
+    OutlierConfig,
+    coadd,
     coadd_cube,
     coadd_healpix,
     coadd_image_plane,
@@ -22,7 +26,8 @@ from torchsky.map.operators.pixel_area import pixel_area_sr_at
 from torchsky.wcs import WCS
 
 SIZE = 40
-UNITS = (1.0e-17, 1.0e-9, 1.0e6, 1.0e12)
+#: The inverse variances of the last two do not fit float32.
+UNITS = (1.0e-17, 1.0e-9, 1.0e6, 1.0e12, 1.0e-20, 1.0e-32)
 
 
 def _header(shift: float = 0.0, scale: float = 1.0e-4) -> dict:
@@ -43,17 +48,18 @@ def _header(shift: float = 0.0, scale: float = 1.0e-4) -> dict:
 
 def _observations(unit: float, *, noise: bool = True, **extra) -> list[Observation]:
     generator = torch.Generator().manual_seed(8)
+    dtype = torch.float32 if 1.0e-19 < unit else torch.float64
     observations = []
     for shift in (0.0, 1.3, -0.7, 0.4):
         image = 10.0 + torch.randn(SIZE, SIZE, generator=generator)
         weight = 0.5 + torch.rand(SIZE, SIZE, generator=generator)
         variance = {
-            "weight_map": (weight.double() / unit**2).float(),
+            "weight_map": (weight.double() / unit**2).to(dtype=dtype),
             "weight_type": "ivm",
         }
         observations.append(
             Observation(
-                data=(image.double() * unit).float(),
+                data=(image.double() * unit).to(dtype=dtype),
                 header=_header(shift),
                 **(variance if noise else {}),
                 **extra,
@@ -142,9 +148,9 @@ def test_healpix_coadd_follows_the_units(sparse) -> None:
     def coadd(factor: float):
         observations = [
             Observation(
-                data=torch.full((SIZE, SIZE), 3.0 * factor),
+                data=torch.full((SIZE, SIZE), 3.0 * factor, dtype=torch.float64),
                 header=header,
-                weight_map=torch.full((SIZE, SIZE), factor**-2),
+                weight_map=torch.full((SIZE, SIZE), factor**-2, dtype=torch.float64),
                 weight_type="ivm",
             )
         ]
@@ -153,7 +159,7 @@ def test_healpix_coadd_follows_the_units(sparse) -> None:
             return result.data.interpolate(longitude, latitude)
         return result.data[result.weight > 0]
 
-    for unit in (1.0e-17, 1.0, 1.0e8, 1.0e12):
+    for unit in (1.0, *UNITS):
         values = coadd(unit)
         assert values.numel() > 0
         torch.testing.assert_close(
@@ -162,6 +168,57 @@ def test_healpix_coadd_follows_the_units(sparse) -> None:
             rtol=1.0e-6,
             atol=0.0,
         )
+
+
+def test_small_units_reach_every_product_of_a_coadd(tmp_path) -> None:
+    """Outliers, a sky estimator, variance components, the file and its provenance."""
+    unit = 1.0e-20
+
+    def run(factor: float):
+        observations = [
+            replace(
+                item,
+                weight_map=None,
+                var_poisson=0.25 / item.weight_map,
+                var_rnoise=0.75 / item.weight_map,
+                photometric_scale=2.0,
+            )
+            for item in _observations(factor)
+        ]
+        return coadd(
+            [replace(item, weight_type="weight") for item in observations],
+            _header(),
+            outliers=OutlierConfig(min_floor=0.1 * factor),
+            background_estimator=lambda image, mask: torch.full_like(
+                image, 6.0 * factor
+            ),
+            output_path=str(tmp_path / f"{factor}.fits"),
+        )
+
+    reference, scaled = run(1.0), run(unit)
+    assert float(reference.data[20, 20]) < 20.0
+    for name, power in (
+        ("data", 1),
+        ("weight", -2),
+        ("inverse_variance", -2),
+        ("var_poisson", 2),
+        ("var_rnoise", 2),
+    ):
+        _assert_scaled(getattr(scaled, name), getattr(reference, name), unit**power)
+    operators = scaled.provenance["observation_operators"]
+    assert [item["photometric_scale"] for item in operators] == [2.0] * 4
+    written = torchfits.read(str(tmp_path / f"{unit}.fits"), 0)
+    _assert_scaled(written, reference.data, unit)
+
+
+def test_weights_that_float32_cannot_hold_are_refused() -> None:
+    observations = _observations(1.0)
+    observations[2] = replace(
+        observations[2], weight_map=1.0e40 * observations[2].weight_map.double()
+    )
+    # No unit suits exposures whose weights differ by 40 orders of magnitude.
+    with pytest.raises(ValueError, match="photometric_scale"):
+        coadd(observations, _header())
 
 
 @pytest.mark.parametrize("arcsec", [60.0, 0.1, 1.0e-3, 1.0e-5])

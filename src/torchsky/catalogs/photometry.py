@@ -659,38 +659,14 @@ def fit_forced_photometry(
         tuple(covariance_blocks),
         constrained=solver == "nnls",
     )
-    coefficient_variance = covariance_result.diagonal()
-    width = (
-        1
-        if scene.component_count == 0
-        else int((scene.parameter_slices[0, 1] - scene.parameter_slices[0, 0]).item())
-    )
-    flux_rows = []
-    variance_rows = []
-    for source_index in range(scene.component_count):
-        start, stop = (
-            int(value) for value in scene.parameter_slices[source_index].tolist()
-        )
-        flux_rows.append(coefficients[start:stop])
-        variance_rows.append(coefficient_variance[start:stop])
-    flux = (
-        torch.stack(flux_rows)
-        if flux_rows
-        else torch.empty((0, width), dtype=dtype, device=device)
-    )
-    flux_variance = (
-        torch.stack(variance_rows)
-        if variance_rows
-        else torch.empty((0, width), dtype=dtype, device=device)
-    )
     catalog = Catalog(
         lon=scene.lon,
         lat=scene.lat,
         columns={
             "component_id": scene.component_ids,
             "morphology_code": scene.morphology_codes,
-            "flux": flux,
-            "flux_variance": flux_variance,
+            "flux": scene._coefficient_rows(coefficients),
+            "flux_variance": scene._coefficient_rows(covariance_result.diagonal()),
             "parameter_slices": scene.parameter_slices,
         },
     )

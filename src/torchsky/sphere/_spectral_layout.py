@@ -45,7 +45,8 @@ def _infer_lmax_mmax_from_nalm(
             raise ValueError("cannot infer lmax from nalm")
         return int(ell), int(ell)
     if lmax is None:
-        raise ValueError("lmax must be provided when mmax is provided")
+        assert mmax is not None
+        return _infer_lmax_for_fixed_mmax(nalm, mmax), int(mmax)
     mm = int(lmax if mmax is None else mmax)
     if _core_mod.alm_size(int(lmax), mm) != nalm:
         raise ValueError("nalm does not match provided lmax/mmax")
@@ -58,7 +59,7 @@ def _infer_lmax_for_fixed_mmax(nalm: int, mmax: int) -> int:
     mm = int(mmax)
     if mm < 0:
         raise ValueError("mmax must be non-negative")
-    num = nalm + (mm * (mm - 1)) // 2
+    num = nalm + (mm * (mm + 1)) // 2
     den = mm + 1
     if num % den != 0:
         raise ValueError("cannot infer lmax from nalm/mmax")

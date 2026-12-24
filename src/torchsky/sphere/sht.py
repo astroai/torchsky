@@ -17,6 +17,13 @@ from ..device import _to
 
 
 class SpinConvention(StrEnum):
+    """The axes of the two components of a spin field, such as Q and U.
+
+    ``COSMO`` is that of HEALPix and healpy: the axes point south and east. Those of
+    ``IAU`` point north and east, so U has the opposite sign. FITS headers name the
+    convention in ``POLCCONV``.
+    """
+
     IAU = "iau"
     COSMO = "cosmo"
 
@@ -503,7 +510,16 @@ def _storage_scalar_map(values: Tensor, geometry: CARGeometry) -> Tensor:
     return out.transpose(-2, -1) if geometry.latitude_axis == 1 else out
 
 
-def _canonical_spin_map(values: Tensor, geometry: CARGeometry) -> Tensor:
+def _south_east(values: Tensor, geometry: SHTGeometry, spin: int) -> Tensor:
+    """Spin maps ``(..., 2, *shape)`` on the axes of HEALPix, or back from them."""
+    if geometry.spin_convention is SpinConvention.COSMO:
+        return values
+    first, second = values.unbind(-1 - len(geometry.shape))
+    pair = (-first, second) if spin % 2 else (first, -second)
+    return torch.stack(pair, -1 - len(geometry.shape))
+
+
+def _canonical_spin_map(values: Tensor, geometry: CARGeometry, spin: int) -> Tensor:
     if values.ndim < 3 or int(values.shape[-3]) != 2:
         raise ValueError("spin maps must have shape (..., 2, axis2, axis1)")
     if tuple(values.shape[-2:]) != geometry.array_shape:
@@ -513,15 +529,11 @@ def _canonical_spin_map(values: Tensor, geometry: CARGeometry) -> Tensor:
         out = torch.flip(out, (-2,))
     if geometry.longitude_reversed:
         out = torch.flip(out, (-1,))
-    if geometry.spin_convention is SpinConvention.COSMO:
-        out = torch.stack((out[..., 0, :, :], -out[..., 1, :, :]), dim=-3)
-    return out
+    return _south_east(out, geometry, spin)
 
 
-def _storage_spin_map(values: Tensor, geometry: CARGeometry) -> Tensor:
-    out = values
-    if geometry.spin_convention is SpinConvention.COSMO:
-        out = torch.stack((out[..., 0, :, :], -out[..., 1, :, :]), dim=-3)
+def _storage_spin_map(values: Tensor, geometry: CARGeometry, spin: int) -> Tensor:
+    out = _south_east(values, geometry, spin)
     if geometry.longitude_reversed:
         out = torch.flip(out, (-1,))
     if geometry.latitude_reversed:
@@ -592,7 +604,9 @@ def _spin_modes_from_alm(alm: Tensor, request: SHTRequest) -> tuple[Tensor, Tens
     if alm.ndim < 2 or int(alm.shape[-2]) != 2 or int(alm.shape[-1]) != expected:
         raise ValueError(f"spin alm must have shape (..., 2, {expected})")
     e, b = alm.to(_complex_dtype(alm.dtype)).unbind(-2)
-    modes = _modes_from_alm(torch.stack([e + 1j * b, e - 1j * b], -2), request)
+    sign = (-1) ** request.spin
+    pair = torch.stack([sign * (e + 1j * b), e - 1j * b], -2)
+    modes = _modes_from_alm(pair, request)
     return modes[..., 0, :, :], modes[..., 1, :, :]
 
 
@@ -603,6 +617,7 @@ def _spin_alm_from_mode_gradients(
     pair = _alm_from_modes(torch.stack([plus, minus], -3), request)
     twice = _to(_spectral._alm_m_array(ll, mm), device=pair.device) > 0
     grad_plus, grad_minus = torch.where(twice, pair / 2, pair).unbind(-2)
+    grad_plus = (-1) ** request.spin * grad_plus
     grad_e = grad_plus + grad_minus
     grad_b = 1j * (grad_minus - grad_plus)
     return torch.stack((grad_e, grad_b), dim=-2)
@@ -645,7 +660,7 @@ def car_synthesize(alm: Tensor, request: SHTRequest) -> Tensor:
     field_minus = torch.fft.ifft(spectrum_minus, dim=-1)
     q = -0.5 * torch.real(field_plus + field_minus)
     u = torch.real(0.5j * (field_plus - field_minus))
-    return _storage_spin_map(torch.stack((q, u), dim=-3), geometry)
+    return _storage_spin_map(torch.stack((q, u), dim=-3), geometry, request.spin)
 
 
 def car_adjoint_synthesize(map_values: Tensor, request: SHTRequest) -> Tensor:
@@ -666,7 +681,7 @@ def car_adjoint_synthesize(map_values: Tensor, request: SHTRequest) -> Tensor:
         raise SHTCapabilityError(
             "native CAR adjoint currently supports spins 0 through 3"
         )
-    canonical = _canonical_spin_map(map_values, geometry).to(
+    canonical = _canonical_spin_map(map_values, geometry, request.spin).to(
         _real_dtype(map_values.dtype)
     )
     q = canonical[..., 0, :, :]
@@ -707,10 +722,9 @@ def car_analyze(map_values: Tensor, request: SHTRequest) -> Tensor:
         )
         weighted = _storage_scalar_map(canonical, geometry)
     else:
-        canonical = _canonical_spin_map(map_values, geometry) * weights.view(
-            *((1,) * (map_values.ndim - 3)), 1, -1, 1
-        )
-        weighted = _storage_spin_map(canonical, geometry)
+        canonical = _canonical_spin_map(map_values, geometry, request.spin)
+        canonical = canonical * weights.view(*((1,) * (map_values.ndim - 3)), 1, -1, 1)
+        weighted = _storage_spin_map(canonical, geometry, request.spin)
     return car_adjoint_synthesize(weighted, adjoint_request)
 
 
@@ -907,8 +921,7 @@ class NativeSHTBackend:
                 ],
                 dim=0,
             )
-            if geometry.spin_convention is SpinConvention.COSMO:
-                maps = torch.stack((maps[:, 0], -maps[:, 1]), dim=1)
+            maps = _south_east(maps, geometry, 2)
             return maps.reshape(*values.shape[:-2], 2, geometry.shape[0])
         if request.operation in {SHTOperation.ADJOINT_SYNTHESIZE, SHTOperation.ANALYZE}:
             scale = (
@@ -922,10 +935,7 @@ class NativeSHTBackend:
                     flat, nside=geometry.nside, lmax=ll, mmax=mm, nest=geometry.nest
                 )
                 return (alms * scale).reshape(*values.shape[:-1], -1)
-            maps = values
-            if geometry.spin_convention is SpinConvention.COSMO:
-                maps = values.clone()
-                maps[..., 1, :] = -maps[..., 1, :]
+            maps = _south_east(values, geometry, 2)
             flat = maps.reshape(-1, 2, maps.shape[-1])
             alms = torch.stack(
                 [

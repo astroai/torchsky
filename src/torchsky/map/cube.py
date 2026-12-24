@@ -16,7 +16,8 @@ from torch import Tensor
 
 from ..spectral import SpectralAxis
 from ..wcs import WCS
-from .box_overlap import box_overlap_taps
+from ._noise_units import in_noise_units, restore_result
+from .box_overlap import box_overlap_taps, nearest_pixel
 from .calibration import (
     _apply_observation_calibration,
     _load_observation_weight_map,
@@ -105,6 +106,7 @@ def _same_slice_steps(
     return steps[0], steps[1]
 
 
+@in_noise_units(restore_result)
 def _coadd_ifu_3d_cube(
     observations: Sequence[Observation],
     target: CubeTarget | Target | Mapping[str, Any] | WCS | None,
@@ -322,9 +324,9 @@ def _coadd_ifu_3d_cube(
         obs_hit_mask = torch.zeros_like(flat_denom, dtype=torch.bool)
 
         if spectral_kernel == "nearest":
-            ix = torch.round(xt).to(torch.int64)
-            iy = torch.round(yt).to(torch.int64)
-            iz = torch.round(zt).to(torch.int64)
+            ix = nearest_pixel(xt).to(torch.int64)
+            iy = nearest_pixel(yt).to(torch.int64)
+            iz = nearest_pixel(zt).to(torch.int64)
             in_b = (
                 (ix >= 0) & (ix < W) & (iy >= 0) & (iy < H) & (iz >= 0) & (iz < N_wave)
             )
@@ -337,9 +339,9 @@ def _coadd_ifu_3d_cube(
                 obs_hit_mask[idx] = True
         elif spectral_kernel == "emsm":
             sigma = max(float(emsm_scale), 1e-3)
-            xc = torch.round(xt).to(torch.int64)
-            yc = torch.round(yt).to(torch.int64)
-            zc = torch.round(zt).to(torch.int64)
+            xc = nearest_pixel(xt).to(torch.int64)
+            yc = nearest_pixel(yt).to(torch.int64)
+            zc = nearest_pixel(zt).to(torch.int64)
             # Compute normalized 3x3x3 Shepard exponential weights
             w_neighbors: list[tuple[int, int, int, Tensor]] = []
             w_norm = torch.zeros_like(xt)

@@ -553,6 +553,16 @@ The aliases that 0.6 deprecated are gone; see [Removed](#removed).
   scales and pixel areas changed the image, its uncertainty or its outlier mask once the
   data were in small units: from about 1e-9 for noise, as for spectra or images in
   erg/s/cm²/Å.
+  Below about 1e-19 (1e-20 for noise, as for spectra in W/m²/Hz), where float32 cannot
+  hold an inverse variance, a coadd was blank. Such maps are now returned in float64.
+- `drizzle_point` counts a drop once when its centre lies on the edge between two tiles.
+  Each tile added it before, so a coadd in tiles had twice the weight along such edges.
+- `drizzle_gaussian`, `drizzle_lanczos2` and `drizzle_lanczos3` spread a source pixel over
+  `pixfrac` source pixels, as STScI `drizzle` does, not over `pixfrac` target pixels.
+  Their shares sum to one, so a small drop is no longer lost between pixel centres.
+- `nearest`, `drizzle_point` and `splat_point` round a position half-way between two pixels
+  up. They rounded to even, so a shift of half a pixel used every other pixel twice and
+  skipped the rest.
 - Fits with an unknown sky keep their precision in float32 when the sky is bright. In an
   image of 1000 x 1000 pixels with a sky 100 times brighter than the noise,
   `ProfiledNuisancePrecision` was wrong by 12 % of the information of a template, and is
@@ -576,6 +586,36 @@ The aliases that 0.6 deprecated are gone; see [Removed](#removed).
   transforms and spin 3 returned zeros or wrong values there: above `lmax` 2,000 in double
   precision, and above 250 in single precision, where an `lmax` of 500 gave errors as large
   as half the map.
+- `alm2lonlat_spin` counts all orders of the coefficients. Those above zero had half
+  their light, so polarization at given positions disagreed with `alm2map_spin`, as did
+  what is built on it: `sample_spin_alm_on_image_header_spectral`,
+  `sample_healpix_spin_map_on_image_header_harmonic` and the spin-weighted solvers and
+  scenes.
+- `spin_convention` of `CARGeometry` and `HEALPixGeometry` means what it says. `"iau"`
+  gave the U of HEALPix, which is COSMO, and `"cosmo"` that of IAU. The E and B of a round
+  trip do not change, but B, and with it the TB and EB spectra of maps from elsewhere,
+  change their sign. Swap the name to get the earlier numbers.
+- Plate carrée transforms of spin 1 and 3 are right for orders above zero. They mixed the
+  two components, and `analyze` did not invert `synthesize`.
+- Spin transforms with `lmax` below the spin return zeros instead of raising.
+- Pixels that hold `UNSEEN` count as zero in `map2alm`, `map2alm_spin`, `anafast` and the
+  smoothing functions, and stay `UNSEEN` in a smoothed map, as in healpy. Their value of
+  -1.6e30 went into the sums. `gal_cut` agrees with healpy too when `iter` is above zero,
+  and keeps a ring that lies on the cut.
+- `map2alm_lsq` returns the least-squares solution and stops when it has it. It always ran
+  to `maxiter` for a map with structure beyond `lmax`, and after 20 iterations was 2 % away
+  from the solution at `lmax = 3 * nside - 1`. A fit that took 20 iterations takes 3 to 10
+  up to `lmax = 2.5 * nside`.
+- `lmax` is inferred from `mmax` and the number of coefficients. `almxfl` refused every
+  `mmax` above 0.
+- `compat.Rotator` has the angles of healpy, `(longitude, latitude, psi)`. It read `rot` as
+  zyz Euler angles, so code from healpy got another rotation: `eulertype="Y"` is the
+  nearest to that, with the first and third angles reversed in sign. It takes `coord`,
+  `inv` and `eulertype`, rotates directions when called, and rotates I, Q and U.
+- `compat.Alm.getlm` takes `(lmax, i)` in this order and gives all pairs without `i`, as in
+  healpy. `getsize` and `getlmax` are new, and `getidx` takes tensors.
+- `compat.smoothalm` takes `fwhm`, `sigma` and `beam_window`, and `compat.alm2map` takes
+  `fwhm` and `sigma`, like those of healpy.
 - `rotate_alm` is exact at any `lmax`. Its error was 1e-6 at `lmax` 48 and grew from there.
 - Known sources are rendered exactly. Stars, templates and galaxies now sit at their true
   position between pixel centres. `fit_forced_photometry` gave stars that are not centred
@@ -588,6 +628,11 @@ The aliases that 0.6 deprecated are gone; see [Removed](#removed).
 - `fit_forced_photometry` and the deblending fits work in any flux unit. With fluxes of
   about 1e-17, as in erg/s/cm², non-negative fits returned zeros and separable sources
   were reported as degenerate.
+- `fit_parametric_deblending` includes the errors of the fitted positions and shapes in
+  the errors of the fluxes. They were those of fixed shapes, and too small by a factor of 2
+  to 3 for galaxies.
+- `fit_forced_photometry` and the deblending fits accept an empty catalogue in several
+  bands.
 - Neighbouring blends that are fitted apart no longer bias one another: they exchange
   their light until the fluxes settle. In a crowded field, the scatter of the fluxes in
   units of their errors goes from 1.06 to 1.18 down to 1.00.

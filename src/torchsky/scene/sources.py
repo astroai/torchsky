@@ -354,12 +354,10 @@ class SourceCatalogScene(SceneRepresentation):
             if not bool(torch.isfinite(basis).all()):
                 raise ValueError("spectral_basis must be finite")
         self.spectral_basis = basis
+        width = (
+            int(basis.shape[1]) if basis is not None else max(len(self.band_labels), 1)
+        )
         if coefficients is None:
-            width = (
-                int(basis.shape[1])
-                if basis is not None
-                else max(len(self.band_labels), 1)
-            )
             coefficient_matrix = self.lon.new_zeros((count, width))
         else:
             coefficient_matrix = _as_tensor(
@@ -367,7 +365,7 @@ class SourceCatalogScene(SceneRepresentation):
             )
             if coefficient_matrix.ndim == 1:
                 if count == 0:
-                    coefficient_matrix = coefficient_matrix.reshape(0, 0)
+                    coefficient_matrix = coefficient_matrix.reshape(0, width)
                 elif coefficient_matrix.numel() == count:
                     coefficient_matrix = coefficient_matrix[:, None]
                 else:
@@ -386,6 +384,7 @@ class SourceCatalogScene(SceneRepresentation):
             raise ValueError("coefficient width must match spectral_basis width")
         if basis is None and self.band_labels and width != len(self.band_labels):
             raise ValueError("per-band coefficient width must match band_labels")
+        self._coefficient_width = width
         default_slices = torch.stack(
             (
                 torch.arange(count, device=device, dtype=torch.int64) * width,
@@ -412,23 +411,16 @@ class SourceCatalogScene(SceneRepresentation):
         self.parameter_count = (
             0 if count == 0 else int(self.parameter_slices[:, 1].max().item())
         )
-        parameter_values = self.lon.new_zeros((self.parameter_count,))
-        assigned = torch.zeros(self.parameter_count, dtype=torch.bool, device=device)
-        for index in range(count):
-            start, stop = (
-                int(value) for value in self.parameter_slices[index].tolist()
+        # Later components overwrite the shared ones, so a difference shows on reading.
+        self.coefficients = self.lon.new_zeros((self.parameter_count,)).index_put(
+            (self._coefficient_index(),), coefficient_matrix
+        )
+        if not torch.equal(
+            self._coefficient_rows(self.coefficients), coefficient_matrix
+        ):
+            raise ValueError(
+                "shared parameter slices require identical initial coefficients"
             )
-            current = coefficient_matrix[index]
-            overlap = assigned[start:stop]
-            if bool(overlap.any()) and not bool(
-                torch.equal(parameter_values[start:stop][overlap], current[overlap])
-            ):
-                raise ValueError(
-                    "shared parameter slices require identical initial coefficients"
-                )
-            parameter_values[start:stop] = current
-            assigned[start:stop] = True
-        self.coefficients = parameter_values
 
         self._support_follows_shape = support_radius_arcsec is None
         if support_radius_arcsec is None:
@@ -534,12 +526,16 @@ class SourceCatalogScene(SceneRepresentation):
             raise ValueError("parameter values must match scene.parameter_count")
         return state[start:stop]
 
+    def _coefficient_index(self) -> Tensor:
+        offsets = torch.arange(self._coefficient_width, device=self.device)
+        return self.parameter_slices[:, :1] + offsets
+
+    def _coefficient_rows(self, values: Tensor) -> Tensor:
+        """Packed ``values`` as ``(components, coefficient_width)``."""
+        return values[self._coefficient_index()]
+
     def spectral_weights(self, band_name: str | None) -> Tensor:
-        width = (
-            1
-            if self.component_count == 0
-            else int((self.parameter_slices[0, 1] - self.parameter_slices[0, 0]).item())
-        )
+        width = self._coefficient_width
         if self.spectral_basis is not None:
             if band_name not in self.band_labels:
                 return self.lon.new_zeros(width)

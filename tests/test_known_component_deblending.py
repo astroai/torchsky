@@ -8,6 +8,7 @@ import torch
 from torchsky.catalogs import (
     KnownComponentFitError,
     ParametricBounds,
+    fit_forced_photometry,
     fit_morphology_spectrum_deblending,
     fit_parametric_deblending,
 )
@@ -611,6 +612,59 @@ def test_parametric_fit_recovers_a_blended_galaxy_in_any_flux_unit() -> None:
         rtol=1e-7,
         atol=1e-7,
     )
+
+
+def test_flux_error_includes_that_of_the_fitted_shape() -> None:
+    observation, initial = _sersic_and_star(1.0)
+    observation = replace(observation, image=observation.image - 3.0)
+    result = fit_parametric_deblending([observation], initial, background="none")
+    scene = result.scene
+
+    def render(
+        flux: torch.Tensor, shift: torch.Tensor, shape: torch.Tensor
+    ) -> torch.Tensor:
+        moved = SourceCatalogScene(
+            scene.lon + shift[0] / 3600.0,
+            scene.lat + shift[1] / 3600.0,
+            morphology=("sersic", "point"),
+            sersic_parameters=torch.stack((shape, torch.zeros_like(shape))),
+        )
+        return moved.render_observation(observation, parameter_values=flux)
+
+    point = (
+        result.coefficients,
+        torch.zeros(2, 2, dtype=torch.float64),
+        scene.sersic_parameters[0],
+    )
+    blocks = torch.autograd.functional.jacobian(render, point)
+    design = torch.cat([block.reshape(51 * 51, -1) for block in blocks], dim=1)
+    information = design.T @ (observation.weight.reshape(-1, 1) * design)
+    expected = torch.linalg.inv(information)[:2, :2]
+    fixed_shape = torch.linalg.inv(information[:2, :2])
+    assert float(expected[0, 0]) > 4.0 * float(fixed_shape[0, 0])
+    tolerance = {"rtol": 0.02, "atol": 0.0}
+    torch.testing.assert_close(result.covariance.to_dense(), expected, **tolerance)
+    torch.testing.assert_close(
+        result.catalog.columns["flux_variance"][:, 0], expected.diagonal(), **tolerance
+    )
+
+
+@pytest.mark.parametrize("bands", [["g"], ["g", "r"]])
+def test_empty_catalogue_has_no_fluxes(bands: list[str]) -> None:
+    nothing = torch.empty(0, dtype=torch.float64)
+    scene = SourceCatalogScene(
+        nothing,
+        nothing,
+        coefficients=nothing.reshape(0, len(bands)),
+        band_labels=bands,
+    )
+    observations = [_blank(_header(), band=band) for band in bands]
+    for fit in (
+        fit_forced_photometry,
+        fit_parametric_deblending,
+        fit_morphology_spectrum_deblending,
+    ):
+        assert fit(observations, scene).flux.shape == (0, len(bands))
 
 
 def test_factorization_does_not_depend_on_the_flux_unit() -> None:

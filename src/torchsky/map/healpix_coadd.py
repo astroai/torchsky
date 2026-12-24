@@ -13,6 +13,7 @@ from ..sphere.moc import MOC
 from ..wcs import WCS
 from ..wcs.frames import warn_frame_bias_conversion
 from ._healpix_overlap import central_pixel_solid_angle, integrate_exposure
+from ._noise_units import in_noise_units, restore_result
 from .calibration import (
     _apply_observation_calibration,
     _load_observation_weight_map,
@@ -209,6 +210,7 @@ def _add_contributions(
     overlap_dense.index_add_(0, pixels, torch.ones_like(pixels, dtype=torch.int32))
 
 
+@in_noise_units(restore_result)
 def coadd_healpix(
     observations: Sequence[Observation],
     nside: int,

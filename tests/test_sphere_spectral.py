@@ -16,6 +16,7 @@ from torchsky.sphere import healpix as hp
 import torchsky.sphere.spectral as spectral_mod
 import torchsky.sphere.spectral as harmonics_mod
 from torchsky.sphere.spectral import (
+    _ring_layout_for_nside,
     alm2lonlat,
     alm2lonlat_spin,
     alm2map,
@@ -24,6 +25,7 @@ from torchsky.sphere.spectral import (
     alm2map_spin,
     alm_index,
     alm_size,
+    almxfl,
     anafast,
     gaussian_beam,
     map2alm,
@@ -35,7 +37,6 @@ from torchsky.sphere.spectral import (
     smoothmap,
     synalm,
     synfast,
-    _ring_layout_for_nside,
 )
 
 
@@ -319,7 +320,7 @@ def test_map2alm_iterative_pixel_weights_match_weighted_operator(tmp_path) -> No
     torch.testing.assert_close(got, expected, atol=2e-12, rtol=2e-12)
 
 
-def test_map2alm_iterative_gal_cut_matches_masked_operator() -> None:
+def test_map2alm_iterates_on_the_map_without_the_galactic_cut() -> None:
     nside = 8
     lmax = 5
     npix = hp.nside2npix(nside)
@@ -329,9 +330,37 @@ def test_map2alm_iterative_gal_cut_matches_masked_operator() -> None:
     keep = (torch.abs(lat) >= 20.0).to(dtype=m.dtype)
 
     got = map2alm(m, nside=nside, lmax=lmax, iter=1, gal_cut=20.0)
-    expected = _map2alm_iter1_reference(m, keep, nside=nside, lmax=lmax)
+    expected = map2alm(m * keep, nside=nside, lmax=lmax, iter=1)
 
     torch.testing.assert_close(got, expected, atol=2e-12, rtol=2e-12)
+
+
+@pytest.mark.parametrize("pol", [False, True])
+@pytest.mark.parametrize("nest", [False, True])
+def test_unseen_pixels_count_as_zero(pol, nest) -> None:
+    nside, lmax = 4, 9
+    maps = torch.randn(3, hp.nside2npix(nside), dtype=torch.float64)
+    maps[0, [3, 77]] = hp.UNSEEN
+    maps[2, 5] = float(torch.tensor(hp.UNSEEN, dtype=torch.float32))
+    gaps = maps < -1e30
+    filled = maps.masked_fill(gaps, 0.0)
+    options = {"lmax": lmax, "iter": 2, "nest": nest}
+    alm = map2alm(maps, pol=pol, **options)
+    torch.testing.assert_close(alm, map2alm(filled, pol=pol, **options))
+    pair = map2alm_spin(maps[1:], 2, **options)
+    torch.testing.assert_close(pair, map2alm_spin(filled[1:], 2, **options))
+    smooth = smoothmap(maps, fwhm_rad=0.3, pol=pol, **options)
+    expected = smoothmap(filled, fwhm_rad=0.3, pol=pol, **options)
+    torch.testing.assert_close(smooth, expected.masked_fill(gaps, hp.UNSEEN))
+
+
+def test_a_ring_on_the_galactic_cut_is_kept() -> None:
+    nside = 4  # with a ring at sin(latitude) = 1 / 2
+    maps = torch.ones(hp.nside2npix(nside), dtype=torch.float64)
+    height = hp.pix2vec(nside, torch.arange(maps.numel()))[2].abs()
+    assert bool((height == 0.5).any())
+    alm = map2alm(maps, lmax=3, gal_cut=30.0)
+    torch.testing.assert_close(alm, map2alm((height >= 0.5).double(), lmax=3))
 
 
 def test_map2alm_iterative_weights_preserve_gradient() -> None:
@@ -472,6 +501,29 @@ def test_map2alm_lsq_scalar_residual_improves() -> None:
     assert 0 <= n_iter <= 6
 
 
+@pytest.mark.parametrize("pol", [False, True])
+def test_map2alm_lsq_fits_the_measured_pixels(pol) -> None:
+    nside, lmax = 4, 3
+    nalm = alm_size(lmax)
+    maps = torch.randn(3, hp.nside2npix(nside), dtype=torch.float64)
+    maps[:, 100:112] = hp.UNSEEN
+    alm, rel_res, count = map2alm_lsq(maps, lmax, pol=pol, tol=1e-12, maxiter=100)
+    assert count < 60  # it stops by itself, although the map has more than these modes
+
+    # The same fit with an explicit matrix of all real parameters.
+    units = torch.eye(3 * nalm, dtype=torch.complex128).view(-1, 3, nalm)
+    units = torch.cat([units, 1j * units])
+    fields = torch.stack([alm2map(unit, nside, pol=pol) for unit in units])
+    matrix = fields[:, maps > -1e30].T
+    used = matrix.abs().amax(0) > 0
+    values = maps[maps > -1e30]
+    exact = torch.linalg.lstsq(matrix[:, used], values).solution
+    best = torch.linalg.norm(values - matrix[:, used] @ exact)
+    assert rel_res == pytest.approx(float(best / torch.linalg.norm(values)), rel=1e-9)
+    expected = torch.einsum("k,kij->ij", exact.to(units.dtype), units[used])
+    torch.testing.assert_close(alm, expected, atol=1e-8, rtol=1e-8)
+
+
 def test_map2alm_lsq_maxiter_zero_matches_single_pass() -> None:
     nside = 8
     lmax = 6
@@ -514,6 +566,21 @@ def test_map2alm_lsq_pol_shapes() -> None:
     assert isinstance(rel_res, float)
     assert math.isfinite(rel_res)
     assert 0 <= n_iter <= 4
+
+
+@pytest.mark.parametrize(("lmax", "mmax"), [(7, 0), (7, 3), (7, 6), (7, 7)])
+def test_lmax_follows_from_the_size_and_mmax(lmax, mmax) -> None:
+    alm = torch.randn(alm_size(lmax, mmax), dtype=torch.complex128)
+    scale = torch.arange(1.0, lmax + 2)
+    expected = almxfl(alm, scale, mmax=mmax)
+    torch.testing.assert_close(
+        alm2map(alm, 4, mmax=mmax), alm2map(alm, 4, lmax=lmax, mmax=mmax)
+    )
+    index = 0
+    for m in range(mmax + 1):
+        for ell in range(m, lmax + 1):
+            assert expected[index] == alm[index] * (ell + 1)
+            index += 1
 
 
 def test_alm2map_infer_lmax() -> None:

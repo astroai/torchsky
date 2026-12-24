@@ -13,6 +13,7 @@ from ..._native import cpp as _cpp
 from ...wcs import WCS
 from .config import MapResamplingKernel
 from .geometry_drizzle import _padded_tile_length
+from ..box_overlap import EDGE_TOLERANCE, nearest_pixel
 from .execution import wcs_has_distortion
 from ...device import _to
 
@@ -109,10 +110,12 @@ def _samples_separably(
 
     ``grid_sample`` takes normalised coordinates in the image's precision, which moves
     the samples of a float32 image by up to 1e-7 of its width. Bilinear and bicubic
-    sampling therefore use the native sampler where it runs.
+    sampling therefore use the native sampler where it runs. It also rounds halves to
+    even in nearest-pixel sampling, see :func:`nearest_pixel`.
     """
     return (
-        kernel in _CUSTOM_SEPARABLE_KERNELS
+        kernel == "nearest"
+        or kernel in _CUSTOM_SEPARABLE_KERNELS
         or _native_kernel(image, None, x_src, y_src, kernel) is not None
     )
 
@@ -169,8 +172,10 @@ def custom_separable_sample(
     out = sampled.reshape(work.shape[0], work.shape[1], *spatial)
     if kernel not in _CUSTOM_SEPARABLE_KERNELS:
         # As in grid_sample, which has no check: no position, no value.
-        lost = ~(torch.isfinite(x_batch) & torch.isfinite(y_batch))
-        out = out.masked_fill(lost.unsqueeze(1), torch.nan)
+        known = _native_kernel(None, None, x_batch, y_batch, kernel) is not None
+        if not (known and _all_finite(x_batch, y_batch)):
+            lost = ~(torch.isfinite(x_batch) & torch.isfinite(y_batch))
+            out = out.masked_fill(lost.unsqueeze(1), torch.nan)
     if original_ndim < 4 and not coordinate_batch:
         out = out.squeeze(0)
         return out.squeeze(0) if original_ndim == 2 else out
@@ -412,7 +417,7 @@ def _axis_interpolation_coefficients(
     safe_coordinate = torch.where(finite, coordinate, torch.zeros_like(coordinate))
     tap_shape = (-1,) + (1,) * coordinate.ndim
     if kernel == "nearest":
-        indices = torch.round(safe_coordinate).to(dtype=torch.int64).unsqueeze(0)
+        indices = nearest_pixel(safe_coordinate).to(dtype=torch.int64).unsqueeze(0)
         coefficients = torch.ones_like(safe_coordinate, dtype=dtype).unsqueeze(0)
     else:
         if kernel == "bilinear":
@@ -479,7 +484,7 @@ def _axis_in_bounds_sum(
     coordinate: Tensor, *, size: int, kernel: MapResamplingKernel
 ) -> Tensor:
     if kernel == "nearest":
-        index = torch.round(coordinate)
+        index = nearest_pixel(coordinate)
         inside = torch.isfinite(index) & (index >= 0.0) & (index <= float(size - 1))
         return inside.to(dtype=coordinate.dtype)
     if kernel == "bilinear":
@@ -704,10 +709,18 @@ def _separable_table(plane: Tensor | None, variance: Tensor | None) -> Tensor:
     return table.t().contiguous()
 
 
+def _all_finite(x: Tensor, y: Tensor) -> bool:
+    # A sum is several times faster than isfinite, and only finite terms sum to a
+    # finite number.
+    return bool(torch.isfinite(x.detach().sum() + y.detach().sum())) or bool(
+        torch.isfinite(x).all() & torch.isfinite(y).all()
+    )
+
+
 @torch.compiler.disable(recursive=True)
 def _check_finite_coordinates(x: Tensor, y: Tensor) -> None:
     """Host check (one device sync), kept out of compiled graphs."""
-    if not bool(torch.isfinite(x).all() & torch.isfinite(y).all()):
+    if not _all_finite(x, y):
         raise ValueError("x_src and y_src must contain only finite coordinates")
 
 
@@ -756,6 +769,7 @@ def _separable_sample_tile(
 
 #: Kernels of the native sampler: its kernel code and the parameters it takes.
 _NATIVE_KERNELS: dict[str, tuple[int, float, float]] = {
+    "nearest": (3, 0.0, 0.0),
     "bilinear": (0, 0.0, 0.0),
     "bicubic": (1, 0.0, 0.75),
     "mitchell_netravali": (1, 1.0 / 3.0, 1.0 / 3.0),
@@ -811,6 +825,8 @@ def _native_separable_sample(
         else variance.to(dtype=reference.dtype)
     )
     code, b, c = _NATIVE_KERNELS[kernel]
+    # Nearest-pixel sampling counts from the lower edge of the pixels.
+    origin = 0.5 + EDGE_TOLERANCE if kernel == "nearest" else 0.0
     # Shared planes (an expanded batch) take the samples of every batch in one call.
     shared = planes.stride(0) == 0 or planes.shape[0] == 1
     batches = [slice(None)] if shared else [slice(i, i + 1) for i in range(len(x))]
@@ -819,12 +835,12 @@ def _native_separable_sample(
         torch.ops.torchsky.separable_sample(
             planes[0 if shared else batch.start],
             source_variance,
-            x[batch].reshape(-1).to(dtype=torch.float64),
-            y[batch].reshape(-1).to(dtype=torch.float64),
+            x[batch].reshape(-1).to(dtype=torch.float64) + origin,
+            y[batch].reshape(-1).to(dtype=torch.float64) + origin,
             code,
             b,
             c,
-        ).reshape(channels + (variance is not None), -1, int(x.shape[1]))
+        ).reshape(channels + (variance is not None), *x[batch].shape)
         for batch in batches
     ]
     sampled = torch.cat(outputs, dim=1).transpose(0, 1)

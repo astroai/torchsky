@@ -11,7 +11,7 @@ from torch import Tensor
 from ..device import require_float64, _to
 from ..sphere.moc import MOC
 from ..wcs import WCS
-from .box_overlap import box_overlap_taps
+from .box_overlap import box_overlap_taps, nearest_pixel
 from .fft_affine_ldu import resample_fft_ldu_affine_2d
 from .fft_resample import resample_diagonal_affine_fft2d, resample_translation_fft2d
 from . import interpolated_mapping as _interpolated_mapping_module
@@ -1250,28 +1250,36 @@ def _resample_weighted_to_target(
     return _result(accum_numer, accum_weight, sub_variance_weight)
 
 
-def _drizzle_separable_1d_weight(
-    delta: Tensor,
-    *,
-    kernel: MapResamplingKernel,
-    pixfrac: float,
-) -> Tensor:
-    scale = max(float(pixfrac), 1.0e-6)
-    u = delta / scale
+def _smooth_drop_taps(
+    position: Tensor, width: Tensor, kernel: MapResamplingKernel
+) -> tuple[Tensor, Tensor]:
+    """Nearest pixel ``[N]`` and kernel values ``[taps, N]`` of a drop along one axis.
+
+    ``width`` is the size of the drop in target pixels: the FWHM of a Gaussian, whose
+    largest tap is one however narrow it is, or the spacing of the zeros of a Lanczos
+    kernel, which is at least the pixel spacing that can sample it.
+    """
+    centre = nearest_pixel(position)
     if kernel == "drizzle_gaussian":
-        # FWHM = pixfrac => sigma = pixfrac / (2 * sqrt(2 * ln(2)))
-        sigma_u = 1.0 / (2.0 * math.sqrt(2.0 * math.log(2.0)))
-        return torch.where(
-            torch.abs(u) <= 2.5,
-            torch.exp(-0.5 * torch.square(u / sigma_u)),
-            torch.zeros_like(u),
-        )
-    a = 2.0 if kernel == "drizzle_lanczos2" else 3.0
-    return torch.where(
-        torch.abs(u) < a,
-        torch.sinc(u) * torch.sinc(u / a),
-        torch.zeros_like(u),
+        support = 2.5
+    else:
+        support = 2.0 if kernel == "drizzle_lanczos2" else 3.0
+        width = width.clamp_min(1.0)
+    radius = max(1, math.ceil(support * float(width.max())))
+    offsets = torch.arange(
+        -radius, radius + 1, dtype=position.dtype, device=position.device
     )
+    u = (offsets[:, None] + (centre - position)) / width
+    if kernel == "drizzle_gaussian":
+        exponent = (-4.0 * math.log(2.0)) * torch.square(u)
+        exponent = exponent - exponent.amax(dim=0)
+        cut = -4.0 * math.log(2.0) * support**2
+        taps = torch.where(exponent >= cut, torch.exp(exponent), 0.0)
+    else:
+        taps = torch.where(
+            u.abs() < support, torch.sinc(u) * torch.sinc(u / support), 0.0
+        )
+    return centre.to(dtype=torch.int64) - radius, taps
 
 
 def _forward_box_jacobian(
@@ -1327,8 +1335,8 @@ def _forward_box_target_widths(
     """
     dxdx, dxdy, dydx, dydy = jac
     return (
-        (footprint * torch.hypot(dxdx, dxdy)).to(torch.float32),
-        (footprint * torch.hypot(dydx, dydy)).to(torch.float32),
+        footprint * torch.hypot(dxdx, dxdy),
+        footprint * torch.hypot(dydx, dydy),
     )
 
 
@@ -1423,17 +1431,15 @@ def _forward_project_weighted_to_target(
         ra_deg, dec_deg = _convert_world_between_wcs(
             ra_deg, dec_deg, source_wcs, target.wcs
         )
-        x_tgt64, y_tgt64 = target.wcs.world_to_pixel(ra_deg, dec_deg)
-        x_tgt = x_tgt64.to(dtype=torch.float32)
-        y_tgt = y_tgt64.to(dtype=torch.float32)
+        x_tgt, y_tgt = target.wcs.world_to_pixel(ra_deg, dec_deg)
+        x_tgt = x_tgt.to(dtype=torch.float64)
+        y_tgt = y_tgt.to(dtype=torch.float64)
         finite = torch.isfinite(x_tgt) & torch.isfinite(y_tgt)
         if not bool(finite.any()):
             continue
 
         x_tgt = x_tgt[finite]
         y_tgt = y_tgt[finite]
-        x_tgt64 = x_tgt64.to(torch.float64)[finite]
-        y_tgt64 = y_tgt64.to(torch.float64)[finite]
         x_chunk = x_chunk[finite]
         y_chunk = y_chunk[finite]
         numer_chunk = numer_chunk[finite]
@@ -1442,8 +1448,8 @@ def _forward_project_weighted_to_target(
             variance_chunk = variance_chunk[finite]
 
         if resampling_kernel == "splat_point":
-            ix = torch.round(x_tgt).to(dtype=torch.int64)
-            iy = torch.round(y_tgt).to(dtype=torch.int64)
+            ix = nearest_pixel(x_tgt).to(dtype=torch.int64)
+            iy = nearest_pixel(y_tgt).to(dtype=torch.int64)
             inside = (ix >= 0) & (ix < width) & (iy >= 0) & (iy < height)
             if not bool(inside.any()):
                 continue
@@ -1454,78 +1460,23 @@ def _forward_project_weighted_to_target(
                 flat_variance_weight.scatter_add_(0, idx, variance_chunk[inside])
             continue
 
-        if resampling_kernel in {
-            "drizzle_gaussian",
-            "drizzle_lanczos2",
-            "drizzle_lanczos3",
-        }:
-            footprint = max(float(drizzle_pixfrac), 1e-6)
-            base_r = (
-                2.5
-                if resampling_kernel == "drizzle_gaussian"
-                else (2.0 if resampling_kernel == "drizzle_lanczos2" else 3.0)
-            )
-            radius = max(1, int(math.ceil(base_r * footprint)))
-            xc = torch.round(x_tgt).to(dtype=torch.int64)
-            yc = torch.round(y_tgt).to(dtype=torch.int64)
-            offsets = list(range(-radius, radius + 1))
-            wx_list = [
-                _drizzle_separable_1d_weight(
-                    (xc + off).to(dtype=torch.float32) - x_tgt,
-                    kernel=resampling_kernel,
-                    pixfrac=footprint,
-                )
-                for off in offsets
-            ]
-            wy_list = [
-                _drizzle_separable_1d_weight(
-                    (yc + off).to(dtype=torch.float32) - y_tgt,
-                    kernel=resampling_kernel,
-                    pixfrac=footprint,
-                )
-                for off in offsets
-            ]
-            sum_wx = torch.clamp(torch.stack(wx_list, dim=0).sum(dim=0), min=1.0e-12)
-            sum_wy = torch.clamp(torch.stack(wy_list, dim=0).sum(dim=0), min=1.0e-12)
-            wx_list = [w / sum_wx for w in wx_list]
-            wy_list = [w / sum_wy for w in wy_list]
-            for off_y, wy in zip(offsets, wy_list, strict=True):
-                iy = yc + off_y
-                if not bool(((iy >= 0) & (iy < height)).any()):
-                    continue
-                for off_x, wx in zip(offsets, wx_list, strict=True):
-                    ix = xc + off_x
-                    frac = wx * wy
-                    inside = (
-                        (ix >= 0)
-                        & (ix < width)
-                        & (iy >= 0)
-                        & (iy < height)
-                        & (frac > 0.0)
-                    )
-                    if not bool(inside.any()):
-                        continue
-                    idx = iy[inside] * width + ix[inside]
-                    flat_numer.scatter_add_(0, idx, numer_chunk[inside] * frac[inside])
-                    flat_weight.scatter_add_(
-                        0, idx, weight_chunk[inside] * frac[inside]
-                    )
-                    if flat_variance_weight is not None and variance_chunk is not None:
-                        flat_variance_weight.scatter_add_(
-                            0,
-                            idx,
-                            variance_chunk[inside] * torch.square(frac[inside]),
-                        )
-            continue
-
-        # Box footprint: pixfrac source pixels wide.  Axis-aligned Jacobians scale it to
+        # Footprint: pixfrac source pixels wide.  Axis-aligned Jacobians scale it to
         # target pixels and overlap it exactly with the separable box taps; rotated or
         # sheared ones overlap the exact projected square (parallelogram) polygon.
         footprint = max(float(drizzle_pixfrac), 1e-6)
         jac = _forward_box_jacobian(
-            source_wcs, target.wcs, x_chunk, y_chunk, x_tgt64, y_tgt64
+            source_wcs, target.wcs, x_chunk, y_chunk, x_tgt, y_tgt
         )
-        aligned = _forward_box_axis_aligned(jac)
+        smooth = resampling_kernel in {
+            "drizzle_gaussian",
+            "drizzle_lanczos2",
+            "drizzle_lanczos3",
+        }
+        aligned = (
+            torch.ones_like(x_tgt, dtype=torch.bool)
+            if smooth
+            else _forward_box_axis_aligned(jac)
+        )
         ok = (
             torch.isfinite(x_tgt)
             & torch.isfinite(y_tgt)
@@ -1572,15 +1523,23 @@ def _forward_project_weighted_to_target(
             if x_tgt.numel() == 0:
                 continue
         width_x, width_y = _forward_box_target_widths(jac, footprint)
-        first_x, taps_x = box_overlap_taps(x_tgt, width_x)
-        first_y, taps_y = box_overlap_taps(y_tgt, width_y)
+        if smooth:
+            first_x, taps_x = _smooth_drop_taps(x_tgt, width_x, resampling_kernel)
+            first_y, taps_y = _smooth_drop_taps(y_tgt, width_y, resampling_kernel)
+            # Only positive weights are kept: they sum to one over both axes.
+            total = taps_x.clamp_min(0.0).sum(0) * taps_y.clamp_min(0.0).sum(0)
+            total = total + taps_x.clamp_max(0.0).sum(0) * taps_y.clamp_max(0.0).sum(0)
+            taps_y = taps_y / total
+        else:
+            first_x, taps_x = box_overlap_taps(x_tgt, width_x)
+            first_y, taps_y = box_overlap_taps(y_tgt, width_y)
         for ky in range(taps_y.shape[0]):
             iy = first_y + ky
             if not bool(((iy >= 0) & (iy < height)).any()):
                 continue
             for kx in range(taps_x.shape[0]):
                 ix = first_x + kx
-                frac = taps_x[kx] * taps_y[ky]
+                frac = (taps_x[kx] * taps_y[ky]).to(dtype=torch.float32)
                 inside = (
                     (ix >= 0) & (ix < width) & (iy >= 0) & (iy < height) & (frac > 0.0)
                 )

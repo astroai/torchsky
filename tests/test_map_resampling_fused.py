@@ -125,7 +125,7 @@ def test_old_entry_points_are_unchanged_wrappers(kernel, data, sampler_path):
     _assert_close_to_std(old_var[0], expected_var)
 
 
-ALL_KERNELS = ["bilinear", "bicubic", *KERNELS, "lanczos5"]
+ALL_KERNELS = ["nearest", "bilinear", "bicubic", *KERNELS, "lanczos5"]
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
@@ -157,6 +157,35 @@ def test_float32_images_are_sampled_at_float64_positions(kernel, sampler_path):
     grid = torch.stack([2.0 * x / (width - 1) - 1.0, 2.0 * y / 7.0 - 1.0], dim=-1)
     sampled = rs.sample_image_plane(image, x_src=x, y_src=y, grid=grid, kernel=kernel)
     torch.testing.assert_close(sampled[0, 0], sampled[0, 1], rtol=0.0, atol=5e-7)
+
+
+@pytest.mark.parametrize("kernel", ALL_KERNELS)
+def test_no_positions_give_no_samples(kernel, sampler_path):
+    image = torch.ones(3, 8, 9)
+    for shape in ((0, 5), (5, 0), (2, 0, 4)):
+        empty = torch.empty(shape, dtype=torch.float64)
+        sampled = rs.custom_separable_sample(
+            image, x_src=empty, y_src=empty, kernel=kernel
+        )
+        expected = (3, *shape) if len(shape) == 2 else (shape[0], 3, *shape[1:])
+        assert sampled.shape == expected
+
+
+@pytest.mark.parametrize("offset", [0.5, 0.5 - 1e-9, 0.5 + 1e-9, -0.5, 0.3])
+def test_nearest_sampling_reads_every_pixel_once(offset, sampler_path):
+    """Halves are not rounded to even, which would skip every other pixel."""
+    image = torch.arange(1.0, 13.0).expand(3, 12)
+    x = (torch.arange(-3, 15, dtype=torch.float64) + offset).expand(3, 18)
+    y = torch.arange(3, dtype=torch.float64)[:, None].expand(3, 18)
+    grid = torch.stack([2.0 * x / 11.0 - 1.0, y - 1.0], dim=-1)
+    sampled = rs.sample_image_plane(
+        image, x_src=x, y_src=y, grid=grid, kernel="nearest"
+    )
+    assert sampled[0][sampled[0] != 0].tolist() == image[0].tolist()
+    variance = rs.sample_image_plane_diagonal_variance(
+        image, x_src=x, y_src=y, kernel="nearest"
+    )
+    assert torch.equal(variance, sampled)
 
 
 def test_native_sampler_leaves_gradients_to_torch(data):
