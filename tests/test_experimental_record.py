@@ -67,6 +67,7 @@ def gauss(fx: float, fy: float, angle: float = 0.0, k: int = 17) -> torch.Tensor
 
 
 ROUND = gauss(4.5, 4.5)[None]
+WIDE = gauss(6.5, 5.5, 0.4)[None]
 VARYING = torch.stack(
     [ROUND[0], gauss(6, 4.5, 0.4) - ROUND[0], gauss(5, 7, -0.3) - ROUND[0]]
 )
@@ -719,12 +720,17 @@ def test_detect_reads_between_the_cells():
     assert float((found["flux"] / PITCH**2 / 60 - 1).abs().max()) < 0.01
 
 
-def test_residual_and_change_find_what_is_new():
+@pytest.mark.parametrize(
+    ("other", "snr"), [(ROUND, 6.0), (WIDE, 10.0)], ids=["one blur", "two blurs"]
+)
+def test_residual_and_change_find_what_is_new(other, snr):
+    """Two blurs show an error of the sky in hand differently. It is a few parts in a
+    thousand of sources whose signal is thousands of times the noise."""
     x, y, f = sources(40, seed=8)
-    old = blurred(ROUND, x, y, f)
+    old = blurred(other, x, y, f)
     extra = (torch.tensor([v]) for v in (150.3, 171.6, 25.0))
     new = blurred(ROUND, *(torch.cat(p) for p in zip((x, y, f), extra, strict=True)))
-    after, before = observe(new, ROUND, seed=2), observe(old, ROUND, seed=3)
+    after, before = observe(new, ROUND, seed=2), observe(old, other, seed=3)
 
     def one(found, sign=1.0):
         gx, gy = GRID.wcs.world_to_pixel(found["ra_deg"], found["dec_deg"])
@@ -732,37 +738,60 @@ def test_residual_and_change_find_what_is_new():
         assert float(torch.hypot(gx - 150.3, gy - 171.6)[0]) < 0.6
         assert float(found["flux"][0]) == pytest.approx(sign * 25 * PITCH**2, rel=0.25)
 
-    one(gather(after, GRID, sky=old).residual(old).detect(BAND, 6.0))
+    known = blurred(ROUND, x, y, f)
+    one(gather(after, GRID, sky=known).residual(known).detect(BAND, 6.0))
     # neither record is compared with the truth, only with a sky that fits both
     sky = infer(gather(after + before, GRID), Positive(30))
     sky = replace(sky, variance=(0.1 * sky.mean[:, 0]) ** 2 + 0.05**2)
     sky = infer(gather(after + before, GRID, sky=sky), Around(sky))
     late, early = (gather(e, GRID, sky=sky) for e in (after, before))
-    one(late.change(early, sky).detect(BAND, 6.0))
-    one(early.change(late, sky).detect(BAND, 6.0, negative=True), -1.0)
-    assert late.change(early, sky).detect(BAND, 6.0, negative=True)["snr"].numel() == 0
+    one(late.change(early, sky).detect(BAND, snr))
+    one(early.change(late, sky).detect(BAND, snr, negative=True), -1.0)
+    assert late.change(early, sky).detect(BAND, snr, negative=True)["snr"].numel() == 0
+
+
+@pytest.mark.parametrize("sharp", [ROUND, VARYING], ids=["one mode", "three modes"])
+def test_a_change_has_the_noise_of_both_dates(sharp):
+    """Each through its own blurs: the change of a flux is the difference of both, and its
+    error too, for what appeared, what vanished and what the sky in hand has too faint."""
+    x, y = (torch.tensor(v) for v in ([90.2, 160.4, 230.7], [100.6, 210.1, 150.5]))
+    now, then = torch.tensor([30.0, 0.0, 40.0]), torch.tensor([0.0, 30.0, 40.0])
+    late = observe(blurred(sharp, x, y, now), sharp, n=3, seed=2)
+    early = observe(blurred(WIDE, x, y, then), WIDE, n=4, seed=3)
+    kernel = gather(late + early, GRID).kernel[0]
+    sky = blurred(kernel, x, y, 0.9 * torch.minimum(now, then))
+    new, old = (gather(e, GRID, sky=sky) for e in (late, early))
+    at = GRID.wcs.pixel_to_world(x.double(), y.double())
+    a, b = (r.measure(BAND, *at, sky=sky, background=False) for r in (new, old))
+    change = new.change(old, sky).measure(BAND, *at, background=False)
+    assert torch.allclose(change.error, torch.hypot(a.error, b.error), rtol=0.02)
+    want = (now - then) * PITCH**2
+    apart = (change.flux - (a.flux - b.flux)).abs()
+    assert bool((apart < 0.05 * want.abs() + 0.3 * change.error).all())
+    assert float(((change.flux - want) / change.error).abs().max()) < 3.5
+    assert float(change.flux[0] / change.error[0]) > 20
 
 
 def test_a_change_is_the_best_fit_with_a_free_sky():
-    """Two modes and uniform weights: the change, with the sky that both share solved for."""
+    """Uniform weights: the change, with the sky that both share solved for."""
     r = torch.Generator().manual_seed(4)
     target = Target(header(RA, DEC, PITCH, (16, 16)))
-    kernel = torch.rand(1, 2, 3, 3, generator=r).double()
+    kernel = torch.rand(1, 1, 3, 3, generator=r).double()
     parts = []
     for _ in range(2):
-        a = torch.randn(2, 5, generator=r).double()
-        w = (a @ a.mT)[None, :, :, None, None].expand(1, 2, 2, 16, 16)
-        d = torch.randn(1, 2, 16, 16, generator=r).double()
+        a = torch.randn(1, 5, generator=r).double()
+        w = (a @ a.mT)[None, :, :, None, None].expand(1, 1, 1, 16, 16)
+        d = torch.randn(1, 1, 16, 16, generator=r).double()
         parts.append(Record(target, (BAND,), d, w, kernel, (1,)))
-    empty = Sky(target, (BAND,), torch.zeros(1, 2, 16, 16).double())
+    empty = Sky(target, (BAND,), torch.zeros(1, 1, 16, 16).double())
     found = parts[0].change(parts[1], empty)
     (wa, da), (wb, db) = ((p.weight[0, :, :, 8, 8], p.data[0, :, 8, 8]) for p in parts)
     normal = torch.cat([torch.cat([wa + wb, wa], 1), torch.cat([wa, wa], 1)])
     both = torch.linalg.solve(normal, torch.cat([da + db, da]))
     weight = found.weight[0, :, :, 8, 8]
     change = torch.linalg.solve(weight, found.data[0, :, 8, 8])
-    assert torch.allclose(change, both[2:])
-    assert torch.allclose(torch.linalg.inv(weight), torch.linalg.inv(normal)[2:, 2:])
+    assert torch.allclose(change, both[1:])
+    assert torch.allclose(torch.linalg.inv(weight), torch.linalg.inv(normal)[1:, 1:])
 
 
 @pytest.mark.parametrize("kernel", [ROUND, VARYING], ids=["one mode", "three modes"])

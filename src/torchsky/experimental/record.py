@@ -872,9 +872,9 @@ class Record:
     def change(self, before: Record, sky: Sky) -> Record:
         """The record of what changed since ``before``, whatever sky the two share.
 
-        The common sky stays free, so what the data leave uncertain of it adds to the
-        noise of the change. :meth:`detect` and :meth:`measure` then find and measure
-        what appeared; what vanished has a negative flux.
+        A point source that both show alike cancels, whatever the sky in hand makes of
+        it, so its noise in both adds up. :meth:`detect` and :meth:`measure` then find
+        and measure what appeared; what vanished has a negative flux.
 
         Args:
             before: the other record, on the same target.
@@ -893,28 +893,18 @@ class Record:
             new = _join(self.target, [(1, self), (0, before)])
             old = _join(self.target, [(0, self), (1, before)])
         new, old = new.residual(sky), old.residual(sky)
-        # Single cells hold too few values to be compared. The share of each record in the
-        # common sky comes from its weight over the light of a point source.
-        light = _Blur(new.kernel[:, :1] ** 2, self.target.shape)
-
-        def around(weight: Tensor) -> Tensor:
-            maps = [light.back(m[:, None]) for m in weight.flatten(1, 2).unbind(1)]
-            return _positive(torch.stack(maps, 1).view_as(weight))
-
-        a, b = around(new.weight), around(old.weight)
-        least = 1e-6 * float((a + b).detach().diagonal(dim1=1, dim2=2).max())
-
-        def inverse(v: Tensor) -> tuple[Tensor, Tensor]:
-            over = 1 / v.masked_fill(v <= least, math.inf)
-            return over, -(over**2)
-
-        total = _in_cells(a + b, inverse)
-        mine, other = (torch.einsum("bqryx,brpyx->bqpyx", w, total) for w in (b, a))
-        data = _times(mine, new.data) - _times(other, old.data)
-        weight = sum(
-            torch.einsum("bqryx,brsyx,bpsyx->bqpyx", m, r.weight, m)
-            for m, r in ((mine, new), (other, old))
-        )
+        # Single cells hold too few values to be compared. The share of each record comes
+        # from what it says, through its own blurs, about a point source there. A source
+        # that both show alike then cancels, and one that only one of them shows keeps
+        # its flux.
+        a, b = (_curvature(r.weight, r.kernel).clamp(min=0) for r in (new, old))
+        total = a + b
+        seen = total > 1e-6 * total.detach().amax((-1, -2), keepdim=True)
+        over = torch.where(seen, 1 / total.where(seen, 1), 0)
+        mine, other = ((m * over)[:, None] for m in (b, a))
+        data = mine * new.data - other * old.data
+        mine, other = (m[:, None] ** 2 for m in (mine, other))
+        weight = mine * new.weight + other * old.weight
         return replace(new, data=data, weight=weight)
 
     def coadd(self, band: str, fwhm_arcsec: float) -> tuple[Tensor, Tensor]:
