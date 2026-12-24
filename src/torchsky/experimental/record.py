@@ -165,7 +165,10 @@ def _steady(t: Tensor, inner: Tensor) -> Tensor:
     """The same where ``inner``, and elsewhere weights of the two nearest cells only.
 
     Beside a hole, a cubic share puts a negative weight into cells where no other value
-    outweighs it. A linear share does not."""
+    outweighs it. So it does where the others weigh much less, such as pixels that come close
+    to saturation. The weight of the cell is then too small for what the values there ask
+    for, and a solve that is repeated about its own result diverges. A linear share does not
+    do this."""
     none = torch.zeros_like(t)
     return torch.where(inner, _cubic(t), torch.stack([none, 1 - t, t, none], -1))
 
@@ -186,11 +189,17 @@ class _Taps(NamedTuple):
                 yield index, self.wy[:, i] * self.wx[:, j]
 
 
-def _inside(x: Tensor, y: Tensor, shape: tuple[int, int]) -> Tensor:
-    """Positions with every node of a read on the grid; false for NaN."""
-    m = _NODES // 2
-    ok = (x >= m - 1) & (x < shape[1] - m)
-    return ok & (y >= m - 1) & (y < shape[0] - m)
+def _inside(
+    x: Tensor,
+    y: Tensor,
+    shape: tuple[int, int],
+    room: tuple[float, float] = (0.0, 0.0),
+) -> Tensor:
+    """Positions with every node of a read on the grid, and ``room`` cells more along
+    ``x`` and ``y``; false for NaN."""
+    m, (dx, dy) = _NODES // 2, room
+    ok = (x >= m - 1 + dx) & (x < shape[1] - m - dx)
+    return ok & (y >= m - 1 + dy) & (y < shape[0] - m - dy)
 
 
 def _taps(
@@ -507,12 +516,22 @@ def _kernel(exposure: Exposure, target: Target) -> Tensor:
     return _to(kernel, like.device, like.dtype)
 
 
-def _inner(exposure: Exposure, target: Target) -> Tensor:
-    """Pixels with valid ones on all sides, as far as one cell of ``target``."""
-    steps = torch.linalg.svdvals(_cells(exposure, target))
-    n = max(1, math.ceil(1 / float(steps[-1])))
-    lost = F.pad((~exposure.keep).float()[None, None], (n, n, n, n), value=1.0)
-    return F.max_pool2d(lost, 2 * n + 1, 1)[0, 0] == 0
+def _alike(exposure: Exposure, target: Target) -> tuple[Tensor, tuple[float, float]]:
+    """Pixels that weigh at most four times as much as any other around them, as far as one
+    cell of ``target``. A pixel without a value weighs nothing.
+
+    Also returns how far away these others can be, in cells along ``x`` and ``y``.
+
+    Four, because the negative shares that reach a cell add up to a quarter of the positive
+    ones at most, for pixels up to 1.4 cells wide. Among such pixels its weight stays
+    positive."""
+    cells = _cells(exposure, target)
+    n = max(1, math.ceil(1 / float(torch.linalg.svdvals(cells)[-1])))
+    weight = torch.where(exposure.keep, 1 / exposure.variance.detach(), 0.0)
+    around = F.pad(-weight[None, None], (n, n, n, n))
+    least = -F.max_pool2d(around, 2 * n + 1, 1)[0, 0]
+    dx, dy = (n * cells.abs().sum(1)).tolist()
+    return least > weight / 4, (dx, dy)
 
 
 def _modes(kernel: Tensor) -> int:
@@ -1282,8 +1301,9 @@ def gather(
             the area of interest by half the kernel's width.
         sky: a current estimate. What it leaves is then summed, and the estimate added
             back. The record means the same, but the error of sharing a value between
-            cells acts only on the difference from this sky. A solve is also steadier
-            beside holes in the data, such as the core of a saturated star.
+            cells acts only on the difference from this sky. A solve is also steady
+            beside holes in the data, such as the core of a saturated star, and beside
+            pixels that weigh much less than their neighbours.
     """
     sums: dict[str, _Sums] = {}
     for e in exposures:
@@ -1331,7 +1351,7 @@ class _Sums:
                 self.weight[i, j] = self._empty()
         width, seen, total = self.target.shape[1], False, self.like.new_zeros(())
         # A linear share is less exact, so it is only for what a sky in hand leaves.
-        inner = None if self.sky is None else _inner(e, self.target)
+        alike = None if self.sky is None else _alike(e, self.target)
         for p in _pieces(e, self.target, e.keep):
             if not p.v.numel():
                 continue
@@ -1349,8 +1369,12 @@ class _Sums:
             values = [iv * d * a for a in c]
             values += [iv * c[i] * c[j] for i, j in self.weight]
             split = _cubic
-            if inner is not None:
-                split = partial(_steady, inner=_to(inner[p.v, p.u, None], p.x.device))
+            if alike is not None:
+                like, room = alike
+                # no value comes from beyond the edge of the target, so that is a hole too
+                inner = _inside(p.x, p.y, self.target.shape, room)
+                inner = inner & _to(like[p.v, p.u], inner.device)
+                split = partial(_steady, inner=inner[:, None])
             taps = _taps(p.x, p.y, width, split, e.data)
             _add([*self.data, *self.weight.values()], values, taps)
             total = total + iv.sum()
