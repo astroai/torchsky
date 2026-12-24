@@ -340,17 +340,27 @@ def _curve(weight: Tensor, kernel: Tensor) -> Tensor:
 
     Without its negative cells alone, a weight says too much: up to a quarter where a pixel
     is three cells wide."""
-    curve, shape = _positive(weight), (int(weight.shape[-2]), int(weight.shape[-1]))
-    light = _Blur(kernel[:, :1] ** 2, shape)
-    much, more = (light.back(w[:, 0, :1]) for w in (weight, curve))
+    curve = _positive(weight)
+    much, more = (_curvature(w[:, :1, :1], kernel[:, :1]) for w in (weight, curve))
     return curve * (much / more.clamp(min=_tiny(more))).clamp(0, 1)[:, None, None]
 
 
 def _curvature(weight: Tensor, kernel: Tensor) -> Tensor:
-    """Information on the flux of a point source at every cell, ``(B, H, W)``."""
-    pairs = (kernel[:, :, None] * kernel[:, None]).flatten(1, 2)
-    shape = (int(weight.shape[-2]), int(weight.shape[-1]))
-    return _Blur(pairs, shape).back(weight.flatten(1, 2))
+    """Information on the flux of a point source at every cell, ``(B, H, W)``.
+
+    In float64: a transform rounds every cell by a part of the largest one. In float32 that
+    would be too much in cells that weigh a millionth of others, and where there are no data
+    a sky in hand that is very unsure of a star would take it for information."""
+    device, shape = _work_device(weight), (int(weight.shape[-2]), int(weight.shape[-1]))
+    k = _to(kernel, device, torch.float64)
+    total = k.new_zeros(())
+    # one pair of modes at a time, because the maps are large
+    for q in range(k.shape[1]):
+        for p in range(q + 1):
+            pair = (1 if p == q else 2) * k[:, q, None] * k[:, p, None]
+            w = _to(weight[:, q, p, None], device, torch.float64)
+            total = total + _Blur(pair, shape).back(w)
+    return _to(total, weight.device, weight.dtype)
 
 
 # ------------------------------------------------------------------ coordinates

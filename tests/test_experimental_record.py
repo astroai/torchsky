@@ -849,10 +849,24 @@ def test_around_corrects_a_wrong_sky_only_where_there_are_data():
     far = torch.nn.functional.avg_pool2d(empty[None].float(), 71, 1, 35)[0, 0] > 0.999
     assert bool(far.any())
     assert torch.allclose(sky.mean[0, 0][far], wrong.mean[0, 0][far], atol=1e-3)
-    # and there the sky is no surer than it was
+    # and there the sky is no surer than it was, not even of its brightest star
     was, now = wrong.variance[0], sky.variance[0]
-    assert torch.allclose(now[far], was[far], rtol=1e-2)
+    assert float(was[far].max() * record.weight.max()) > 10
+    torch.testing.assert_close(now[far], was[far], rtol=1e-5, atol=0)
     assert bool((now[~empty[0]] < was[~empty[0]]).all())
+
+
+def test_a_weight_counts_the_same_beside_others_a_million_times_as_large():
+    """As the core of a very bright star does, where the light itself is most of the noise."""
+    chance = torch.Generator().manual_seed(0)
+    y, x = torch.meshgrid(torch.arange(300.0), torch.arange(300.0), indexing="ij")
+    core = torch.hypot(x - 150, y - 150) < 60
+    part = (0.25 + torch.randn(300, 300, generator=chance)).clamp(min=-0.2)
+    weight = (torch.where(core, 1e-6, 1.0) * part)[None, None, None]
+    exact = rec._curve(weight.double(), ROUND[None].double()).float()
+    assert bool((weight < 0).any()) and bool((exact >= 0).all())
+    found = rec._curve(weight, ROUND[None])
+    torch.testing.assert_close(found, exact, rtol=1e-5, atol=0)
 
 
 def test_the_wings_of_a_star_tell_the_light_of_a_core_without_data():
