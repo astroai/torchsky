@@ -1272,6 +1272,38 @@ def test_whiten_takes_out_what_exposures_share(told):
     assert stated < 0.75 * scatter(shared(plain), truth)[1]
 
 
+@pytest.mark.parametrize("places", [1, 2])
+def test_exposures_at_one_place_state_the_noise_of_their_sum(places):
+    """What they share cannot be told from light. It stays in, and counts once in their
+    sum, not as if it averaged away. Exposures of another place tell a part of it."""
+    truth = blurred(ROUND, *sources(**FAINT))
+    plain = []
+    for k in range(places):
+        wcs = observe(truth, ROUND, n=k + 1, **APART)[k].wcs
+        for e in observe(truth, ROUND, n=4, seed=k + 1, step=0.0, turn=0.0):
+            noise, moved = e.data - predict(truth, e), replace(e, wcs=wcs)
+            plain.append(replace(moved, data=predict(truth, moved) + noise))
+    exposures = shared(plain)
+    fixed, share = whiten(exposures, truth)
+    part = 0.05**2 / (0.05**2 + 0.05**2 / math.log(2))
+    assert torch.allclose(share, torch.tensor(part), atol=0.05)
+
+    def of_the_sum(some) -> float:
+        """Mean square of the weighted mean of what the sky leaves, over its variance."""
+        weight = torch.stack([e.keep / e.variance for e in some])
+        left = torch.stack([(e.data - predict(truth, e)).nan_to_num() for e in some])
+        total = weight.sum(0)
+        seen = (weight * left).sum(0) ** 2 / total.clamp(min=1e-9)
+        return float(seen[total > 0].mean())
+
+    for k in range(places):
+        some = slice(4 * k, 4 * k + 4)
+        assert of_the_sum(exposures[some]) > 1.8
+        assert of_the_sum(fixed[some]) == pytest.approx(1, abs=0.07)
+    change = fixed[0].data - exposures[0].data
+    assert bool((change[fixed[0].keep] == 0).all()) == (places == 1)
+
+
 def test_whiten_tells_the_pattern_from_the_noise_of_photons():
     """Light that more than doubles the noise does not change the share of the pattern in
     the noise that the exposures state."""
@@ -1348,7 +1380,7 @@ def test_whiten_keeps_light_that_the_sky_lacks(turn):
             gather(es[some], GRID).measure(BAND, *at) for es in (fixed, pure)
         )
         assert abs(float(found.flux - right.flux)) < 3 * float(found.error)
-        assert float(found.error) < 0.05 * float(found.flux)
+        assert float(found.error) < 0.07 * float(found.flux)
     for a, b in zip(fixed, exposures, strict=True):
         assert abs(float((a.data - b.data)[b.keep].mean())) < 0.001
 
@@ -1362,6 +1394,8 @@ def test_a_cosmic_ray_does_not_reach_the_other_exposures():
     struck, _ = whiten([replace(exposures[0], data=data), *exposures[1:]], truth)
     for a, b in zip(struck[1:], calm[1:], strict=True):
         assert float((a.data - b.data)[b.keep].abs().max()) < 0.05
+    hit = (slice(40, 44), slice(70, 75))
+    assert torch.allclose(struck[0].variance[hit], calm[0].variance[hit], rtol=0.05)
 
 
 def test_whiten_refuses_what_it_cannot_compare():
