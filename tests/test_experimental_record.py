@@ -258,6 +258,29 @@ def test_an_exposure_of_one_row_counts(shape):
     assert float(record.data.sum()) == pytest.approx(inside, rel=1e-4)
 
 
+def test_exposures_and_skies_of_different_precision_go_together():
+    truth = blurred(ROUND, *sources(20))
+    single = observe(truth, ROUND, n=3)
+    double = [
+        replace(e, data=e.data.double(), variance=e.variance.double()) for e in single
+    ]
+    for one, other in ((single, double), (double, single)):
+        record = gather([one[0], *other[1:]], GRID)
+        assert record.data.dtype == one[0].data.dtype
+        assert torch.allclose(record.data.float(), gather(single, GRID).data, atol=0.05)
+    assert float(record.data.max()) > 1e3
+    fine = replace(truth, mean=truth.mean.double())
+    both = (truth, double[0]), (fine, single[0]), (fine, double[0])
+    wanted = predict(truth, single[0])
+    for sky, e in both:
+        seen = predict(sky, e)
+        assert seen.dtype == torch.float64
+        assert torch.allclose(seen.float(), wanted, atol=1e-3, equal_nan=True)
+    left, shares = whiten(single, fine)
+    assert left[0].data.dtype == torch.float32
+    assert torch.allclose(shares, whiten(single, truth)[1], atol=1e-4)
+
+
 def test_an_empty_mask_adds_a_blur_and_nothing_else():
     x, y, f = sources(5)
     first, second = gauss(5.5, 4.0)[None], gauss(4.0, 5.5)[None]
@@ -778,6 +801,37 @@ def test_the_positive_prior_takes_a_blur_that_varies():
     fitted = infer(gather(e[:5], GRID), Positive(80))
     count = int((e[5].keep & torch.isfinite(predict(truth, e[5]))).sum())
     assert pixel_chi2(e[5:], fitted) / count < 1.15
+
+
+def with_a_hole(sky, kernel, noise):
+    """Two exposures that lost the same disc of pixels."""
+    v, u = torch.meshgrid(torch.arange(150.0), torch.arange(150.0), indexing="ij")
+    left = torch.hypot(u - 70, v - 80) >= 9
+    exposures = observe(sky, kernel, n=2, noise=noise, turn=3.0)
+    return [replace(e, mask=e.keep & left) for e in exposures]
+
+
+def test_a_long_positive_fit_stays_bounded_beside_a_hole():
+    """Some cells there weigh less than nothing, and must not reward light without end."""
+    kernel, (x, y, f) = gauss(3.3, 3.3)[None], sources(low=2.0, dex=1.5)
+    truth = blurred(kernel, x, y, f)
+    record = gather(with_a_hole(truth, kernel, 0.05), GRID)
+    assert bool((record.weight < 0).any())
+    seen = record.weight[0, 0, 0] > 0.2 * record.weight.max()
+    short, long = (
+        (infer(record, Positive(n)).mean - truth.mean)[0, 0].abs() for n in (400, 1000)
+    )
+    assert float(long.max()) < 0.5 * float(truth.mean.max())
+    assert float(long[seen].max()) < 1.1 * float(short[seen].max())
+
+
+def test_a_positive_fit_ends_at_the_sky_that_a_record_was_gathered_about():
+    kernel, (x, y, f) = gauss(3.3, 3.3)[None], sources(low=2.0, dex=1.5)
+    truth = blurred(kernel, x.round(), y.round(), f)
+    record = gather(with_a_hole(truth, kernel, 1e-3), GRID, sky=truth)
+    seen = record.weight[0, 0, 0] > 0.2 * record.weight.max()
+    left = (infer(record, Positive(1000)).mean - truth.mean)[0, 0].abs()
+    assert float(left[seen].max()) < 3e-4 * float(truth.mean.max())
 
 
 @pytest.mark.parametrize("modes", [1, 2])

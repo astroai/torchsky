@@ -836,7 +836,8 @@ class Record:
         """Chi-square of all exposures at ``sky``, up to a constant.
 
         The constant does not depend on the sky, so differences between two skies are
-        those of the pixels. The result is differentiable in ``sky.mean``.
+        those of the pixels. The result is differentiable in ``sky.mean``. The noise is the
+        ``variance`` of the exposures alone: what ``photon`` adds to it does not count here.
         """
         s = _matching(self, sky)
         return (s * (_times(self.weight, s) - 2 * self.data)).sum()
@@ -1322,7 +1323,9 @@ def predict(sky: Sky, exposure: Exposure) -> Tensor:
     ``sky.mean``, and in the pointing when ``exposure.wcs`` is an object that is.
     """
     maps = _maps(sky, sky.target, exposure.band, _kernel(exposure, sky.target))
-    knots, out = _knots(maps), maps.new_full(exposure.data.shape, math.nan)
+    dtype = torch.promote_types(maps.dtype, exposure.data.dtype)
+    knots = _knots(maps)
+    out = maps.new_full(exposure.data.shape, math.nan, dtype=dtype)
     everywhere = torch.ones_like(exposure.data, dtype=torch.bool)
     for p in _pieces(exposure, sky.target, everywhere):
         taps = _taps(p.x, p.y, sky.target.shape[1], _spline, knots)
@@ -1336,10 +1339,11 @@ def gather(
     """Everything the exposures say about the sky, on ``target``.
 
     Exposures are read one at a time, so a generator that opens files keeps one in
-    memory. Values outside the target are left out. Exposures of one band may have
-    different blurs, for example because the telescope rolled: the record then holds the
-    few kernels that make up all of them. An exposure whose mask is empty adds its blur
-    and nothing else, so that a sky from this record can predict it.
+    memory. The first of a band sets the precision of its sums. Values outside the target
+    are left out. Exposures of one band may have different blurs, for example because the
+    telescope rolled: the record then holds the few kernels that make up all of them. An
+    exposure whose mask is empty adds its blur and nothing else, so that a sky from this
+    record can predict it.
 
     Args:
         exposures: any number, of one or several bands.
@@ -1388,6 +1392,11 @@ class _Sums:
         return self.like.new_zeros(self.target.shape[0] * self.target.shape[1])
 
     def add(self, e: Exposure) -> None:
+        if e.data.dtype != self.like.dtype:
+            data, variance = (
+                _to(v, v.device, self.like.dtype) for v in (e.data, e.variance)
+            )
+            e = replace(e, data=data, variance=variance)
         kernel, share = _span(self.kernel, _kernel(e, self.target))
         if self.sky is not None and len(kernel) > len(self.kernel):
             raise _another_blur(e.band)
@@ -1487,7 +1496,11 @@ class Positive:
 
     def _images(self, record: Record) -> Iterator[Tensor]:
         """The image ``(B, H, W)`` behind the blur, after every step."""
-        d, w, k = record.data, record.weight, record.kernel
+        d, k = record.data, record.kernel
+        # Beside a hole some cells weigh less than nothing, and would reward light without end.
+        w = _curve(record.weight, k)
+        if record.about is not None:  # the slope at this sky stays exact
+            d = d + _times(w - record.weight, record.about)
         blur, wide = (_Blur(m, record.target.shape) for m in (k, k.abs()))
         # row sums of the absolute system bound its largest eigenvalue, so the steps are safe
         bound = wide.back(_times(w.abs(), wide(torch.ones_like(d[:, 0]))))
@@ -1907,6 +1920,7 @@ def _shown(sky: Sky, e: Exposure) -> tuple[Tensor, Tensor]:
     for p in _pieces(e, sky.target, e.keep):
         taps = _taps(p.x, p.y, sky.target.shape[1], _spline, knots)
         read, q = _read(knots, taps), len(maps)
+        read = _to(read, e.data.device, e.data.dtype)
         light = (read[:q] * p.c).sum(0)
         more = read[q:].sum(0) + photon[p.v, p.u] * light.clamp(min=0)
         shown[p.v, p.u] = light
