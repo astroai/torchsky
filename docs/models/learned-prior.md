@@ -221,6 +221,12 @@ sky = infer(gather([*exposures, blank], target), Learned())
 mean, variance = sky.image(planned.band)
 ```
 
+Such a guess is as good as the colours of the sources are usual. On 18 JWST fields that no
+training has read, the light of a filter without exposures was off by 40 to 64%, as a root
+mean square over the pixels of one brightness. A power law through the two nearest filters
+was off by 44 to 60%. The stated variance was twice the real squared error in the median.
+It was within a factor of two of it in 38% of the cases.
+
 ### A Filter That It Does Not Know
 
 `FILTERS` holds the filters of the telescopes in the campaign. For any other one, tell the
