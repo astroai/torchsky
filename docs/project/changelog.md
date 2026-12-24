@@ -46,7 +46,8 @@ The aliases that 0.6 deprecated are gone; see [Removed](#removed).
   background of exposures against a sky. An exposure says how much noise each unit
   of light adds, and every solve counts it from the sky. `whiten` takes out the noise
   that stays on the pixels of a detector from one exposure to the next, such as that of
-  a dark frame, and leaves alone what exposures do not share. `Record.coadd`, `detect`,
+  a dark frame, and leaves alone what exposures do not share. Where exposures look at
+  one place, it raises their variance instead. `Record.coadd`, `detect`,
   `measure`, `residual` and `change` answer the everyday questions. Guide:
   [Records](../models/records.md).
 - `torchsky.experimental.learned` (experimental): `Learned` is a prior that public

@@ -299,6 +299,11 @@ ratio between 3 and 10. It fades at bright sources, whose own photons make most 
   with values that the mask leaves out.
 - **Give the exposures as they came.** The second time, `whiten` would find only what the
   first call could not tell.
+- **Dither.** What exposures of one filter share at one place looks like light, so
+  `whiten` leaves it in. It raises their variance instead, so that their sum does not claim
+  more than it knows. How much they share shows at the highest frequencies of the pixels,
+  where the blur lets almost no light through. Two such exposures alone give 37% for F277W
+  and 24% for F444W in the first star field, as all eight do in the table.
 
 ### Find What Changed
 
