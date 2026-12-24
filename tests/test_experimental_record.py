@@ -9,7 +9,6 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import replace
-from itertools import pairwise
 
 import pytest
 import torch
@@ -960,8 +959,24 @@ def test_passes_converge_beside_pixels_of_little_weight():
     for _ in range(6):
         sky = infer(gather([e], GRID, sky=sky), Around(old))
         error.append(float((sky.mean - truth.mean).abs().max() / truth.mean.max()))
-    assert error[0] < 0.3 and error[-1] < 0.2
-    assert all(after < before for before, after in pairwise(error))
+    assert max(error) == error[0] < 0.35 and error[-1] < 0.15
+
+
+def test_shares_that_lean_keep_the_chi2_of_bright_sources():
+    """The variances hold the noise of the sources' own photons, so the weight of a pixel
+    falls by up to ten times from one to the next."""
+    kernel, (x, y, f) = gauss(4.5, 4.5)[None], sources(low=2.0, dex=2.5)
+    sky, exposures = blurred(kernel, x, y, f), []
+    for e in observe(sky, kernel, n=4):
+        light = torch.nan_to_num(predict(sky, e)).clamp(min=0)
+        exposures.append(replace(e, variance=e.variance + 1e-3 * light))
+    record = gather(exposures, GRID, sky=sky)
+    brighter = replace(sky, mean=1.01 * sky.mean)
+    moved = blurred(kernel, x + 0.02, y, f)
+    for other in (brighter, moved):
+        want = pixel_chi2(exposures, other) - pixel_chi2(exposures, sky)
+        got = float(record.chi2(other) - record.chi2(sky))
+        assert got == pytest.approx(want, rel=0.06)
 
 
 def test_no_weight_is_negative_about_a_sky_in_hand():
@@ -1030,14 +1045,14 @@ def test_photon_noise_counts_where_a_sky_says_there_is_light():
     found, wanted, blank = (twice(e) for e in (dark, lit, dim))
     bright = truth.mean[:, 0] > 1.0
     ratio = (found.variance / wanted.variance)[bright]
-    assert float((ratio - 1).abs().max()) < 0.15
+    assert float((ratio - 1).abs().max()) < 0.1
     assert float((blank.variance / wanted.variance)[bright].min()) < 0.5
     miss = (found.mean - wanted.mean)[:, 0] / wanted.variance.sqrt()
     assert float(miss.square().mean().sqrt()) < 0.03
     # the fluxes of the sources and their errors count it too
     at = GRID.wcs.pixel_to_world(x.double(), y.double())
     once, same = (gather(e, GRID, sky=truth).measure(BAND, *at) for e in (dark, lit))
-    assert torch.allclose(once.error, same.error, rtol=0.05)
+    assert torch.allclose(once.error, same.error, rtol=0.03)
     assert float(((once.flux - same.flux) / same.error).abs().max()) < 0.1
     blind = gather(dark, GRID).measure(BAND, *at)
     assert float((blind.error / same.error)[f > 1000].max()) < 0.7

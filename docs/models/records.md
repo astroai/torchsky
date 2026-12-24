@@ -368,22 +368,24 @@ new, table = calibrate(new, sky)
 |---|---|---|
 | Reading a sky between cells | 0.05% with three cells across the blur; [`read_error`](../reference/experimental-record.md#torchsky.experimental.record.Record.read_error) gives it for yours | Plan smaller cells |
 | Adding values to the sums | About 1% of a source | Gather a second time with `sky=`; the error then acts only on the difference from this sky |
+| Adding variances that hold the photon noise of a bright source, which change fast from pixel to pixel | The stated error of its flux is up to 7% too small with 3.2 cells across the blur, 2% with 4.5 | Tell this noise as `photon`, or plan smaller cells |
 | Writing blurs with shared kernels | At most 0.1% (root sum of squares) | None |
 | Turning and scaling the blur at one point of the detector | The change of pixel scale over the detector, often below 1% | Add tables with coefficients |
 
 ## Tests on Real Exposures
 
 Nine JWST NIRCam exposures of the galaxy cluster SMACS 0723 in F277W went into a
-record with cells of 0.032 arcsec, gathered about its own first sky for the two
+record with cells of 0.032 arcsec, gathered about its own first sky for the three
 chi-square tests. The scripts are in campaign `sky_record` of
 [torchsky-harness](https://github.com/astroai/torchsky-harness).
 
 | Test | Result |
 |---|---|
-| Change of chi-square when 200 sources of signal-to-noise near 40 are added, record against pixels | 334,702 against 334,738: 0.01% apart |
-| The same from moving the whole sky by 0.6 milliarcsec | 12,411 against 12,794: 3% apart |
-| Fluxes of 18 sources, against [`profile_crowded_field`](../reference/catalogs.md#torchsky.catalogs.profile_crowded_field) on the pixels | 0.04 standard deviations apart in the median, with a scatter of 0.19 |
-| The same for 135 sources in the crowded middle of the cluster | 0.08 standard deviations apart in the median, with a scatter of 0.23 |
+| Change of chi-square when 200 sources of signal-to-noise near 40 are added, record against pixels | 334,722 against 334,738: 0.005% apart |
+| The same from moving the whole sky by 0.6 milliarcsec | 12,393 against 12,794: 3% apart |
+| The same from a ripple of 1% in the light of every source | 684 against 696: 2% apart |
+| Fluxes of 18 sources, against [`profile_crowded_field`](../reference/catalogs.md#torchsky.catalogs.profile_crowded_field) on the pixels | 0.05 standard deviations apart in the median, with a scatter of 0.23 |
+| The same for 137 sources in the crowded middle of the cluster | 0.08 standard deviations apart in the median, with a scatter of 0.22 |
 
 ## Pitfalls
 

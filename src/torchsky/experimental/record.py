@@ -161,16 +161,27 @@ def _cubic(t: Tensor) -> Tensor:
     )
 
 
-def _steady(t: Tensor, inner: Tensor) -> Tensor:
-    """The same where ``inner``, and elsewhere weights of the two nearest cells only.
+def _leaning(t: Tensor, low: Tensor, high: Tensor) -> Tensor:
+    """Cubic weights where the values on both sides weigh enough, and weights that lean away
+    from light ones elsewhere. ``low`` and ``high`` are the levels of :func:`_sides`.
 
-    Beside a hole, a cubic share puts a negative weight into cells where no other value
-    outweighs it. So it does where the others weigh much less, such as pixels that come close
-    to saturation. The weight of the cell is then too small for what the values there ask
-    for, and a solve that is repeated about its own result diverges. A linear share does not
-    do this."""
-    none = torch.zeros_like(t)
-    return torch.where(inner, _cubic(t), torch.stack([none, 1 - t, t, none], -1))
+    A cubic share puts negative weights into the cells beyond the two nearest ones. Beside a
+    hole no other value outweighs them, nor do values that weigh much less, such as those of
+    pixels close to saturation. The weight of a cell is then too small for what the values
+    there ask for, and a solve that is repeated about its own result diverges. With enough
+    weight on one side, the only negative part goes there and every quadratic stays exact.
+    With too little on both, the two nearest cells share the value."""
+    cubic = _cubic(t)
+    rest = torch.nonzero((low == 0) | (high == 0))[:, 0]
+    if not len(rest):
+        return cubic
+    t, low, high = t[rest], low[rest, None], high[rest, None]
+    none, lobe = torch.zeros_like(t), t * (t - 1) / 2
+    down = torch.stack([lobe, 1 - t * t, t * (t + 1) / 2, none], -1)
+    up = torch.stack([none, (1 - t) * (2 - t) / 2, t * (2 - t), lobe], -1)
+    line = torch.stack([none, 1 - t, t, none], -1)
+    lean = torch.where(low == 2, down, torch.where(high == 2, up, line))
+    return cubic.index_put((rest,), lean)
 
 
 class _Taps(NamedTuple):
@@ -189,25 +200,26 @@ class _Taps(NamedTuple):
                 yield index, self.wy[:, i] * self.wx[:, j]
 
 
-def _inside(
-    x: Tensor,
-    y: Tensor,
-    shape: tuple[int, int],
-    room: tuple[float, float] = (0.0, 0.0),
-) -> Tensor:
-    """Positions with every node of a read on the grid, and ``room`` cells more along
-    ``x`` and ``y``; false for NaN."""
-    m, (dx, dy) = _NODES // 2, room
-    ok = (x >= m - 1 + dx) & (x < shape[1] - m - dx)
-    return ok & (y >= m - 1 + dy) & (y < shape[0] - m - dy)
+def _inside(x: Tensor, y: Tensor, shape: tuple[int, int]) -> Tensor:
+    """Positions with every node of a read on the grid; false for NaN."""
+    m = _NODES // 2
+    ok = (x >= m - 1) & (x < shape[1] - m)
+    return ok & (y >= m - 1) & (y < shape[0] - m)
 
 
 def _taps(
-    x: Tensor, y: Tensor, width: int, weights: Callable[[Tensor], Tensor], like: Tensor
+    x: Tensor,
+    y: Tensor,
+    width: int,
+    weights: Callable[[Tensor], Tensor],
+    like: Tensor,
+    across: Callable[[Tensor], Tensor] | None = None,
 ) -> _Taps:
-    """Nodes of positions inside a grid ``width`` cells wide, weighted by ``weights``."""
+    """Nodes of positions inside a grid ``width`` cells wide, weighted by ``weights``, or by
+    ``across`` along ``y``."""
     x0, y0 = torch.floor(x.detach()), torch.floor(y.detach())
-    wx, wy = (_to(weights(t), like.device, like.dtype) for t in (x - x0, y - y0))
+    ways = (weights, x - x0), (across or weights, y - y0)
+    wx, wy = (_to(way(t), like.device, like.dtype) for way, t in ways)
     first = wx.shape[-1] // 2 - 1
     start = (y0.long() - first) * width + x0.long() - first
     return _Taps(_to(start, like.device), wx, wy, width)
@@ -516,22 +528,47 @@ def _kernel(exposure: Exposure, target: Target) -> Tensor:
     return _to(kernel, like.device, like.dtype)
 
 
-def _alike(exposure: Exposure, target: Target) -> tuple[Tensor, tuple[float, float]]:
-    """Pixels that weigh at most four times as much as any other around them, as far as one
-    cell of ``target``. A pixel without a value weighs nothing.
+class _Side(NamedTuple):
+    """The pixels that every pixel finds one and two cells away on one side of it."""
 
-    Also returns how far away these others can be, in cells along ``x`` and ``y``.
+    # (V, U) 2 if each of them weighs at least half as much, 1 for a quarter, 0 for less
+    level: Tensor
+    # the least and the largest steps to them, in cells along x and y
+    low: tuple[float, float]
+    high: tuple[float, float]
 
-    Four, because the negative shares that reach a cell add up to a quarter of the positive
-    ones at most, for pixels up to 1.4 cells wide. Among such pixels its weight stays
-    positive."""
+
+def _sides(exposure: Exposure, target: Target) -> list[_Side]:
+    """What a pixel finds toward lower and higher ``x``, then lower and higher ``y`` of the
+    target. A pixel without a value weighs nothing.
+
+    The negative shares that reach a cell add up to a quarter of the positive ones at most,
+    for pixels up to 1.4 cells wide if they are cubic, and up to 1.2 cells if they lean. So
+    a cell keeps a positive weight if its pixels weigh at least a quarter, or half, as much
+    as those that put a negative share there."""
     cells = _cells(exposure, target)
-    n = max(1, math.ceil(1 / float(torch.linalg.svdvals(cells)[-1])))
+    back = torch.linalg.inv(cells)
     weight = torch.where(exposure.keep, 1 / exposure.variance.detach(), 0.0)
-    around = F.pad(-weight[None, None], (n, n, n, n))
-    least = -F.max_pool2d(around, 2 * n + 1, 1)[0, 0]
-    dx, dy = (n * cells.abs().sum(1)).tolist()
-    return least > weight / 4, (dx, dy)
+    v, u = weight.shape
+    out = []
+    for axis, sign in ((0, -1), (0, 1), (1, -1), (1, 1)):
+        near = {(0, 0)}  # steps in pixels, over columns and rows
+        for far in (1, 2):
+            i, j = (
+                {math.floor(p + 1e-3), math.ceil(p - 1e-3)}
+                for p in (sign * far * back[:, axis]).tolist()
+            )
+            near |= {(a, b) for a in i for b in j}
+        least = weight
+        for i, j in near:
+            wide = F.pad(weight, (max(0, -i), max(0, i), max(0, -j), max(0, j)))
+            there = wide[max(0, j) : max(0, j) + v, max(0, i) : max(0, i) + u]
+            least = torch.minimum(least, there)
+        level = (4 * least >= weight).to(torch.uint8) + (2 * least >= weight)
+        steps = torch.tensor(list(near), dtype=cells.dtype) @ cells.cpu().mT
+        low, high = (tuple(m.tolist()) for m in (steps.amin(0), steps.amax(0)))
+        out.append(_Side(level, low, high))
+    return out
 
 
 def _modes(kernel: Tensor) -> int:
@@ -1350,8 +1387,8 @@ class _Sums:
             if (i, j) not in self.weight:
                 self.weight[i, j] = self._empty()
         width, seen, total = self.target.shape[1], False, self.like.new_zeros(())
-        # A linear share is less exact, so it is only for what a sky in hand leaves.
-        alike = None if self.sky is None else _alike(e, self.target)
+        # Leaning shares are less exact, so they are only for what a sky in hand leaves.
+        sides = None if self.sky is None else _sides(e, self.target)
         for p in _pieces(e, self.target, e.keep):
             if not p.v.numel():
                 continue
@@ -1368,18 +1405,25 @@ class _Sums:
                 d = d - (_read(self.sky, taps) * c).sum(0)
             values = [iv * d * a for a in c]
             values += [iv * c[i] * c[j] for i, j in self.weight]
-            split = _cubic
-            if alike is not None:
-                like, room = alike
-                # no value comes from beyond the edge of the target, so that is a hole too
-                inner = _inside(p.x, p.y, self.target.shape, room)
-                inner = inner & _to(like[p.v, p.u], inner.device)
-                split = partial(_steady, inner=inner[:, None])
-            taps = _taps(p.x, p.y, width, split, e.data)
+            ways: list[Callable[[Tensor], Tensor]] = [_cubic, _cubic]
+            if sides is not None:
+                level = [self._level(side, p) for side in sides]
+                ways = [
+                    partial(_leaning, low=level[k], high=level[k + 1]) for k in (0, 2)
+                ]
+            taps = _taps(p.x, p.y, width, ways[0], e.data, ways[1])
             _add([*self.data, *self.weight.values()], values, taps)
             total = total + iv.sum()
         self.count += int(seen)
         self.noise.append((total, _noise(e, self.target)))
+
+    def _level(self, side: _Side, p: _Piece) -> Tensor:
+        """What the pixels of a piece find on one side. Nothing comes from beyond the edge of
+        the target, so that is a hole too."""
+        on = torch.ones_like(p.x, dtype=torch.bool)
+        for dx, dy in (side.low, side.high):
+            on = on & _inside(p.x + dx, p.y + dy, self.target.shape)
+        return _to(side.level[p.v, p.u], on.device) * on
 
     def record(self, band: str) -> Record:
         q, shape = len(self.kernel), self.target.shape
