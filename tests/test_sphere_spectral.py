@@ -13,6 +13,7 @@ from torchsky import _ops
 from torchfits import write as write_fits
 from torchsky.sphere import compat
 from torchsky.sphere import healpix as hp
+from torchsky.sphere._spectral_weights import _gal_cut_keep_mask
 import torchsky.sphere.spectral as spectral_mod
 import torchsky.sphere.spectral as harmonics_mod
 from torchsky.sphere.spectral import (
@@ -357,10 +358,15 @@ def test_unseen_pixels_count_as_zero(pol, nest) -> None:
 def test_a_ring_on_the_galactic_cut_is_kept() -> None:
     nside = 4  # with a ring at sin(latitude) = 1 / 2
     maps = torch.ones(hp.nside2npix(nside), dtype=torch.float64)
-    height = hp.pix2vec(nside, torch.arange(maps.numel()))[2].abs()
-    assert bool((height == 0.5).any())
+    pixels = torch.arange(maps.numel())
+    for nest in (False, True):
+        height = hp.pix2vec(nside, pixels, nest=nest)[2].abs()
+        assert bool(torch.isclose(height, height.new_tensor(0.5)).any())
+        kept = _gal_cut_keep_mask(nside, 30.0, nest=nest, device=maps.device)
+        assert torch.equal(kept, height > 0.499)
+    height = hp.pix2vec(nside, pixels)[2].abs()
     alm = map2alm(maps, lmax=3, gal_cut=30.0)
-    torch.testing.assert_close(alm, map2alm((height >= 0.5).double(), lmax=3))
+    torch.testing.assert_close(alm, map2alm((height > 0.499).double(), lmax=3))
 
 
 def test_map2alm_iterative_weights_preserve_gradient() -> None:

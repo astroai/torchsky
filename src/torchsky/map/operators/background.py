@@ -507,6 +507,7 @@ def _weighted_plane(values: Tensor, weight: Tensor) -> Tensor:
 
 def _rms(values: Tensor) -> float:
     """Root mean square, scaled by the peak so that squares cannot underflow."""
+    values = values.detach()
     peak = float(values.abs().amax())
     if peak == 0.0:
         return 0.0

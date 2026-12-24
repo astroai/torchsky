@@ -762,6 +762,8 @@ The aliases that 0.6 deprecated are gone; see [Removed](#removed).
 - Declinations next to a celestial pole keep their precision in float32, which is what
   `WCS.pixel_to_world` uses on MPS. They were up to an arcminute off within an arcminute of
   the pole. Precession and altitudes no longer lose digits at the pole and the zenith.
+- `CSC` headers give the positions of WCSLIB to the last digit again. Since 0.6 their
+  latitudes were up to 0.03 mas away.
 - Hour angles and altitudes are right on a day that ends in a leap second. UT1 ran up to a
   second behind by the end of it, which is 15 arcsec on the sky.
 - Images whose header lists latitude first (`CTYPE1 = 'DEC--TAN'`) can be resampled, coadded,
