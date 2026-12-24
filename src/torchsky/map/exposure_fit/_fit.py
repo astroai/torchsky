@@ -945,7 +945,7 @@ def fit(
             dil_max = max(dil_max, dil_now)
             mem = (
                 (f" dil {dil_now:.3f}" if dl is not None else " dil 1")
-                + f" Mref {float(model.blur_moment(dil_now)) * 1e6:.0f}e-6 floor {model.blur_floor * 1e6:.0f}e-6"
+                + f" Mref {float(model.blur_moment(dil_now).detach()) * 1e6:.0f}e-6 floor {model.blur_floor * 1e6:.0f}e-6"
             )
             mem += (
                 f" cuda peak {torch.cuda.max_memory_allocated() / 2**30:.2f} GB"
