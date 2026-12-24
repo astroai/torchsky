@@ -147,6 +147,42 @@ def test_a_filter_without_a_value_comes_from_the_others(scene):
     assert float(sky.variance[b].median()) > float(full.variance[b].median())
 
 
+@pytest.mark.parametrize("band", BLUR)
+def test_a_filter_without_a_value_states_its_error(scene, band):
+    """The network of the last step has learned from filters with exposures alone. For one
+    without any it stated a third of the light, so there the rule's own error holds."""
+    field, exposures, _, _ = scene
+    record = gather(hide(exposures, band), GRID)
+    sky, b = infer(record, Learned()), record.bands.index(band)
+    ((_, seen),) = learned.look(learned._packaged()[0], record, FILTERS, 1024)
+    torch.testing.assert_close(sky.variance[b], seen.variance[b])
+    mean, variance = (m[INNER] for m in sky.image(band))
+    pull = (mean - truth(band, field)[INNER]).square() / variance
+    for part in (mean > NOISE, mean <= NOISE):
+        assert 0.1 < float(pull[part].mean()) < 3
+
+
+def test_cells_that_no_value_reaches_keep_the_error_of_the_rule(scene):
+    """One filter covers a half of the map. The solve cannot tell more of the other."""
+    _, exposures, whole, full = scene
+    left = torch.arange(N) < N // 2
+    some = [gather([e], GRID) for e in exposures if e.band == "F277W"]
+    record = gather(hide(exposures, "F277W"), GRID)
+    b = record.bands.index("F277W")
+    data, weight = record.data.clone(), record.weight.clone()
+    for r in some:
+        data[b] += r.data[0] * left
+        weight[b] += r.weight[0] * left
+    record = replace(record, data=data, weight=weight)
+    sky = infer(record, Learned())
+    ((_, seen),) = learned.look(learned._packaged()[0], record, FILTERS, 1024)
+    far = N // 2 + record.kernel.shape[-1] // 2
+    torch.testing.assert_close(sky.variance[b, :, far:], seen.variance[b, :, far:])
+    near = (slice(32, -32), slice(32, N // 2 - 16))
+    ratio = sky.variance[b][near] / full.variance[b][near]
+    assert 0.8 < float(ratio.median()) < 1.25
+
+
 def test_the_order_of_the_bands_does_not_matter(scene):
     _, exposures, _, sky = scene
     other = infer(gather(exposures[::-1], GRID), Learned())
@@ -499,7 +535,8 @@ def test_a_star_may_be_wrong_as_a_whole(wide):
 def test_the_last_solve_goes_towards_the_exposures(scene):
     """From wherever the rule was. Before it learns, the second network takes an eighth of
     that step. The error goes an eighth of the way too: from the one that the rule states
-    to that of the formula and half a percent of the light."""
+    to that of the formula and half a percent of the light. A cell that no value reaches,
+    here in the corners, takes no step."""
     _, exposures, record, _ = scene
     torch.manual_seed(0)
     rule = Rule(8).requires_grad_(False)
@@ -512,11 +549,14 @@ def test_the_last_solve_goes_towards_the_exposures(scene):
         )
         assert float(after) < float(before)
         mean, variance = learned.settle(solved, sure)
-        some = torch.lerp(solved.first.mean, solved.final.mean, share)
+        near = [learned._reached(w[0, 0], one.kernel) for w in one.weight]
+        assert 0.999 < float(torch.stack(near).mean()) < 1
+        take = share * torch.stack(near)
+        some = torch.lerp(solved.first.mean, solved.final.mean, take[:, None])
         torch.testing.assert_close(mean, some, atol=1e-5, rtol=1e-4)
         light = 0.005 * solved.final.mean[:, 0]
         formula = learned.stated(solved.final) + light**2
-        error = torch.lerp(learned.stated(solved.first).sqrt(), formula.sqrt(), share)
+        error = torch.lerp(learned.stated(solved.first).sqrt(), formula.sqrt(), take)
         torch.testing.assert_close(variance, error**2, atol=0, rtol=1e-3)
         # in the middle, the weight within one blur is that of the unit
         middle = torch.tensor([N // 2 * (N + 1)])

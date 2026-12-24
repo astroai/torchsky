@@ -5,7 +5,7 @@ All notable changes to torchsky are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.7.0rc2] - Unreleased
+## [0.7.0rc1] - Unreleased
 
 ### Highlights
 
@@ -44,13 +44,13 @@ The aliases that 0.6 deprecated are gone; see [Removed](#removed).
   a prior (`Positive`, `Around` or any callable) into a `Sky`, `predict` turns a sky
   into the pixels of any exposure, and `calibrate` corrects the pointing, gain and
   background of exposures against a sky. An exposure says how much noise each unit
-  of light adds, and every solve counts it from the sky. Passes about a sky in hand
-  converge beside the core of a saturated star, at the edge of the target, and beside
-  pixels that weigh much less than their neighbours. `whiten` takes out the noise
-  that stays on the pixels of a detector from one exposure to the next, such as that of
-  a dark frame, and leaves alone what exposures do not share. Where exposures look at
-  one place, it raises their variance instead. `Record.coadd`, `detect`,
-  `measure`, `residual` and `change` answer the everyday questions. Guide:
+  of light adds, and every solve counts it from the sky. Fits of any length, and passes
+  about a sky in hand, stay right beside the core of a saturated star, at the edge of the
+  target, and beside pixels that weigh much less than their neighbours. `whiten` takes
+  out the noise that stays on the pixels of a detector from one exposure to the next,
+  such as that of a dark frame, and leaves alone what exposures do not share. Where
+  exposures look at one place, it raises their variance instead. `Record.coadd`,
+  `detect`, `measure`, `residual` and `change` answer the everyday questions. Guide:
   [Records](../models/records.md).
 - `torchsky.experimental.learned` (experimental): `Learned` is a prior that public
   exposures have taught. `infer(gather(exposures, target), Learned())` gives the

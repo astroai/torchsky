@@ -1142,19 +1142,31 @@ def evidence(solved: Solved, b: int, cells: Tensor) -> tuple[Tensor, Tensor, Ten
     return torch.cat([numbers, hidden], 1), before, least
 
 
+def _reached(weight: Tensor, kernel: Tensor) -> Tensor:
+    """Where the blur of a cell of a map falls on some value."""
+    side = int(kernel.shape[-1])
+    some = (weight != 0)[None].to(torch.float32)
+    for window in ((side, 1), (1, side)):
+        some = F.max_pool2d(some, window, 1, (window[0] // 2, window[1] // 2))
+    return some[0]
+
+
 def settle(solved: Solved, sure: Sure) -> tuple[Tensor, Tensor]:
     """The mean ``(B, Q, H, W)`` and the variance ``(B, H, W)`` of the final sky.
 
     The rule has already read the exposures, so in the last solve faint light gets some of
     their noise back. ``sure`` says how much of this step to take. The error goes from the
-    rule's to that of the solve just as the light does."""
-    seen, first, final, _ = solved
+    rule's to that of the solve just as the light does. Cells that no value reaches, such as
+    all those of a band without exposures, stay as the rule told them, error and all."""
+    seen, first, final, record = solved
     share, error = (torch.empty_like(first.mean[:, 0]) for _ in range(2))
     every = torch.arange(share[0].numel(), device=share.device)
     for b in range(len(first.bands)):
+        reached = _reached(record.weight[b, 0, 0], record.kernel).flatten()
         for cells in every.split(_CHUNK):
             told, before, least = evidence(solved, b, cells)
             take, after = sure(told, least)
+            take = take * reached[cells]
             found = torch.lerp(before, after, take)
             share[b].view(-1)[cells] = take.to(share.dtype)
             error[b].view(-1)[cells] = found.to(share.dtype) * seen.unit[b]

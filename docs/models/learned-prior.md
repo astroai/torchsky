@@ -155,9 +155,9 @@ have whole arrays instead of cutouts,
 sky.
 
 A fourth exposure of each filter, which no step has read, tells how good the sky is. The
-mean square of what the sky leaves in it is 1.16 to 1.40 times that of the noise, where the
+mean square of what the sky leaves in it is 1.16 to 1.41 times that of the noise, where the
 light is more than five times the noise. The best of three images that know only that
-nothing is negative leaves 1.44 to 2.13 times.
+nothing is negative leaves 1.44 to 2.08 times.
 
 ## How Well It Does
 
@@ -220,6 +220,12 @@ blank = replace(planned, mask=torch.zeros_like(planned.data, dtype=torch.bool))
 sky = infer(gather([*exposures, blank], target), Learned())
 mean, variance = sky.image(planned.band)
 ```
+
+Such a guess is as good as the colours of the sources are usual. On 18 JWST fields that no
+training has read, the light of a filter without exposures was off by 40 to 64%, as a root
+mean square over the pixels of one brightness. A power law through the two nearest filters
+was off by 44 to 60%. The stated variance was twice the real squared error in the median.
+It was within a factor of two of it in 38% of the cases.
 
 ### A Filter That It Does Not Know
 
