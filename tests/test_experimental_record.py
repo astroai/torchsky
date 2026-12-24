@@ -292,6 +292,10 @@ def test_wrong_input_is_refused():
         Response(VARYING)
     with pytest.raises(ValueError, match="finite everywhere"):
         replace(truth, mean=truth.mean / 0)
+    with pytest.raises(ValueError, match="must not be negative"):
+        replace(truth, variance=-1 - truth.mean[:, 0].abs())
+    with pytest.raises(ValueError, match="kernel must have shape"):
+        replace(truth, kernel=truth.kernel.expand(1, 2, -1, -1))
     with pytest.raises(TypeError, match="True for the values to use"):
         replace(e[0], mask=torch.zeros(150, 150))
     with pytest.raises(ValueError, match="use another unit"):
@@ -1145,6 +1149,19 @@ def test_calibrate_rejects_cosmic_rays_and_nothing_else():
     assert int(hit.sum()) > 30 and int(table["rejected"][0]) == int(lost.sum())
     assert int((hit & ~lost).sum()) <= 0.05 * int(hit.sum())
     assert int((lost & ~hit).sum()) <= 2
+
+
+def test_single_values_beside_a_star_do_not_pull_the_pointing():
+    """The sky knows its stars to a third of their light only and has each a little out of
+    place. Splines through such a variance swing below zero beside a star. Values there
+    seemed to have no noise, and moved the pointing to and fro without end."""
+    r, (x, y, f) = torch.Generator().manual_seed(4), sources(40, seed=4, low=3.0)
+    dx, dy = 0.05 * torch.randn(2, 40, generator=r)
+    truth, wrong = (blurred(ROUND, *at, f) for at in ((x, y), (x + dx, y + dy)))
+    sky = replace(wrong, variance=(0.3 * wrong.mean[:, 0]) ** 2 + 0.005**2)
+    _, table = calibrate(observe(truth, ROUND, n=3), sky)
+    # The mean of the forty stars is wrong by 0.011 cells, or 3.4e-4 arcsec.
+    assert float(torch.hypot(table["dx_arcsec"], table["dy_arcsec"]).max()) < 7e-4
 
 
 def test_calibrate_moves_a_distorted_wcs_and_refuses_other_objects():
