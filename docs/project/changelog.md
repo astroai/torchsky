@@ -30,6 +30,8 @@ The aliases that 0.6 deprecated are gone; see [Removed](#removed).
 ### Added
 
 - `SphericalBox.area`, and `inclusive` in `MOC.from_polygon` to cover the whole polygon.
+- `torchsky.redshift.cmb_redshift_from_heliocentric`: the redshift of a source in the rest
+  frame of the CMB, in which distance-redshift relations hold.
 - `torchsky.experimental.psf` (experimental): `measure_psf` measures the blur of a
   detector from the stars on one or more of its exposures and returns it as a `Response`
   for a record. The blur is finer than the pixels, may change over the detector, and comes
