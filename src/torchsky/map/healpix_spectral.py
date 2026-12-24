@@ -23,7 +23,7 @@ from ..sphere import (
 from ..sphere import healpix as hp
 from ..sphere._modes import project_points
 from ..sphere._spectral_layout import _alm_m_array
-from ..wcs import WCS
+from ..wcs.core import _sky_wcs
 from .healpix_image_plane import sample_healpix_map_on_image_header
 from ..device import _as_tensor, _to
 
@@ -132,7 +132,7 @@ def sample_alm_on_image_header_spectral(
     if h < 1 or w < 1:
         raise ValueError("target header must have positive NAXIS1/NAXIS2")
     dev = device if device is not None else torch.as_tensor(alm_values).device
-    wcs = WCS(dict(target_header))
+    wcs = _sky_wcs(dict(target_header))
     y, x = torch.meshgrid(
         torch.arange(h, dtype=torch.float64, device=dev),
         torch.arange(w, dtype=torch.float64, device=dev),
@@ -210,7 +210,7 @@ def sample_spin_alm_on_image_header_spectral(
     if h < 1 or w < 1:
         raise ValueError("target header must have positive NAXIS1/NAXIS2")
     dev = device if device is not None else torch.as_tensor(alms[0]).device
-    wcs = WCS(dict(target_header))
+    wcs = _sky_wcs(dict(target_header))
     y, x = torch.meshgrid(
         torch.arange(h, dtype=torch.float64, device=dev),
         torch.arange(w, dtype=torch.float64, device=dev),
@@ -298,7 +298,7 @@ def accumulate_image_on_alm_adjoint(
     if mm < 0 or mm > ll:
         raise ValueError("mmax must satisfy 0 <= mmax <= lmax")
     dev = device if device is not None else img.device
-    wcs = WCS(dict(source_header))
+    wcs = _sky_wcs(dict(source_header))
     y, x = torch.meshgrid(
         torch.arange(h, dtype=torch.float64, device=dev),
         torch.arange(w, dtype=torch.float64, device=dev),
@@ -355,7 +355,7 @@ def accumulate_image_on_spin_alm_adjoint(
     if mm < 0 or mm > ll:
         raise ValueError("mmax must satisfy 0 <= mmax <= lmax")
     dev = device if device is not None else maps_t.device
-    wcs = WCS(dict(source_header))
+    wcs = _sky_wcs(dict(source_header))
     y, x = torch.meshgrid(
         torch.arange(h, dtype=torch.float64, device=dev),
         torch.arange(w, dtype=torch.float64, device=dev),

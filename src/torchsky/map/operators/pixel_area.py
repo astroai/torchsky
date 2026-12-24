@@ -8,6 +8,7 @@ import torch
 from torch import Tensor
 
 from ...device import _as_tensor, _to
+from ...wcs._geometry import _spherical_triangle_area, _unit_vectors
 
 
 _ARCSEC2_PER_SR = math.degrees(3600.0) ** 2
@@ -45,27 +46,6 @@ def _tan_pixel_area_sr(wcs, x: Tensor, y: Tensor) -> Tensor:
     return det_cd_deg2 * (d2r * d2r) / torch.pow(1.0 + radius_sq, 1.5)
 
 
-def _unit_vectors(ra_deg: Tensor, dec_deg: Tensor) -> Tensor:
-    ra = torch.deg2rad(ra_deg)
-    dec = torch.deg2rad(dec_deg)
-    cos_dec = torch.cos(dec)
-    return torch.stack(
-        (cos_dec * torch.cos(ra), cos_dec * torch.sin(ra), torch.sin(dec)),
-        dim=-1,
-    )
-
-
-def _spherical_triangle_area(a: Tensor, b: Tensor, c: Tensor) -> Tensor:
-    # Van Oosterom-Strackee. The triple product uses edge vectors, the exact
-    # identity a.(b x c) = a.((b - a) x (c - a)): for a sub-arcsecond pixel
-    # a.(b x c) is ~1e-13 formed from O(1) products, so rounding in the corner
-    # vectors alone gave ~1e-4 relative error; the edges keep it near 1e-9.
-    numerator = torch.abs(torch.sum(a * torch.linalg.cross(b - a, c - a), dim=-1))
-    denominator = 1.0 + torch.sum(a * b, dim=-1)
-    denominator = denominator + torch.sum(b * c, dim=-1) + torch.sum(c * a, dim=-1)
-    return 2.0 * torch.atan2(numerator, denominator)
-
-
 def _spherical_pixel_area_sr(wcs, x: Tensor, y: Tensor) -> Tensor:
     corners = (
         (x - 0.5, y - 0.5),
@@ -89,10 +69,8 @@ def _float64_wcs(wcs):
     ~1e-5 deg (tens of per cent of an arcsecond pixel), so spherical areas are
     evaluated on the CPU in float64 instead.
     """
-    dev = getattr(wcs, "device", None)
-    if isinstance(dev, torch.device) and dev.type == "mps":
-        return wcs.to(torch.device("cpu"))
-    return wcs
+    view = getattr(wcs, "_float64_view", None)
+    return wcs if view is None else view()
 
 
 def pixel_area_sr_at(wcs, x: Tensor, y: Tensor) -> Tensor:

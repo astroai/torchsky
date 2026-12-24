@@ -15,7 +15,7 @@ from ..map.field.observation_ops import observation_support_mask
 from ..map.field.types import FieldObservation
 from ..scene.sources import SourceCatalogScene, _Projection
 from ..sphere.moc import MOC
-from ..wcs import WCS
+from ..wcs.core import _sky_wcs
 from ._stamp_fit import (
     Column,
     ExposureData,
@@ -202,7 +202,7 @@ def _observation_footprint(
     observation: FieldObservation, *, device: torch.device, order: int
 ) -> MOC:
     return MOC.from_wcs(
-        WCS(observation.header).to(device),
+        _sky_wcs(observation.header).to(device),
         shape=(int(observation.image.shape[0]), int(observation.image.shape[1])),
         max_order=order,
         mask=observation_support_mask(observation).to(device=device),

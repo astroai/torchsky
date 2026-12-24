@@ -18,7 +18,7 @@ from ..spectral import (
     SpectralAxis,
 )
 from ..sphere.moc import MOC
-from ..wcs import WCS
+from ..wcs.core import WCS, _sky_wcs
 
 # Header probe for area scaling: recoverable failures when reading metadata only.
 from .observation import (
@@ -181,7 +181,7 @@ def _prepare_canvas_tile(
 ) -> _PreparedImagePlaneTarget:
     prepared = _prepare_target(
         header=sub_header,
-        target_wcs=WCS(sub_header),
+        target_wcs=_sky_wcs(sub_header),
         target_shape=tile_shape,
         device=device,
         canvas_shape=canvas_shape,
@@ -295,7 +295,7 @@ def _coadd_image_plane_spatial_tiles(
     th = max(int(tile_height), 1)
     tw = max(int(tile_width), 1)
     device = map_device
-    full_target_wcs = WCS(header_dict)
+    full_target_wcs = _sky_wcs(header_dict)
     if _FORCE_HOST_ACCUMULATORS is not None:
         host_accumulators = _FORCE_HOST_ACCUMULATORS
     elif host_accumulators is None:
@@ -377,7 +377,7 @@ def _coadd_image_plane_spatial_tiles(
                     apply_calibration_fn=_apply_observation_calibration,
                     background_estimator=background_estimator,
                 )
-                source_wcs = WCS(header_dict_obs)
+                source_wcs = _sky_wcs(header_dict_obs)
                 footprint = _obs_target_footprint(
                     source_wcs,
                     (int(image.shape[0]), int(image.shape[1])),
@@ -635,7 +635,7 @@ def _coadd_image_plane_spatial_tiles(
                 apply_calibration_fn=_apply_observation_calibration,
                 background_estimator=background_estimator,
             )
-            source_wcs = WCS(header_dict_obs)
+            source_wcs = _sky_wcs(header_dict_obs)
             footprint = _obs_target_footprint(
                 source_wcs, (int(image.shape[0]), int(image.shape[1])), full_target_wcs
             )
@@ -1084,7 +1084,7 @@ def coadd_image_plane(
         if prepared_target is None:
             prepared_target = _prepare_target(
                 header=header_dict,
-                target_wcs=WCS(header_dict),
+                target_wcs=_sky_wcs(header_dict),
                 target_shape=target_shape,
                 device=device,
                 include_pixel_area=(value_semantics == "flux"),
@@ -1715,7 +1715,7 @@ def coadd_image_plane_cube(
     device = map_device
     header_dict = dict(target.header)
     target_shape = target.shape
-    target_wcs = WCS(header_dict)
+    target_wcs = _sky_wcs(header_dict)
     apply_surface_brightness_area_scaling = (
         value_semantics == "surface_brightness"
         and stacking_method == "weighted_mean"
@@ -2040,7 +2040,7 @@ def blot(
 
     map_device = _resolve_map_device(device, coadd_tensor, source_or_target)
     coadd_img = _to(coadd_tensor, device=map_device, dtype=torch.float32)
-    coadd_wcs = WCS(coadd_header)
+    coadd_wcs = _sky_wcs(coadd_header)
     coadd_shape = (int(coadd_img.shape[0]), int(coadd_img.shape[1]))
     h_c, w_c = coadd_shape
 
@@ -2059,7 +2059,7 @@ def blot(
                 raise ValueError("blot destination cannot be None")
             dest_hdr = coerced_dest
             dest_shape = target_shape_from_header(dest_hdr, fallback=coadd_shape)
-        dest_wcs = WCS(dest_hdr)
+        dest_wcs = _sky_wcs(dest_hdr)
         dest_prep = _prepare_target(
             header=dest_hdr,
             target_wcs=dest_wcs,
@@ -2244,7 +2244,7 @@ def _apply_observation_astrometric_shifts(
                 obs,
                 data=img,
                 header=hdr_copy,
-                wcs=WCS(hdr_copy),
+                wcs=_sky_wcs(hdr_copy),
             )
         )
     return shifted

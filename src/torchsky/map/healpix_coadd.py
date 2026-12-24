@@ -10,7 +10,7 @@ import torch
 from torch import Tensor
 
 from ..sphere.moc import MOC
-from ..wcs import WCS
+from ..wcs.core import WCS, _sky_wcs
 from ..wcs.frames import warn_frame_bias_conversion
 from ._healpix_overlap import central_pixel_solid_angle, integrate_exposure
 from ._noise_units import in_noise_units, restore_result
@@ -315,11 +315,9 @@ def coadd_healpix(
         src_w = _load_observation_weight_map(obs, raw_img, device=map_device)
         cal_img, cal_w = _apply_observation_calibration(obs, raw_img, src_w)
 
-        obs_wcs = (
-            obs.wcs
-            if isinstance(obs.wcs, WCS)
-            else WCS(obs.wcs if isinstance(obs.wcs, dict) else hdr_obs)
-        ).to(map_device)
+        obs_wcs = _sky_wcs(obs.wcs if isinstance(obs.wcs, (WCS, dict)) else hdr_obs).to(
+            map_device
+        )
         obs_wcs = _icrs_view(obs_wcs)
         H_s, W_s = int(cal_img.shape[-2]), int(cal_img.shape[-1])
         obs_moc = MOC.from_wcs(obs_wcs, shape=(H_s, W_s), max_order=order)
@@ -573,7 +571,7 @@ def resample_healpix(
         raise ValueError("target must provide a 2D WCS or header")
     H, W = target_shape_from_header(raw_hdr, fallback=(64, 64))
     header_dict = normalized_header_for_shape(dict(raw_hdr), (H, W), overrides=None)
-    target_wcs = WCS(header_dict).to(map_device)
+    target_wcs = _sky_wcs(header_dict).to(map_device)
 
     weight_smap: SparseHealpixMap | None = None
     weight_dense: Tensor | None = None

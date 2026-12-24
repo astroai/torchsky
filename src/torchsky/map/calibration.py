@@ -14,7 +14,7 @@ import torch
 from torch import Tensor
 
 from .observation import ImageObservation
-from ..wcs import WCS
+from ..wcs.core import _sky_wcs
 from .operators.mask_weight import load_image_observation_weight_map
 from .operators.radiometry import apply_image_observation_calibration
 from .io_utils import _observation_header_for_area_scaling
@@ -180,7 +180,7 @@ def _should_apply_surface_brightness_area_scaling(
     if not observations or not is_plain_tan_header(target_header):
         return True
     target_area_sr = representative_pixel_area_sr(
-        WCS(target_header),
+        _sky_wcs(target_header),
         target_shape,
         device=torch.device("cpu"),
     )
@@ -192,7 +192,7 @@ def _should_apply_surface_brightness_area_scaling(
         )
         if not is_plain_tan_header(header_dict_obs):
             return True
-        source_wcs = WCS(header_dict_obs)
+        source_wcs = _sky_wcs(header_dict_obs)
         if wcs_has_distortion(source_wcs):
             return True
         source_shape = (

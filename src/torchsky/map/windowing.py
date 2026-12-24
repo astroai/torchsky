@@ -10,7 +10,7 @@ from torch import Tensor
 
 from ..sphere.moc import MOC, nest2uniq
 from ..sphere import healpix as _healpix
-from ..wcs import WCS
+from ..wcs.core import WCS, _sky_wcs
 from .operators.pixel_area import (
     pixel_area_arcsec2_map,
     representative_pixel_area_sr,
@@ -294,7 +294,7 @@ def _slice_prepared_target(
         dec_slice = target.dec_deg[y0:y1, x0:x1]
     return _PreparedImagePlaneTarget(
         header=sub_header,
-        wcs=WCS(sub_header),
+        wcs=_sky_wcs(sub_header),
         shape=sub_shape,
         canvas_shape=target.canvas_shape,
         canvas_origin_yx=(
@@ -647,7 +647,7 @@ def canvas_footprint_mask(
     naxis2 = int(template_header.get("NAXIS2", 0))
     if naxis1 <= 0 or naxis2 <= 0:
         raise ValueError("template_header must define positive NAXIS1 and NAXIS2")
-    wcs = WCS(template_header)
+    wcs = _sky_wcs(template_header)
     ra_flat = ra.reshape(-1)
     dec_flat = dec.reshape(-1)
     flat = torch.zeros(ra_flat.shape[0], dtype=torch.bool, device=ra.device)

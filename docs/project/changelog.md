@@ -46,7 +46,8 @@ The aliases that 0.6 deprecated are gone; see [Removed](#removed).
   background of exposures against a sky. An exposure says how much noise each unit
   of light adds, and every solve counts it from the sky. `whiten` takes out the noise
   that stays on the pixels of a detector from one exposure to the next, such as that of
-  a dark frame, and leaves alone what exposures do not share. `Record.coadd`, `detect`,
+  a dark frame, and leaves alone what exposures do not share. Where exposures look at
+  one place, it raises their variance instead. `Record.coadd`, `detect`,
   `measure`, `residual` and `change` answer the everyday questions. Guide:
   [Records](../models/records.md).
 - `torchsky.experimental.learned` (experimental): `Learned` is a prior that public
@@ -755,6 +756,25 @@ The aliases that 0.6 deprecated are gone; see [Removed](#removed).
   search radius capped the error gate and the motion together. The gate is
   now capped first and the motion added after, and `n_capped` counts only
   gates that reach the cap.
+- `WCS` reads the reference point of `SFL` and `HPX` headers in `PV1_1` and `PV1_2`, and
+  `PV1_0`, which puts the origin of the plane there, in every projection. `SFL` ignored a
+  reference latitude other than `CRVAL2`, `HPX` took the two values for its `H` and `K`, and
+  `PV1_0` had no effect elsewhere.
+- Declinations next to a celestial pole keep their precision in float32, which is what
+  `WCS.pixel_to_world` uses on MPS. They were up to an arcminute off within an arcminute of
+  the pole. Precession and altitudes no longer lose digits at the pole and the zenith.
+- `CSC` headers give the positions of WCSLIB to the last digit again. Since 0.6 their
+  latitudes were up to 0.03 mas away.
+- Hour angles and altitudes are right on a day that ends in a leap second. UT1 ran up to a
+  second behind by the end of it, which is 15 arcsec on the sky.
+- Images whose header lists latitude first (`CTYPE1 = 'DEC--TAN'`) can be resampled, coadded,
+  projected to HEALPix, modelled and measured together with others. Coadds with them were
+  empty without a warning, and footprints failed. `WCS` itself still returns the world axes
+  in the order of the header, while `Target.wcs` and the `wcs` of a result list longitude
+  first.
+- `WCS.pixel_area_map` is right around the poles and for headers that list latitude first,
+  and uses float64 for a WCS on MPS. Computing pixel areas no longer moves such a WCS to the
+  CPU.
 - `Astrometry` rejects a covariance whose diagonal claims a proper motion,
   parallax or radial velocity block with a missing entry in that block; such
   rows used to propagate a NaN covariance. `Astrometry.validity` marks them

@@ -176,10 +176,20 @@ def _gal_cut_keep_mask(
     if cut < 0.0:
         raise ValueError("gal_cut must be non-negative")
     npix = _healpix.nside2npix(nside)
-    pix = torch.arange(npix, device=device, dtype=torch.int64)
-    # The heights of the rings are simple fractions, so a ring on the cut is kept.
-    height = _healpix.pix2vec(nside, pix, nest=nest)[2]
-    return height.abs() >= math.sin(math.radians(cut))
+    ring = torch.arange(1, 4 * nside)
+    ring = torch.minimum(ring, 4 * nside - ring)  # counted from the nearer pole
+    # The height of a ring is a quotient of integers. So a ring on the cut is kept
+    # whatever the last digit of the sine is.
+    whole = 3 * nside * nside
+    part = torch.where(
+        ring < nside, whole - ring * ring, 2 * nside * (2 * nside - ring)
+    )
+    least = math.sin(math.radians(cut)) - 4.0 * torch.finfo(torch.float64).eps
+    keep = part.double() / whole >= least
+    keep = keep.repeat_interleave(4 * ring.clamp(max=nside), output_size=npix)
+    if nest:
+        keep = keep[_healpix.nest2ring(nside, torch.arange(npix))]
+    return keep.to(device)
 
 
 def _unseen(rows: Tensor) -> Tensor:

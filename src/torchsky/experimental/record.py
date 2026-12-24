@@ -82,7 +82,7 @@ from ..device import _to
 from ..map.image_plane_common import _convert_world_between_wcs
 from ..map.observation import Target
 from ..map.operators.nested_kernel import _fast_len
-from ..wcs import WCS
+from ..wcs.core import WCS, _sky_wcs
 from .render import PSFModes
 
 __all__ = [
@@ -116,6 +116,8 @@ _SAME = 1e-3
 # Pixels that two exposures must have in common to tell what noise they share. They give
 # their correlation to 0.03.
 _COMMON = 1000
+# Share of the values that count as independent after the second difference both ways.
+_FINE = (18 / 35) ** 2
 # Step of the search for the least shared noise. It sets the speed, not the result.
 _PRICE = 1e-3
 
@@ -347,7 +349,7 @@ def _as_wcs(wcs: Any) -> Any:
 
 def _place(wcs: Any, frame: WCS, x: Tensor, y: Tensor) -> tuple[Tensor, Tensor]:
     """Positions on the target (its WCS is ``frame``) of detector pixels ``(x, y)``."""
-    lon, lat = wcs.pixel_to_world(x.double(), y.double())
+    lon, lat = _sky_wcs(wcs).pixel_to_world(x.double(), y.double())
     if isinstance(wcs, WCS):
         lon, lat = _convert_world_between_wcs(lon, lat, wcs, frame)
     px, py = frame.world_to_pixel(lon, lat)
@@ -1772,11 +1774,17 @@ def whiten(
     the same pixels then agree on light that is not there.
 
     Where the same pixel looks at different places, two exposures have nothing but this
-    part in common. So what ``sky`` leaves in them tells how much each pair shares, and
-    the least pattern that explains all pairs is taken. Each value then loses what the
-    other exposures tell about its noise, and its variance becomes what they cannot
-    tell: the mean and the variance of a normal distribution whose other values are
-    known. The noise that is new is scaled to the scatter that is seen.
+    part in common. So what ``sky`` leaves in them tells how much each pair shares.
+    Exposures that look at one place share light too. There only the highest frequencies
+    of the pixels tell, where the blur lets almost no light through. The least pattern
+    that explains all pairs is taken.
+
+    Each value then loses what the exposures of other places tell about its noise, and
+    its variance becomes what they cannot tell: the mean and the variance of a normal
+    distribution whose other values are known. What is left in the exposures of one band
+    and one place stays in their data. Their variance grows, so that their sum has the
+    noise of this part once, and not as if it averaged away. The noise that is new is
+    scaled to the scatter that is seen.
 
     Exposures that share nothing leave each other as they are. So filters and detectors
     can be mixed, if all arrays have one shape and every exposure of a detector has the
@@ -1899,6 +1907,7 @@ class _Block(NamedTuple):
     rows: slice
     columns: slice
     apart: Tensor  # (n, n) Boolean: here two exposures look at different places
+    alike: Tensor  # (n, n) Boolean: here two of one band look at one place
 
 
 def _apart(exposures: Sequence[Exposure], target: Target) -> Iterator[_Block]:
@@ -1923,6 +1932,8 @@ def _apart(exposures: Sequence[Exposure], target: Target) -> Iterator[_Block]:
         widths.append(2 * math.sqrt(float(k.sum() ** 2 / k.square().sum()) / math.pi))
     place, size = torch.stack(places), torch.tensor(widths, dtype=torch.float64)
     size = torch.maximum(size[:, None], size)
+    band = torch.tensor([[a.band == b.band for b in exposures] for a in exposures])
+    band.fill_diagonal_(False)
     for row in range(0, height, _LATTICE):
         for column in range(0, width, _LATTICE):
             i, j = row // step, column // step
@@ -1934,11 +1945,35 @@ def _apart(exposures: Sequence[Exposure], target: Target) -> Iterator[_Block]:
                 for d in (-1, -2)
             )
             least = torch.hypot(*gap.unbind(2)).amin((-1, -2)) - slack
+            apart = _to(least, "cpu") > size
             yield _Block(
                 slice(row, row + _LATTICE),
                 slice(column, column + _LATTICE),
-                _to(least, "cpu") > size,
+                apart,
+                band & ~apart,
             )
+
+
+def _fine(left: Tensor, weight: Tensor, block: _Block) -> tuple[Tensor, Tensor, Tensor]:
+    """The highest frequencies of a block of ``left`` in units of the noise, the roots of
+    the weights, and which values are known, ``(n, P)`` each.
+
+    The second difference along the rows and the columns has the variance of white noise,
+    but lets only 0.03 to 2% of the squared light of JWST's and Hubble's cameras through."""
+    rows, columns = (
+        slice(max(s.start - 1, 0), s.stop + 1) for s in (block.rows, block.columns)
+    )
+    left, root = left[:, rows, columns], weight[:, rows, columns].sqrt()
+    if min(left.shape[1:]) < 3:
+        none = left.new_zeros(len(left), 0)
+        return none, none, none
+    known = (root > 0).unfold(1, 3, 1).unfold(2, 3, 1).all(-1).all(-1)
+    fine = (left * root).diff(n=2, dim=1).diff(n=2, dim=2) / 6
+    return (
+        (fine * known).flatten(1),
+        (root[:, 1:-1, 1:-1] * known).flatten(1),
+        known.flatten(1),
+    )
 
 
 def _shared(
@@ -1946,19 +1981,26 @@ def _shared(
 ) -> tuple[Tensor, Tensor, float]:
     """The part of the noise that exposures share, ``(n, n)`` in units of the noise of each;
     these units, ``(n,)``; and the largest eigenvalue that chance alone gives the first.
-    Only blocks where two exposures look at different places tell about it."""
+
+    Where two exposures look at different places, all frequencies tell. Where they look at
+    one place, and for pairs that never look at different ones, only the highest do."""
     n, device = len(left), _work_device(left)
-    product, total, count = (torch.zeros(n, n, dtype=torch.float64) for _ in range(3))
+    far, near = (torch.zeros(3, n, n, dtype=torch.float64) for _ in range(2))
     once, own = torch.zeros(n, dtype=torch.float64), torch.eye(n, dtype=torch.bool)
-    for rows, columns, apart in blocks:
+    for block in blocks:
         r, w = (
-            _to(m[:, rows, columns], device, torch.float64).flatten(1)
+            _to(m[:, block.rows, block.columns], device, torch.float64).flatten(1)
             for m in (left, weight)
         )
-        some = apart | own
-        for out, m in ((product, w * r), (total, w), (count, (w > 0).double())):
-            out += (m @ m.T).cpu() * some
+        fine = (_to(m, device, torch.float64) for m in _fine(left, weight, block))
+        for out, some, sums in (
+            (far, block.apart | own, (w * r, w, (w > 0).double())),
+            (near, ~block.apart & ~own, fine),
+        ):
+            out += torch.stack([(m @ m.T).cpu() * some for m in sums])
         once += w.sum(1).cpu()
+    near[2] *= _FINE
+    product, total, count = torch.where(far[2] >= _COMMON, far, near)
     covariance = product / total.clamp(min=torch.finfo(torch.float64).tiny)
     scatter = covariance.diagonal().sqrt()
     known = (count >= _COMMON) & ~own
@@ -1995,7 +2037,10 @@ def _others(
     """What exposures that look at other places tell about the shared noise of each one: its
     mean and its variance, ``(n, H, W)`` both.
 
-    The shared noise is ``load`` ``(n, K)`` times ``K`` patterns of variance one."""
+    The shared noise is ``load`` ``(n, K)`` times ``K`` patterns of variance one. Exposures
+    of one band that look at one place see the same light, so what counts is the noise in
+    their weighted mean. Its shared part is handed to them in shares: each gets so much
+    variance that all together say what the mean knows."""
     k, device = load.shape[1], _work_device(left)
     told, rest = torch.zeros_like(left), torch.zeros_like(left)
     if not k:
@@ -2003,7 +2048,10 @@ def _others(
     load, new = _to(load, device), _to(new, device)
     pairs = (load[:, :, None] * load[:, None]).flatten(1)
     one = torch.eye(k, dtype=torch.float64, device=device)[..., None]
-    for rows, columns, apart in blocks:
+    # A value that does not count for the pattern still has a variance of its own.
+    usual = weight.sum((1, 2)) / (weight > 0).sum((1, 2)).clamp(min=1)
+    usual = _to(usual, device, torch.float64) / new
+    for rows, columns, apart, alike in blocks:
         r, w = (
             _to(m[:, rows, columns], device, torch.float64).flatten(1)
             for m in (left, weight)
@@ -2011,15 +2059,19 @@ def _others(
         w = w / new[:, None]
         r = w * r
         for i, own in enumerate(load):
-            far = _to(apart[i], device)
-            # Bordered by ``own``, elimination leaves the two numbers in the last row.
-            m = w.new_zeros(k + 1, k + 2, w.shape[1])
+            far, near = _to(apart[i], device), _to(alike[i], device)
+            mine = torch.where(w[i] > 0, w[i], usual[i])
+            size = mine + w[near].sum(0)
+            mean = (own[:, None] * mine + load[near].T @ w[near]) / size
+            # Bordered by ``own`` and ``mean``, elimination leaves two numbers in the corner.
+            m = w.new_zeros(k + 2, k + 2, w.shape[1])
             m[:k, :k] = one + (pairs[far].T @ w[far]).view(k, k, -1)
-            m[:k, k], m[:k, k + 1] = load[far].T @ r[far], own[:, None]
-            m[k, :k] = own[:, None]
+            m[:k, k], m[k, :k] = load[far].T @ r[far], own[:, None]
+            m[:k, k + 1] = m[k + 1, :k] = mean
             for j in range(k):
                 m[j + 1 :] = m[j + 1 :] - m[j + 1 :, j : j + 1] / m[j, j] * m[j]
-            for out, value in ((told, m[k, k]), (rest, m[k, k + 1])):
+            variance = m[k + 1, k + 1] * size / mine
+            for out, value in ((told, m[k, k]), (rest, variance)):
                 here = out[i, rows, columns]
                 here.copy_(_to(-value, out.device, out.dtype).view_as(here))
     return told, rest

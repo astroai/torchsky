@@ -35,7 +35,7 @@ from .image_plane_common import (
 )
 from .planning import plan
 from .windowing import _build_target_world_grid
-from ..wcs import WCS
+from ..wcs.core import WCS, _sky_wcs
 from .._robust import nan_median, nan_median_and_sigma
 from ..device import _to
 
@@ -62,7 +62,7 @@ def _plane_frame_wcs(wcs: WCS, target_hdr: Mapping[str, Any]) -> WCS:
             header[key] = ctype[:-4]
         elif ctype.upper().endswith("-TPV"):
             header[key] = ctype[:-3] + "TAN"
-    return WCS(header)
+    return _sky_wcs(header)
 
 
 def _load_existing_observation_valid_mask(
@@ -588,7 +588,7 @@ def match_sky(
 
     if corrector_mode == "planar":
         planes = corrector.fit_planes(images, masks)
-        coadd_wcs = WCS(target_hdr)
+        coadd_wcs = _sky_wcs(target_hdr)
         # Fallback frame for observations with pixels the target's distortion
         # inverse cannot reach: the undistorted target projection.
         plane_wcs = _plane_frame_wcs(coadd_wcs, target_hdr)
@@ -600,7 +600,7 @@ def match_sky(
                 img, hdr = load_observation_image_and_header(obs, device=read_dev)
                 img_dev = _to(img, device=map_device, dtype=torch.float32)
                 s_eff = _effective_observation_photometric_scale(obs, hdr)
-                obs_wcs = WCS(hdr)
+                obs_wcs = _sky_wcs(hdr)
                 obs_shape = (int(img_dev.shape[0]), int(img_dev.shape[1]))
                 ra_grid, dec_grid = _build_target_world_grid(
                     obs_wcs, obs_shape[0], obs_shape[1], device=map_device

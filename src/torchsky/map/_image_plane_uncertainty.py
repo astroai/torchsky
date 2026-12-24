@@ -10,7 +10,7 @@ import torch
 from torch import Tensor
 from torchfits import read
 
-from ..wcs import WCS
+from ..wcs.core import _sky_wcs
 
 # Header probe for area scaling: recoverable failures when reading metadata only.
 from .observation import (
@@ -131,7 +131,7 @@ def _propagate_observation_dq(
     out_device = device if output_device is None else output_device
     H, W = int(target_shape[0]), int(target_shape[1])
     output = torch.zeros(target_shape, dtype=torch.int64, device=out_device)
-    full_target_wcs = WCS(target_header)
+    full_target_wcs = _sky_wcs(target_header)
     if tile_hw is None:
         tiles = [(0, H, 0, W)]
     else:
@@ -163,7 +163,7 @@ def _propagate_observation_dq(
         if flags.numel():
             for value in torch.unique(flags).tolist():
                 present |= int(value)
-        source_wcs = WCS(observation_header)
+        source_wcs = _sky_wcs(observation_header)
         footprint = (
             _obs_target_footprint(
                 source_wcs, (int(image.shape[0]), int(image.shape[1])), full_target_wcs
@@ -406,7 +406,7 @@ def _propagate_aperture_uncertainty(
     )
     if value_semantics == "flux":
         target_area = pixel_area_arcsec2_map(
-            WCS(header_dict), target_shape, device=map_device
+            _sky_wcs(header_dict), target_shape, device=map_device
         ).to(dtype=torch.float32)
         normalization = map_weight * torch.square(target_area)
         linear_form_weight = torch.where(
@@ -444,7 +444,9 @@ def _propagate_aperture_uncertainty(
             "MapResult area-scaling provenance does not match the aperture operator"
         )
     full_representative_area_sr = (
-        representative_pixel_area_sr(WCS(header_dict), target_shape, device=map_device)
+        representative_pixel_area_sr(
+            _sky_wcs(header_dict), target_shape, device=map_device
+        )
         if apply_area_scaling
         else None
     )
@@ -508,7 +510,7 @@ def _propagate_aperture_uncertainty(
             source_weight=source_weight,
             operator_bundle=prepared.operator_bundle,
         )
-        source_wcs = WCS(observation_header)
+        source_wcs = _sky_wcs(observation_header)
         source_gradient = torch.zeros_like(source_image)
         for y0, y1, x0, x1 in active_tiles:
             aperture_tile = linear_form_weight[y0:y1, x0:x1]
@@ -612,7 +614,7 @@ def _propagate_observation_variance_components(
     if not (has_poisson or has_rnoise or has_flat):
         return None, None, None
 
-    target_wcs = WCS(target_header)
+    target_wcs = _sky_wcs(target_header)
     prepared_target = _core_mod._prepare_target(
         header=target_header,
         target_wcs=target_wcs,
@@ -643,7 +645,7 @@ def _propagate_observation_variance_components(
                     str(comp), hdu=obs.hdu, return_header=True, device=read_dev
                 )
                 comp_t = _full_precision(validate_image_plane_2d(comp_raw), device)
-            source_wcs = WCS(header_dict_obs)
+            source_wcs = _sky_wcs(header_dict_obs)
             s_eff = _effective_observation_photometric_scale(obs, header_dict_obs)
             calibrated_variance = (comp_t * float(s_eff) ** 2).to(dtype=torch.float32)
             prepared_observation = _core_mod.prepare_image_observation_data(
