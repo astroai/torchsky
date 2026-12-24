@@ -8,7 +8,7 @@ from typing import Any
 import torch
 from torch import Tensor
 
-from ...wcs import WCS
+from ...wcs.core import _sky_wcs
 from ..image_plane_projection import (
     _forward_project_weighted_to_target,
     _resample_weighted_to_target,
@@ -65,8 +65,8 @@ def bind_image_plane_target_operator(
     def _forward_scene_tensor(scene_tensor: Tensor) -> Tensor:
         scene_image = validate_image_plane_2d(torch.as_tensor(scene_tensor))
         device = scene_image.device
-        source_wcs = WCS(scene_target.header).to(device)
-        obs_wcs = WCS(header).to(device)
+        source_wcs = _sky_wcs(scene_target.header).to(device)
+        obs_wcs = _sky_wcs(header).to(device)
         obs_shape = target_shape_from_header(
             header,
             fallback=image_shape_hw(scene_target.shape),

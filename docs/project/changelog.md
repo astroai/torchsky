@@ -764,6 +764,14 @@ The aliases that 0.6 deprecated are gone; see [Removed](#removed).
   the pole. Precession and altitudes no longer lose digits at the pole and the zenith.
 - Hour angles and altitudes are right on a day that ends in a leap second. UT1 ran up to a
   second behind by the end of it, which is 15 arcsec on the sky.
+- Images whose header lists latitude first (`CTYPE1 = 'DEC--TAN'`) can be resampled, coadded,
+  projected to HEALPix, modelled and measured together with others. Coadds with them were
+  empty without a warning, and footprints failed. `WCS` itself still returns the world axes
+  in the order of the header, while `Target.wcs` and the `wcs` of a result list longitude
+  first.
+- `WCS.pixel_area_map` is right around the poles and for headers that list latitude first,
+  and uses float64 for a WCS on MPS. Computing pixel areas no longer moves such a WCS to the
+  CPU.
 - `Astrometry` rejects a covariance whose diagonal claims a proper motion,
   parallax or radial velocity block with a missing entry in that block; such
   rows used to propagate a NaN covariance. `Astrometry.validity` marks them

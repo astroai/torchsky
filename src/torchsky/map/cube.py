@@ -15,7 +15,7 @@ import torch
 from torch import Tensor
 
 from ..spectral import SpectralAxis
-from ..wcs import WCS
+from ..wcs.core import WCS, _sky_wcs
 from ._noise_units import in_noise_units, restore_result
 from .box_overlap import box_overlap_taps, nearest_pixel
 from .calibration import (
@@ -161,7 +161,7 @@ def _coadd_ifu_3d_cube(
     )
     N_wave = int(s_axis.values.numel())
 
-    target_wcs = WCS(header_dict).to(map_device)
+    target_wcs = _sky_wcs(header_dict).to(map_device)
     numer = torch.zeros((N_wave, H, W), dtype=torch.float32, device=map_device)
     denom = torch.zeros((N_wave, H, W), dtype=torch.float32, device=map_device)
     variance_numer = torch.zeros_like(denom)
@@ -216,10 +216,8 @@ def _coadd_ifu_3d_cube(
             """
             ifu_on_dev = ifu_obj.to(dev) if ifu_obj is not None else None
             if ifu_obj is None:
-                obs_wcs = (
-                    obs.wcs
-                    if isinstance(obs.wcs, WCS)
-                    else WCS(obs.wcs if isinstance(obs.wcs, dict) else hdr_obs)
+                obs_wcs = _sky_wcs(
+                    obs.wcs if isinstance(obs.wcs, (WCS, dict)) else hdr_obs
                 ).to(dev)
             tgt_wcs = target_wcs.to(dev)
             centers = _to(s_axis.values, device=dev, dtype=dtype)
@@ -475,7 +473,7 @@ def _coadd_ifu_3d_cube(
         data=data,
         weight=denom,
         header=header_dict,
-        spatial_wcs=WCS(header_dict),
+        spatial_wcs=_sky_wcs(header_dict),
         inverse_variance=inverse_variance,
         correlation_factor=correlation_factor,
         overlap_count=overlap,

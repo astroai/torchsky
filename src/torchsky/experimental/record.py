@@ -82,7 +82,7 @@ from ..device import _to
 from ..map.image_plane_common import _convert_world_between_wcs
 from ..map.observation import Target
 from ..map.operators.nested_kernel import _fast_len
-from ..wcs import WCS
+from ..wcs.core import WCS, _sky_wcs
 from .render import PSFModes
 
 __all__ = [
@@ -347,7 +347,7 @@ def _as_wcs(wcs: Any) -> Any:
 
 def _place(wcs: Any, frame: WCS, x: Tensor, y: Tensor) -> tuple[Tensor, Tensor]:
     """Positions on the target (its WCS is ``frame``) of detector pixels ``(x, y)``."""
-    lon, lat = wcs.pixel_to_world(x.double(), y.double())
+    lon, lat = _sky_wcs(wcs).pixel_to_world(x.double(), y.double())
     if isinstance(wcs, WCS):
         lon, lat = _convert_world_between_wcs(lon, lat, wcs, frame)
     px, py = frame.world_to_pixel(lon, lat)

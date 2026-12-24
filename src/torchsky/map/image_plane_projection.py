@@ -10,7 +10,7 @@ from torch import Tensor
 
 from ..device import require_float64, _to
 from ..sphere.moc import MOC
-from ..wcs import WCS
+from ..wcs.core import WCS, _sky_wcs
 from .box_overlap import box_overlap_taps, nearest_pixel
 from .fft_affine_ldu import resample_fft_ldu_affine_2d
 from .fft_resample import resample_diagonal_affine_fft2d, resample_translation_fft2d
@@ -1629,7 +1629,7 @@ def _project_observation_to_target_chunk(
             )
         prepared_target = prepare_target()
     if not direct_copy and source_wcs is None:
-        source_wcs = WCS(header_dict_obs)
+        source_wcs = _sky_wcs(header_dict_obs)
     prepared_target_view = prepared_target
     target_window = None
     if direct_copy:

@@ -15,7 +15,7 @@ from ..map.operators.psf import psf_support_radius
 from ..map.scenes import SceneRepresentation, target_to_field_observation
 from ..map.target import TargetRenderSpec
 from ..sphere.moc import MOC
-from ..wcs import WCS
+from ..wcs.core import WCS, _sky_wcs
 from ..device import _as_tensor, _to
 from ._profiles import ExposurePSF, Window
 from .gaussians import _sky_from_pixel_arcsec
@@ -602,7 +602,7 @@ class SourceCatalogScene(SceneRepresentation):
         """
         if observation.image.device != self.device:
             raise ValueError("scene and observation must share a device")
-        wcs = WCS(observation.header).to(self.device)
+        wcs = _sky_wcs(observation.header).to(self.device)
         height, width = (int(value) for value in observation.image.shape)
         if indices is None:
             lon, lat = self.lon, self.lat

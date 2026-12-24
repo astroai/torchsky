@@ -27,7 +27,7 @@ from .types import (
     FieldDomain,
 )
 from ...device import require_float64, _to
-from ...wcs import WCS
+from ...wcs.core import _sky_wcs
 
 
 if TYPE_CHECKING:
@@ -138,7 +138,7 @@ class ExplicitSpectralGridField(_BaseFieldModel):
             raise ValueError(
                 "ExplicitSpectralGridField initialization requires local_tangent"
             )
-        target_wcs = WCS(product.header)
+        target_wcs = _sky_wcs(product.header)
         ra_grid, dec_grid, wavelengths = self._grid_world_coords()
         px, py = target_wcs.world_to_pixel(ra_grid, dec_grid)
         target_width = max(int(product.header["NAXIS1"]) - 1, 1)
@@ -486,7 +486,7 @@ class GaussianBasisField(_BaseFieldModel):
         indices = torch.arange(count, device=device, dtype=dtype)
         px = (indices.remainder(columns) + 0.5) * width / columns - 0.5
         py = (indices.div(columns, rounding_mode="floor") + 0.5) * height / rows - 0.5
-        wcs = WCS(product.header)
+        wcs = _sky_wcs(product.header)
         ra, dec = wcs.pixel_to_world(px.to(torch.float64), py.to(torch.float64))
         coords = self._encoded_coords(ra, dec, self.domain.wavelength_center).to(dtype)
         self.centers.copy_(coords[:, :2])

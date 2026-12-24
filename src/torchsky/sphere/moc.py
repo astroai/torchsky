@@ -1502,6 +1502,8 @@ def _wcs_perimeter_lonlat(
     *,
     edge_steps: int = 16,
 ) -> tuple[Tensor, Tensor, int, int]:
+    from ..wcs.core import _sky_wcs
+
     if shape is None:
         arr_shape = getattr(wcs, "array_shape", None)
         if arr_shape is not None and len(arr_shape) >= 2:
@@ -1539,7 +1541,7 @@ def _wcs_perimeter_lonlat(
             y1 - t * (y1 - y0),
         ]
     )
-    ra, dec = wcs.pixel_to_world(xs, ys)
+    ra, dec = _sky_wcs(wcs).pixel_to_world(xs, ys)
     return ra.reshape(-1), dec.reshape(-1), H, W
 
 
@@ -1792,6 +1794,8 @@ class BMOC:
         mask: Tensor | None = None,
     ) -> "BMOC":
         """Build a BMOC from a 2D WCS footprint (and optional valid-pixel mask)."""
+        from ..wcs.core import _sky_wcs
+
         order = int(max_order)
         nside = _nside_from_max_order(order)
         if mask is not None:
@@ -1805,7 +1809,7 @@ class BMOC:
             if not dtype.is_floating_point:
                 dtype = torch.float32 if device.type == "mps" else torch.float64
             yy, xx = torch.nonzero(mask_t.to(device=device), as_tuple=True)
-            ra, dec = wcs.pixel_to_world(xx.to(dtype), yy.to(dtype))
+            ra, dec = _sky_wcs(wcs).pixel_to_world(xx.to(dtype), yy.to(dtype))
             valid = torch.isfinite(ra) & torch.isfinite(dec)
             if not bool(valid.any()):
                 return cls.empty()

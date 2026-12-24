@@ -18,7 +18,7 @@ from torch import Tensor
 
 from ..._hash import file_sha256 as _file_sha256
 from ...calibration_evidence import load_operator_calibration_split
-from ...wcs import WCS
+from ...wcs.core import _sky_wcs
 from ...device import _as_tensor, _to
 
 if TYPE_CHECKING:
@@ -600,7 +600,7 @@ class LinearBandGridField(_BaseFieldModel):
         else:
             raise ValueError("product.data must be 2D or 3D")
 
-        target_wcs = WCS(product.header)
+        target_wcs = _sky_wcs(product.header)
         ra_grid, dec_grid = self._grid_world_coords()
         px, py = target_wcs.world_to_pixel(ra_grid, dec_grid)
         target_width = max(int(product.header["NAXIS1"]) - 1, 1)
