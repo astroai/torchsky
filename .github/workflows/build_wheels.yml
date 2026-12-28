@@ -343,7 +343,7 @@ jobs:
         run: |
           python scripts/validate_release_sdist.py dist/sdist/*.tar.gz --version "${RELEASE_TAG#v}"
           python scripts/validate_release_wheels.py dist/wheels --version "${RELEASE_TAG#v}" --sdist dist/sdist/*.tar.gz --verify-manifest dist/RELEASE-MANIFEST.sha256
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5
+      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           files: |
